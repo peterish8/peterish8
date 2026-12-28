@@ -219,8 +219,11 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
     const off = scene.children.filter(m => m.visible && m.frustumCulled && m.geometry?.boundingBox && !f.intersectsBox(m.geometry.boundingBox)); for (const m of off) m.visible = false
     renderer.render(scene, cam); for (const m of off) m.visible = true
   }
+  let stood = '', rest = 0
   function mirror(cam, w, h) {
     if (!pool) return
+    // Standing still, a reflection that is four frames old will do
+    const at = cam.matrixWorld.elements.map(x => x.toFixed(4)).join() + cam.projectionMatrix.elements[5] + w + S.closed; if (at === stood && ++rest % 4) return; if (at !== stood) rest = 0; stood = at
     fr.setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); if (!fr.intersectsBox(floor)) return
     const tw = Math.max(4, Math.round(w * tier.mirror)), th = Math.max(4, Math.round(h * tier.mirror)); if (pool.width !== tw || pool.height !== th) pool.setSize(tw, th)
     // Same eye below the floor, looking up at the same slant: a true camera, so faces keep their winding
