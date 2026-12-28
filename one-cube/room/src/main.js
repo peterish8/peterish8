@@ -15,6 +15,7 @@ const wish = matchMedia('(prefers-reduced-motion:reduce)'), coarse = matchMedia(
 let eng, walker, view = 'cube', calm = wish.matches, selected = 2, turning = null, dirty = 4, lost = false
 if (coarse.matches) body.classList.add('touch')
 const me = $('me').querySelector('img'); me.onerror = () => { me.onerror = null; me.src = me.dataset.copy }
+if (me.complete && !me.naturalWidth) me.onerror() // It may have failed before this ran
 const pretty = m => m.replace("'", '′'), touch = () => { dirty = Math.max(dirty, 3) }
 
 // ---------- Cube controls. These work with or without 3D ----------
