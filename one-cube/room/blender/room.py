@@ -1390,7 +1390,8 @@ def assets():
 
 def build(cloth=True, ext=True):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    lib.pivots.clear()
+    for q in (lib.pivots, lib.strips, lib.halo, lib.spots, lib.globes):
+        q.clear()
     lib.rnd.seed(12)
     architecture(); curtains(); blinds(); desk(); computer(); props(); chair(); rug()
     b = bed()

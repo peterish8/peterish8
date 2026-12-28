@@ -13,6 +13,10 @@ rnd = random.Random(12)
 pivots = {}   # where each moving piece turns: tag -> point in the room
 
 
+# Where light comes from, for light.py: LED lines ((from), (to), (facing)), spots ((at), (aim)), globes (x, y, z, radius)
+strips, halo, spots, globes = [], [], [], []
+
+
 def pivot(tag, at):
     """Pieces made with live='mvSomething' move as one rigid body in the page, about this point."""
     pivots[tag] = [float(q) for q in at]
