@@ -1,7 +1,7 @@
-import { cameraFor, HOME } from './views.js'
+import { cameraFor, HOME, VIEWS } from './views.js'
 import * as THREE from 'three'
 import { makeEngine, unpack, TIERS } from './engine.js'
-import { Cube, FACES, KEYS, COLORS, COLOR_NAMES, axisOf, angleOf, inverse } from './cube.js'
+import { Cube, FACES, KEYS, COLOR_NAMES, axisOf, angleOf, inverse } from './cube.js'
 import { FRONT_ON, REST } from './screen.js'
 import { makeWeb } from './web.js'
 import { makePane } from './pane.js'
@@ -10,12 +10,14 @@ import { Input } from './input.js'
 import { ROOM, SPAWN } from './layout.js'
 import { Sound } from './sound.js'
 import { showcase } from './showcase.js'
+import { pieces, frames, square } from './places.js'
 import PROJECTS from '../projects/projects.json'
+import GALLERY from 'gallery'
 
 const $ = s => document.getElementById(s), body = document.body, canvas = $('view'), all = s => [...document.querySelectorAll(s)]
 const cube = new Cube(), input = new Input(), sound = new Sound(), query = new URLSearchParams(location.search)
 const wish = matchMedia('(prefers-reduced-motion:reduce)'), coarse = matchMedia('(pointer:coarse)')
-let eng, walker, view = 'cube', calm = wish.matches, selected = 2, turning = null, dirty = 4, lost = false
+let eng, walker, view = 'room', calm = wish.matches, selected = 2, turning = null, dirty = 4, lost = false
 let desk = null // the computer's browser, once the room is there
 if (coarse.matches) body.classList.add('touch')
 const me = $('me').querySelector('img'); me.onerror = () => { me.onerror = null; me.src = me.dataset.copy }
@@ -23,12 +25,13 @@ if (me.complete && !me.naturalWidth) me.onerror() // It may have failed before t
 const pretty = m => m.replace("'", '′'), touch = () => { dirty = Math.max(dirty, 3) }
 
 // ---------- Cube controls. These work with or without 3D ----------
-const mini = f => '<span class="mini">' + cube.face(f).map(i => `<i style="background:${COLORS[i]}"></i>`).join('') + '</span>'
+const mini = f => '<span class="mini">' + cube.face(f).map(i => `<i class="c${i}"></i>`).join('') + '</span>'
 for (const f of [2, 0, 1, 5, 3, 4]) { const b = document.createElement('button'); b.dataset.f = f; b.onclick = () => choose(f); $('faces').append(b) }
 function sync(note) {
   for (const b of all('#faces button')) { const f = +b.dataset.f; b.innerHTML = mini(f) + FACES[f]; b.setAttribute('aria-label', `${FACES[f]} side: ${cube.face(f).map(i => COLOR_NAMES[i]).join(', ')}`); b.setAttribute('aria-pressed', f === selected) }
-  $('face').textContent = FACES[selected] + ' face'; $('review').hidden = !cube.preview; $('undo').disabled = !cube.turns.length || !!cube.preview
-  const kept = cube.turns.slice(0, cube.preview ? -1 : undefined).slice(-7); $('trail').innerHTML = kept.map(t => `<code>${pretty(t.m)}</code>`).join('') + (cube.preview ? `<code class="now">${pretty(cube.preview)}</code>` : '') || '<span class="tag">none</span>'
+  $('face').textContent = FACES[selected] + ' face'; $('review').hidden = !cube.preview; $('cw').classList.toggle('go', !cube.preview); $('keep').classList.toggle('go', !!cube.preview); // one main step at a time
+  $('undo').disabled = !cube.turns.length || !!cube.preview
+  const kept = cube.turns.slice(0, cube.preview ? -1 : undefined).slice(-7); $('trail').innerHTML = kept.map(t => `<code>${pretty(t.m)}</code>`).join('') + (cube.preview ? `<code class="now">${pretty(cube.preview)}</code>` : '') || 'None yet'
   $('note').textContent = note || (cube.solved ? 'Solved. Scramble it to start again.' : cube.preview ? 'This turn is a preview. Look at any side, then keep it or undo it.' : 'Pick a side, then turn it. Drag the cube on the screen to look around it.')
   drawScreen()
 }
@@ -74,7 +77,9 @@ for (const d of all('dialog')) {
   d.onclose = () => { if (d.id === 'photo') filed(); (opener?.isConnected && opener !== body ? opener : canvas).focus({ preventScroll: true }); touch(); if (view === 'walk') askToLook() }
 }
 const modal = () => !!document.querySelector('dialog[open]')
+let work = null // the projects dialog's own controls
 $('projects').onclick = e => openDialog($('showcase'), e.currentTarget)
+function openProject(id) { openDialog($('showcase'), canvas); work?.card(id) }
 $('propose').onclick = e => {
   if (!cube.preview || turning) return
   const p = cube.proposal(); $('propName').textContent = p.title; $('json').textContent = p.json; $('issue').href = p.issue; $('pr').href = p.pr; $('copy').textContent = 'Copy the move'; openDialog($('proposal'), e.currentTarget)
@@ -104,7 +109,7 @@ $('sound').onclick = () => { const v = !sound.on; sound.mute(!v); pressed('sound
 const say = t => { $('say').textContent = t }
 function setCalm(v) { calm = v; body.classList.toggle('calm', v); pressed('motion', !v); if (eng) { eng.T.uCalm.value = v ? 0 : 1; eng.room.shared.uSway.value = v ? 0 : 1 } touch() }
 $('motion').onclick = () => setCalm(!calm); wish.addEventListener('change', () => setCalm(wish.matches)); setCalm(calm)
-$('reset').onclick = () => { letGo(true); if (seat) stand(); if (view === 'walk') { walker.reset(); input.releaseAll(); say('Back at the start') } else if (view === 'room') { orbit = { ...HOME }; aimView() } else { aimCube(...REST); zoom = 1; aimView() } touch() }
+$('reset').onclick = () => { letGo(true); if (seat) stand(); if (view === 'walk') { walker.reset(); input.releaseAll(); say('Back at the start') } else if (view === 'room') setSpot(0); else { aimCube(...REST); zoom = 1; aimView() } touch() }
 
 // ---------- The computer's browser ----------
 // Where the pointer meets the glass, in the tube's own units
@@ -132,51 +137,75 @@ function flatDesk(url) {
 // Moves start and stop without a jolt, and take longer the farther they go
 const glide = t => t * t * t * (10 - 15 * t + 6 * t * t)
 const pose = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 45, ox: 0, oy: 0 }, from = { p: new THREE.Vector3(), q: new THREE.Quaternion() }, to = { p: new THREE.Vector3(), q: new THREE.Quaternion() }
-let orbit = { ...HOME }, zoom = 1, par = { x: 0, y: 0, tx: 0, ty: 0 }, moving = 0
+let orbit = { ...HOME }, spot = 0, zoom = 1, par = { x: 0, y: 0, tx: 0, ty: 0 }, moving = 0
 const size = { w: 1, h: 1 }
-const wanted = o => cameraFor(view, { ...size, panel: view === 'cube' ? $('panel').getBoundingClientRect() : null, box: eng.live.crt.box, par, zoom, orbit, walker, calm, seat, turn: seat?.free ? glance : null, near: desk?.on }, o)
+const wanted = o => cameraFor(view, { ...size, panel: view === 'cube' ? $('panel').getBoundingClientRect() : null, box: eng.live.crt.box, par, zoom, orbit, walker, calm, seat, spot: VIEWS[spot].id, turn: seat?.free ? glance : null, near: desk?.on }, o)
 function aimView() { touch() }
 function depart(ms = 950) { from.p.copy(pose.p); from.q.copy(pose.q); from.fov = pose.fov; from.ox = pose.ox; from.oy = pose.oy; moving = calm ? 0 : 1; wanted(to); const far = from.p.distanceTo(to.p), turn = 2 * Math.acos(Math.min(1, Math.abs(from.q.dot(to.q)))); tween('view', ms * Math.max(.75, Math.min(1.5, .5 + far * .22 + turn * .28)), k => { moving = 1 - k }) }
+// The places to stand in Room view, by button, swipe, Page Up and Page Down
+function setSpot(i, ms = 1150) { spot = (i + VIEWS.length) % VIEWS.length; orbit = { ...HOME }; for (const b of all('#spots div button')) b.dataset.spot === VIEWS[spot].id ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'); if (eng && view === 'room') { cue(null); depart(ms); say(VIEWS[spot].name) } }
+VIEWS.forEach((v, i) => { const b = document.createElement('button'); b.textContent = v.name; b.dataset.spot = v.id; b.onclick = e => { setSpot(i); if (e.detail) canvas.focus({ preventScroll: true }) }; $('spots').children[1].append(b) }); setSpot(0)
+for (const b of all('[data-step]')) b.onclick = () => setSpot(spot + +b.dataset.step)
 // Sitting down, or leaning in to look at something. Moving, Esc or Step back gets you up again
-let seat = null, seatName = '', glance = { yaw: 0, pitch: 0 }, heading = null
+let seat = null, seatName = '', glance = { yaw: 0, pitch: 0 }, heading = null, cameFrom = ''
+const isTouch = () => body.classList.contains('touch'), byName = n => eng.things.find(t => t.name === n)
+// What E does while you look closely at something: the thing itself goes on working
+const subject = () => seat && !seat.free && seatName !== 'arcade' && eng.things.find(t => t.near === seatName || t.place === seatName) || null
 function settleAt(name) {
-  if (seatName === name) return
+  if (seatName === name || !eng.toys.places[name]) return
+  const was = seat ? cameFrom : view, free = eng.toys.places[name].free
   if (view !== 'walk') go('walk')
-  if (document.pointerLockElement && !eng.toys.places[name].free) document.exitPointerLock()
-  letGo(true); stopWalking(); if (seatName === 'arcade') eng.toys.act.arcade(false); seat = eng.toys.places[name]; seatName = eng.toys.s.seat = name; depart(name === 'arcade' ? 700 : 850); glance = { yaw: 0, pitch: 0 }; heading = null; body.classList.add('seated'); cue(null)
-  if (name === 'arcade') { eng.toys.act.arcade(true); hint(body.classList.contains('touch') ? 'Drag anywhere to steer. Fence off the dark and keep clear of the teal shades.' : 'Arrow keys or W A S D steer. Fence off the dark and keep clear of the teal shades.') }
-  else hint(body.classList.contains('touch') ? '' : seat.free ? 'Drag to look around. Move or press Esc to get up.' : name === 'cards' || name === 'timer' ? 'E uses it again. Move or press Esc to step back.' : 'Move or press Esc to step back.')
+  if (document.pointerLockElement && !free) document.exitPointerLock()
+  letGo(true); stopWalking(); if (seatName === 'arcade') eng.toys.act.arcade(false)
+  cameFrom = was; seat = eng.toys.places[name]; seatName = eng.toys.s.seat = name; depart(name === 'arcade' ? 700 : 850); glance = { yaw: 0, pitch: 0 }; heading = null; body.classList.add('seated'); cue(null)
+  const p = byName(name)?.kind ? byName(name) : null, t = subject(); $('plate').hidden = !p; if (p) label(p)
+  seat.c ? eng.post.focus?.(reach()) : eng.post.focus?.(0, 0)
+  if (name === 'arcade') { eng.toys.act.arcade(true); hint(isTouch() ? 'Drag anywhere to steer. Fence off the dark and keep clear of the sparks.' : '[W] [A] [S] [D] or arrows steer|Fence off the dark and keep clear of the sparks') }
+  else if (seat.free) hint(isTouch() ? '' : 'Drag to look around|Move to get up')
+  else if (p) hint(isTouch() || eng.things.filter(t => t.kind).length < 2 ? '' : '[←] [→] along the wall')
+  else hint(isTouch() ? t ? `Tap it: ${text(t).toLowerCase()}` : '' : t ? `[E] ${text(t).toLowerCase()}` : '')
 }
+// How far away the thing you lean in to will be
+const reach = () => { const o = wanted({ p: new THREE.Vector3(), q: new THREE.Quaternion() }); return Math.hypot(...seat.c.map((x, i) => x - o.p.getComponent(i))) }
 function stand() {
   if (!seat) return
-  if (seatName === 'arcade') eng.toys.act.arcade(false); seat = null; seatName = eng.toys.s.seat = ''; depart(650); body.classList.remove('seated'); stopWalking(); hint(''); touch(); if (document.activeElement === $('leave') || document.activeElement === body) canvas.focus({ preventScroll: true })
+  if (seatName === 'arcade') eng.toys.act.arcade(false); seat = null; seatName = eng.toys.s.seat = ''; body.classList.remove('seated'); $('plate').hidden = true; eng.post.focus?.(0, 0); stopWalking(); hint(''); touch(); if (document.activeElement === $('leave') || document.activeElement === body || $('plate').contains(document.activeElement)) canvas.focus({ preventScroll: true })
+  if (cameFrom === 'room') go('room'); else depart(650)
 }
 $('leave').onclick = () => { if (holding()) letGo(true); else stand() }
+// The paper label beside a picture
+function label(p) { const f = $('plate'), a = f.querySelector('a'); f.querySelector('strong').textContent = p.title; f.querySelector('p').textContent = p.about; f.querySelector('small').textContent = p.where; a.hidden = !p.link; if (p.link) { a.href = p.link; a.textContent = p.linkLabel; a.setAttribute('aria-label', `${p.linkLabel}: ${p.where}`) } else a.removeAttribute('href'); f.querySelector('.turn').hidden = eng.things.filter(t => t.kind).length < 2; say(`${p.title}. ${p.about}`) }
+// The next picture along the wall
+function along(d) { const l = eng.things.filter(t => t.kind).sort((a, b) => a.spot.n[0] - b.spot.n[0] || (a.spot.c[2] - b.spot.c[2]) * -Math.sign(a.spot.n[0] || 1) || b.spot.c[1] - a.spot.c[1]), i = l.findIndex(t => t.name === seatName); if (i >= 0) settleAt(l[(i + d + l.length) % l.length].name) }
+for (const b of all('[data-by]')) b.onclick = () => along(+b.dataset.by)
 function lookBy(dx, dy) { if (!seat) walker.look(dx, dy); else if (seat.free) { glance.yaw = Math.max(-1.5, Math.min(1.5, glance.yaw - dx)); glance.pitch = Math.max(-.9, Math.min(.8, glance.pitch - dy)) } }
 function go(v) {
   if (v === view && v !== 'walk') return
+  cameFrom = ''; pinned = null
   if (v !== 'walk') letGo(true)
   if (v !== 'walk' || view === 'walk') stand()
   if (view === 'walk' && document.pointerLockElement) document.exitPointerLock()
   stopWalking(); if (v === 'walk' && view !== 'walk') { walker.halt() }
   view = v; body.dataset.view = v; for (const b of all('[data-go]')) b.setAttribute('aria-pressed', b.dataset.go === v)
   if (!seat) depart(); cue(null); eng.hover.value = 0
-  say({ cube: 'Cube view', room: 'Room view. Drag to look around.', walk: 'Walk view' }[v]); hint(v === 'room' ? 'Drag to look around. Tap the lamps, the record player, the arcade or anything else that looks useful.' : '')
+  say({ cube: 'Cube view', room: 'Room view', walk: 'Walk view' }[v]); hint(v === 'room' ? isTouch() ? 'Drag to look. Tap anything that looks useful.' : 'Drag to look around|Click anything that looks useful' : '')
   if (v === 'walk') { canvas.focus({ preventScroll: true }); askToLook() }
 }
 for (const b of all('[data-go]')) b.onclick = () => { if (b.dataset.go === 'cube') desk?.run('cube'); go(b.dataset.go); if (b.dataset.go === 'walk' && !coarse.matches) lock() }
 
 // ---------- Walking ----------
 let locked = false, dragLook = null, noLock = false, hadLock = false
-const DRAGGING = 'Drag to look. W A S D or arrow keys to walk.'
-function hint(t) { $('ask').textContent = t; $('ask').classList.toggle('on', !!t); clearTimeout(hint.t); if (t && !(view === 'walk' && t.startsWith('Click'))) hint.t = setTimeout(() => $('ask').classList.remove('on'), 6500) }
-function askToLook() { if (view !== 'walk' || locked) return; hint(body.classList.contains('touch') ? 'Left thumb walks, right thumb looks. Tap things to use them.' : noLock ? DRAGGING : 'Click to look with the mouse. W A S D or arrow keys to walk, E to use things, Esc to let go.') }
+const WALKING = '[W] [A] [S] [D] walk', DRAGGING = `Drag to look|${WALKING}|[E] use`
+// Words for the slot at the bottom: | parts them, [E] draws a key
+function keyed(t) { return t.split(/\[(.+?)\]/).map((x, i) => i % 2 ? Object.assign(document.createElement('kbd'), { textContent: x }) : x.trim()).filter(x => x) }
+function hint(t) { if (t) $('ask').replaceChildren(...(/[|[]/.test(t) ? t.split('|').map(p => { const s = document.createElement('span'); s.append(...keyed(p).flatMap((x, i) => i ? [' ', x] : [x])); return s }).flatMap((s, i) => i ? [' ', s] : [s]) : [t])); $('ask').classList.toggle('on', !!t); clearTimeout(hint.t); if (t && !(view === 'walk' && t.startsWith('Click'))) hint.t = setTimeout(() => $('ask').classList.remove('on'), 6500) }
+function askToLook() { if (view !== 'walk' || locked) return; hint(isTouch() ? 'Left thumb walks, right thumb looks. Tap things to use them.' : noLock ? DRAGGING : `Click to look with the mouse|${WALKING}|[E] use`) }
 function stopWalking() { input.releaseAll(); walker?.halt(); dragLook = null; $('stick').classList.remove('on'); canvas.classList.remove('held') }
 // Some places (embedded previews, some browsers) refuse the mouse. Dragging works everywhere
-function refuse() { if (hadLock) { askToLook(); return } if (!noLock) { noLock = true; if (view === 'walk') hint('The mouse can\'t be held here. ' + DRAGGING) } }
+function refuse() { if (hadLock) { askToLook(); return } if (!noLock) { noLock = true; if (view === 'walk') hint(DRAGGING) } }
 function lock() { if (noLock || modal() || locked || !canvas.requestPointerLock) { if (!canvas.requestPointerLock) refuse(); return } try { const r = canvas.requestPointerLock({ unadjustedMovement: false }); r?.catch?.(refuse) } catch { refuse() } }
 document.addEventListener('pointerlockerror', refuse)
-document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (locked) { hadLock = true; hint('') } else if (view === 'walk') { stopWalking(); if (!modal()) askToLook() } })
+document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (locked) { hint(hadLock ? '' : `${WALKING}|[Shift] hurry|[Space] jump|[E] use|[Esc] let go`); hadLock = true } else if (view === 'walk') { stopWalking(); if (!modal()) askToLook() } })
 document.addEventListener('mousemove', e => { if (locked && view === 'walk') { lookBy(Math.max(-90, Math.min(90, e.movementX)) * .0022, Math.max(-90, Math.min(90, e.movementY)) * .0022); touch() } })
 for (const ev of ['blur', 'pagehide']) addEventListener(ev, stopWalking)
 document.addEventListener('visibilitychange', () => { document.hidden ? sound.quiet() : sound.back(); stopWalking(); last = 0; touch() })
@@ -185,13 +214,43 @@ canvas.addEventListener('blur', () => { input.keys.clear(); walker?.halt() })
 // ---------- Things you can use ----------
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(); let aimed = null
 function under(x, y) { ndc.set(x / size.w * 2 - 1, 1 - y / size.h * 2); ray.setFromCamera(ndc, eng.cam); return pick(ray.ray.origin.toArray(), ray.ray.direction.toArray(), holding() ? eng.things.filter(t => t.name !== holding()) : eng.things, eng.solids, view === 'walk' ? 2.7 : Infinity)?.thing || null }
-const text = t => typeof t.label === 'function' ? t.label() : t.label; let cueText = ''
-function cue(t) {
-  if (holding() && view === 'walk') t = THROW
-  const w = t ? text(t) : ''; if (t === aimed && w === cueText) return
-  aimed = t; cueText = w; eng.hover.value = t?.name === 'frame' ? 1 : 0; touch(); $('cross').classList.toggle('on', !!t); $('cue').classList.toggle('on', !!t); if (t) $('cue').innerHTML = (view === 'walk' && !body.classList.contains('touch') ? '<b>E</b>' : '') + w
+const text = t => typeof t.label === 'function' ? t.label() : t.label, THROW = { name: 'throw', get title() { return byName(holding())?.title || '' } }
+// ---- The label on what you look at. Everything has one or two uses: E is the thing itself, F a closer look or its page
+let cueText = '', pinned = null, leaving = 0, telling = 0
+function options(t) {
+  if (t === THROW) return [{ key: 'E', text: 'Throw', run: () => letGo(false) }, { key: 'Q', text: 'Put it down', run: () => letGo(true) }]
+  const l = [{ key: 'E', text: text(t), run: () => use(t) }]
+  if (t.near && eng.toys.places[t.near]) l.push({ key: 'F', text: 'Look closer', run: () => settleAt(t.near) })
+  else if (t.link) l.push({ key: 'F', text: t.linkLabel, href: t.link, run: () => visit(t.link) })
+  return l
 }
-const THROW = { name: 'throw', label: 'Throw' }, gaze = new THREE.Vector3(), holding = () => eng?.toys.play.held.name || null
+// A page outside the room only ever opens from a key, a click or a tap, and in its own tab
+function visit(href) { if (document.pointerLockElement) document.exitPointerLock(); open(href, '_blank', 'noopener,noreferrer') }
+function cue(t, at) {
+  clearTimeout(leaving); if (holding() && view === 'walk') t = THROW
+  const tag = $('tag'), list = t ? options(t) : [], w = t ? [t.title, ...list.map(o => o.text)].join('|') : ''; if (t === aimed && w === cueText) return
+  const fresh = t !== aimed; aimed = t; cueText = w; eng.hover.value = t?.name === 'frame' ? 1 : 0; if (fresh) eng.pick?.(t && t !== THROW ? t : null, t && t.min && Math.hypot(...t.min.map((x, i) => t.max[i] - x)) > 1.2 ? .5 : 1); touch(); $('cross').classList.toggle('on', !!t); tag.classList.toggle('on', !!t); clearTimeout(telling)
+  if (!t) return
+  const had = [...tag.querySelectorAll('button, a')].indexOf(document.activeElement)
+  tag.firstElementChild.textContent = t.title
+  tag.lastElementChild.replaceChildren(...list.map(o => { const b = document.createElement(o.href ? 'a' : 'button'), k = document.createElement('kbd'); if (o.href) { Object.assign(b, { href: o.href, target: '_blank', rel: 'noopener', className: 'button' }) } else b.onclick = () => { pinned = null; o.run(); if (view === 'room' && isTouch()) cue(null); if (!modal()) canvas.focus({ preventScroll: true }) }; k.textContent = o.key; b.append(k, o.text); return b }))
+  if (had >= 0) tag.querySelectorAll('button, a')[had]?.focus({ preventScroll: true })
+  // Below the crosshair, or just below where the pointer first met the thing, so it can be reached
+  if (fresh) { const x = at?.x ?? size.w / 2, y = at?.y ?? size.h / 2, half = (tag.offsetWidth || 240) / 2 + 10, cx = Math.max(half, Math.min(size.w - half, x)); tag.style.left = cx + 'px'; tag.style.top = y + 'px'; tag.classList.toggle('up', y > size.h - 210); tag.classList.toggle('side', Math.abs(cx - x) > 2) }
+  if (view === 'walk') telling = setTimeout(() => say(`${t.title}. ${list.map(o => o.text).join(', or ')}`), 450)
+}
+// The pointer may cross other things on its way to the label
+function hoverOn(t, at) { if (t === aimed) { clearTimeout(leaving); return } if (!aimed) return cue(t, at); clearTimeout(leaving); leaving = setTimeout(() => cue(t, at), t ? 110 : 240) }
+$('tag').addEventListener('pointerenter', () => clearTimeout(leaving)); $('tag').addEventListener('pointerleave', e => { if (view === 'room' && e.pointerType === 'mouse') { clearTimeout(leaving); leaving = setTimeout(() => cue(null), 240) } })
+// The second use, by F, 2 or the right mouse button
+function second() { const t = seat ? byName(seatName)?.link ? byName(seatName) : null : aimed; if (t) options(t)[1]?.run() }
+// A finger has no hover: with two uses to choose from, the first tap shows them and the next one uses the thing
+function tapOn(t, x, y, mouse) {
+  if (!t) { pinned = null; if (view === 'room') cue(null); return }
+  if (!mouse && options(t).length > 1 && aimed !== t) { pinned = view === 'walk' ? { t, till: performance.now() + 7000 } : null; cue(t, { x, y }); return }
+  pinned = null; use(t)
+}
+const gaze = new THREE.Vector3(), holding = () => eng?.toys.play.held.name || null
 const sight = () => { eng.cam.getWorldDirection(gaze); return { p: eng.cam.position.toArray(), f: gaze.toArray() } }, scene = () => ({ cam: sight(), walker: seat ? null : walker, view, calm })
 // How loud something is from here, and how far to one side
 function heard(at) { const p = eng.cam.position, e = eng.cam.matrixWorld.elements, d = [at[0] - p.x, at[1] - p.y, at[2] - p.z], l = Math.hypot(...d); return { gain: 1 / (1 + l * l * .10), pan: (d[0] * e[0] + d[1] * e[1] + d[2] * e[2]) / (l + .6) * .7 } }
@@ -206,22 +265,25 @@ function told(r, t) {
   if (r.blinds !== undefined) { const S = eng.S, a = S.closed, b = r.blinds; pressed('blinds', b === 1); tween('blinds', 1100, k => { S.closed = a + (b - a) * ease(k) }) }
   if (r.toggle) toggle(r.toggle)
   if (r.photo) snap = true
-  if (r.hold) { body.classList.add('holding'); $('leave').textContent = 'Put it down'; hint(body.classList.contains('touch') ? 'Tap to throw it.' : 'Click or press E to throw it. Q puts it down.') }
+  if (r.hold) { body.classList.add('holding'); leaveSays('Put it down', 'Q'); hint(isTouch() ? 'Tap to throw it.' : '') }
   if (r.say) { say(r.say); if (!r.hold && t && (t.group !== 'Lights' || r.wear) || /^(The .* of|Stopped|Locked|Drawer open)/.test(r.say)) hint(r.say) }
   touch()
 }
+const leaveSays = (t, k) => { $('leave').firstElementChild.textContent = t; $('leave').lastElementChild.textContent = k }
 // Let go of what you carry: put it down, or throw it
-function letGo(gently) { if (!holding()) return; const p = eng.toys.play, r = gently ? p.dropHeld(scene()) : p.throwHeld(scene()); body.classList.remove('holding'); $('leave').textContent = 'Step back'; hint(''); cue(null); told(r) }
+function letGo(gently) { if (!holding()) return; const p = eng.toys.play, r = gently ? p.dropHeld(scene()) : p.throwHeld(scene()); body.classList.remove('holding'); leaveSays('Step back', 'Esc'); hint(''); cue(null); told(r) }
 function use(t) {
   if (!t) return
   if (t.carry && view !== 'walk') go('walk')
   if (t.carry && seat) stand()
   const n = t.name, acts = eng.toys.act
   if (n === 'frame') openDialog($('showcase'), canvas)
+  else if (t.project) openProject(t.project)
+  else if (t.kind) settleAt(n)
   else if (n === 'screen') { if ($('power').getAttribute('aria-pressed') !== 'true') toggle('power'); go('cube') }
   else if (n === 'cube') go('cube')
   else if (n === 'switch') toggle('lamps')
-  else if (t.lamp) { flipLamp(t.lamp); if (t.lamp === 'ceiling') eng.toys.play.nudge?.(scene()) }
+  else if (t.lamp) flipLamp(t.lamp)
   else if (n === 'arcade') settleAt('arcade')
   else if (n === 'cards') { settleAt('cards'); told(acts.cards(), t) }
   else if (t.place && n !== 'timer') settleAt(t.place)
@@ -231,26 +293,28 @@ function use(t) {
 // The one button you press on what is in front of you
 const press1 = () => holding() ? letGo(false) : use(aimed)
 // While you sit or look closely: use the thing in front of you again, or step back
-const again = () => { if (seatName === 'cards' || seatName === 'timer') use(eng.things.find(t => t.name === seatName)); else if (seatName !== 'arcade') stand() }
+const again = () => { const t = subject(); if (t) use(t); else if (seatName !== 'arcade') stand() }
 
 // ---------- The same things as a plain list, for keyboards, screen readers and anyone in a hurry ----------
 function listThings() {
-  const box = $('list'), items = [...eng.things.filter(t => !t.twin), { name: 'power', title: 'Computer screen', label: 'Switch the screen', group: 'Lights', state: () => $('power').getAttribute('aria-pressed') === 'true' }], had = document.activeElement?.dataset?.name
-  box.replaceChildren(...['Lights', 'Desk', 'Play', 'Room', 'Rest', 'Look closer'].filter(g => items.some(t => t.group === g)).map(g => {
+  const box = $('list'), items = [...eng.things.filter(t => !t.twin), { name: 'power', title: 'Computer screen', label: () => lit() ? 'Turn off' : 'Turn on', group: 'Lights', state: () => $('power').getAttribute('aria-pressed') === 'true' }], had = document.activeElement?.dataset?.name
+  box.replaceChildren(...['Lights', 'Desk', 'Play', 'Room', 'Rest', 'Projects', 'On the wall'].filter(g => items.some(t => t.group === g)).map(g => {
     const s = document.createElement('section'), h = document.createElement('h3'), d = document.createElement('div'); h.textContent = g; s.append(h, d)
     for (const t of items.filter(t => t.group === g)) {
-      const b = document.createElement('button'); b.dataset.name = t.name; b.textContent = t.title; b.title = text(t); if (t.state) b.setAttribute('aria-pressed', !!t.state())
-      b.onclick = () => { if (t.place || t.carry || ['frame', 'screen', 'cube', 'camera'].includes(t.name)) { $('things').close(); canvas.focus({ preventScroll: true }); use(t) } else { t.name === 'power' ? toggle('power') : use(t); stir = performance.now() + 5000; listThings() } }
+      const b = document.createElement('button'); b.dataset.name = t.name; b.append(Object.assign(document.createElement('span'), { textContent: t.title }), Object.assign(document.createElement('small'), { textContent: text(t) })); if (t.state) b.setAttribute('aria-pressed', !!t.state())
+      b.onclick = () => { if (t.place || t.carry || t.kind || t.project || ['frame', 'screen', 'cube', 'camera'].includes(t.name)) { $('things').close(); canvas.focus({ preventScroll: true }); use(t) } else { t.name === 'power' ? toggle('power') : use(t); stir = performance.now() + 5000; listThings() } }
       d.append(b)
     }
     return s
   }))
-  $('many').textContent = `${items.filter(t => t.group !== 'Look closer').length} things. Everything also works by clicking or tapping it in the room, and a reload puts it all back.`
+  $('many').textContent = `${items.filter(t => !t.kind && !t.project).length} things that do something. A reload puts them all back.`; sift()
   if (had) box.querySelector(`[data-name="${had}"]`)?.focus({ preventScroll: true })
 }
-$('use').onclick = e => { listThings(); openDialog($('things'), e.currentTarget) }
+function sift() { const q = $('find').value.trim().toLowerCase(); let n = 0; for (const s of $('list').children) { let k = 0; for (const b of s.lastElementChild.children) { b.hidden = !(b.textContent + ' ' + s.firstElementChild.textContent).toLowerCase().includes(q); k += !b.hidden } s.hidden = !k; n += k } $('none').hidden = !!n }
+$('find').oninput = sift
+$('use').onclick = e => { $('find').value = ''; listThings(); openDialog($('things'), e.currentTarget) }
 $('tidy').onclick = () => {
-  const { toys, S } = eng, playing = toys.s.play; body.classList.remove('holding'); $('leave').textContent = 'Step back'; for (const r of toys.tidy()) told(r)
+  const { toys, S } = eng, playing = toys.s.play; body.classList.remove('holding'); leaveSays('Step back', 'Esc'); for (const r of toys.tidy()) told(r)
   if (playing) sound.stop(); sound.turnTo(0); for (const k in S.on) S.on[k] = 1; if ($('lamps').getAttribute('aria-pressed') !== 'true') toggle('lamps'); if ($('power').getAttribute('aria-pressed') !== 'true') toggle('power'); if (S.closed) told({ blinds: 0 })
   stir = performance.now() + 2000; listThings(); say('Everything is back in its place')
 }
@@ -274,23 +338,23 @@ function filed() { if (eng) eng.toys.s.photo = false; $('flash').classList.remov
 // ---------- Pointer ----------
 let held = null, pinch = null; const fingers = new Map()
 canvas.addEventListener('pointerdown', e => {
-  if (!eng || (e.button > 0)) return
+  if (!eng || (e.button > 0)) { if (eng && e.button === 2 && view === 'walk' && locked) second(); return }
   canvas.focus({ preventScroll: true }); const t = e.timeStamp
   if (e.pointerType === 'touch') body.classList.add('touch')
   if (view === 'walk') {
-    if (e.pointerType === 'touch') { canvas.setPointerCapture(e.pointerId); const p = input.touchStart(e.pointerId, e.clientX, e.clientY, size.w, size.h, t, seatName === 'arcade'); if (p.steer) stick(e.clientX, e.clientY, 0, 0) }
+    if (e.pointerType === 'touch') { canvas.setPointerCapture(e.pointerId); const p = input.touchStart(e.pointerId, e.clientX, e.clientY, byName(seatName)?.kind ? 0 : size.w, size.h, t, seatName === 'arcade'); if (p.steer) stick(e.clientX, e.clientY, 0, 0) }
     else if (locked) seat ? again() : press1()
     else { canvas.setPointerCapture(e.pointerId); dragLook = { x: e.clientX, y: e.clientY, moved: 0 } }
     return
   }
   try { canvas.setPointerCapture(e.pointerId) } catch {}
   fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 2) { const [a, b] = fingers.values(); pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: view === 'cube' ? zoom : orbit.fov }; held = null; desk?.lift(null, true, true); return }
-  held = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: false, on: view === 'cube' && !turning }; if (e.pointerType !== 'mouse') desk.web.touch = true; if (view === 'cube' && lit() && desk?.press(glass(e), e.clientY)) { held.on = false; held.desk = true; touch(); return } canvas.classList.add('held'); if (held.on) tweens.delete('aim')
+  held = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: t, moved: false, on: view === 'cube' && !turning }; if (e.pointerType !== 'mouse') desk.web.touch = true; if (view === 'cube' && lit() && desk?.press(glass(e), e.clientY)) { held.on = false; held.desk = true; touch(); return } canvas.classList.add('held'); if (held.on) tweens.delete('aim')
 })
 canvas.addEventListener('pointermove', e => {
   if (!eng) return
   if (view === 'walk') {
-    if (e.pointerType === 'touch') { const d = input.touchMove(e.pointerId, e.clientX, e.clientY); if (d) lookBy(d.dx * .0055, d.dy * .0055); const s = input.stick; if (s?.id === e.pointerId) stick(s.x0, s.z0 ?? s.y0, s.x, s.z) }
+    if (e.pointerType === 'touch') { const d = input.touchMove(e.pointerId, e.clientX, e.clientY); if (d) { lookBy(d.dx * .0055, d.dy * .0055); pinned = null } const s = input.stick; if (s?.id === e.pointerId) stick(s.x0, s.z0 ?? s.y0, s.x, s.z) }
     else if (dragLook && !locked) { const dx = e.clientX - dragLook.x, dy = e.clientY - dragLook.y; dragLook.x = e.clientX; dragLook.y = e.clientY; dragLook.moved += Math.abs(dx) + Math.abs(dy); lookBy(-dx * .0042, -dy * .0042) }
     touch(); return
   }
@@ -301,38 +365,41 @@ canvas.addEventListener('pointermove', e => {
     if (held.desk) { desk.drag(glass(e), e.clientY, held.moved); touch(); return }
     if (!held.moved) return
     if (view === 'cube') { if (held.on && !eng.screen.flat) { eng.screen.yaw += dx / 105; eng.screen.pitch = Math.max(-1.57, Math.min(1.57, eng.screen.pitch + dy / 105)); drawScreen() } }
-    else swing(-dx * .0042, -dy * .003)
+    else { if (aimed) cue(null); const k = eng.cam.fov / 57; swing(dx * .0036 * k, dy * .0032 * k) }
     touch(); return
   }
   if (e.pointerType === 'mouse') {
-    if (view === 'cube') { par.tx = e.clientX / size.w * 2 - 1; par.ty = e.clientY / size.h * 2 - 1; canvas.classList.toggle('point', !!desk?.hover(glass(e))) }
-    else { const t = under(e.clientX, e.clientY); cue(t); canvas.classList.toggle('point', !!t); if (t) { $('cue').style.left = Math.max(90, Math.min(size.w - 90, e.clientX)) + 'px'; $('cue').style.top = Math.min(size.h - 130, e.clientY + 24) + 'px' } }
+    par.tx = e.clientX / size.w * 2 - 1; par.ty = e.clientY / size.h * 2 - 1
+    if (view === 'cube') canvas.classList.toggle('point', !!desk?.hover(glass(e)))
+    else { const t = moving > .05 ? null : under(e.clientX, e.clientY); hoverOn(t, { x: e.clientX, y: e.clientY }); canvas.classList.toggle('point', !!t) }
     touch()
   }
 })
 function press(x, y, mouse) {
   if (holding()) { letGo(false); return }
   const t = under(x, y)
-  if (seat && !seat.free) { if (seatName !== 'arcade') t?.name === seatName || !t ? again() : stand(); return }
-  if (t) use(t); else if (mouse && !seat) lock()
+  if (seat && !seat.free) { if (seatName !== 'arcade') t && t === subject() ? again() : !t && subject() ? again() : stand(); return }
+  if (t || !mouse) tapOn(t, x, y, mouse); else if (!seat) lock()
 }
 function release(e, cancelled) {
   if (!eng) return
   if (view === 'walk') {
-    if (e.pointerType === 'touch') { const p = input.touches.get(e.pointerId), tap = input.touchEnd(e.pointerId, e.timeStamp, cancelled); if (!input.stick) { $('stick').classList.remove('on') } if (tap && p) press(p.x, p.y); if (!input.active) walker.halt() }
+    if (e.pointerType === 'touch') { const p = input.touches.get(e.pointerId), tap = input.touchEnd(e.pointerId, e.timeStamp, cancelled); if (!input.stick) { $('stick').classList.remove('on') } if (tap && p) press(p.x, p.y); else if (p && !cancelled && byName(seatName)?.kind && Math.abs(e.clientX - p.x0) > 50) along(e.clientX < p.x0 ? 1 : -1); if (!input.active) walker.halt() }
     else if (dragLook) { const still = dragLook.moved < 5; dragLook = null; if (still && !cancelled) press(e.clientX, e.clientY, true) }
     return
   }
   fingers.delete(e.pointerId); if (fingers.size < 2) pinch = null
   const h = held; held = null; canvas.classList.remove('held')
   if (h?.desk) { desk.lift(glass(e), h.moved, cancelled); touch(); return }
-  if (h && !h.moved && !cancelled) { const t = under(e.clientX, e.clientY); if (view === 'room') use(t); else if (t?.name === 'screen' && $('power').getAttribute('aria-pressed') !== 'true') toggle('power') }
+  // A quick flick to the side goes to the next place
+  if (h?.moved && !cancelled && view === 'room' && e.pointerType === 'touch') { const dx = e.clientX - h.x0; if (e.timeStamp - h.t0 < 280 && Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(e.clientY - h.y0)) setSpot(spot + (dx < 0 ? 1 : -1)) }
+  if (h && !h.moved && !cancelled) { const t = under(e.clientX, e.clientY); if (view === 'room') tapOn(t, e.clientX, e.clientY, e.pointerType === 'mouse'); else if (t?.name === 'screen' && $('power').getAttribute('aria-pressed') !== 'true') toggle('power') }
 }
 canvas.addEventListener('pointerup', e => release(e, false)); canvas.addEventListener('pointercancel', e => release(e, true)); canvas.addEventListener('lostpointercapture', e => { if (held || dragLook || input.touches.has(e.pointerId) || fingers.has(e.pointerId)) release(e, true) })
 canvas.addEventListener('contextmenu', e => e.preventDefault())
 canvas.addEventListener('wheel', e => { e.preventDefault(); if (!eng || view === 'walk') return; if (view === 'cube' && desk.wheel(e)) { touch(); return } const k = Math.exp(Math.max(-80, Math.min(80, e.deltaY)) * .0016); setZoom(view === 'cube' ? zoom / k : orbit.fov * k) }, { passive: false })
-function setZoom(z) { if (view === 'cube') zoom = Math.max(.62, Math.min(1.75, z)); else orbit.fov = Math.max(.5, Math.min(1.15, z)); touch() }
-function swing(y, p) { orbit.yaw = Math.max(-.62, Math.min(.42, orbit.yaw + y)); orbit.pitch = Math.max(-.42, Math.min(.20, orbit.pitch + p)); touch() }
+function setZoom(z) { if (view === 'cube') zoom = Math.max(.62, Math.min(1.75, z)); else orbit.fov = Math.max(.45, Math.min(1.15, z)); touch() }
+function swing(y, p) { orbit.yaw = Math.max(-1.7, Math.min(1.7, orbit.yaw + y)); orbit.pitch = Math.max(-.75, Math.min(.62, orbit.pitch + p)); touch() }
 function stick(x, y, sx, sz) { const s = $('stick'); s.classList.add('on'); s.style.left = x + 'px'; s.style.top = y + 'px'; s.firstElementChild.style.translate = `${sx * 40}px ${-sz * 40}px` }
 const jump = $('jump'); jump.addEventListener('pointerdown', e => { e.preventDefault(); input.jumpHeld = true; touch() }); for (const n of ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture']) jump.addEventListener(n, () => { input.jumpHeld = false })
 jump.addEventListener('click', e => { if (!e.detail) { input.jumpHeld = true; setTimeout(() => { input.jumpHeld = false }, 80) } })
@@ -344,13 +411,17 @@ canvas.addEventListener('keydown', e => {
   if (view === 'cube') { const r = desk?.key(e); if (r) { if (r !== 'type') e.preventDefault(); touch(); return } }
   if (view === 'walk') {
     if (seat && (k === 'Escape' || seatName === 'arcade' && k === 'KeyE')) stand()
-    else if (input.key(k, true)) { }
-    else if (k === 'KeyE' || k === 'Enter') { if (!e.repeat) seat && !seat.free ? again() : press1() }
+    else if (seat && byName(seatName)?.kind && (k === 'ArrowLeft' || k === 'ArrowRight')) along(k === 'ArrowLeft' ? -1 : 1)
+    else if (input.key(k, true)) pinned = null
+    else if (k === 'KeyF' || k === 'Digit2') { if (!e.repeat) second() }
+    else if (k === 'KeyE' || k === 'Enter' || k === 'Digit1') { if (!e.repeat) seat && !seat.free ? again() : press1() }
     else if ((k === 'KeyQ' || k === 'Escape') && holding()) letGo(true)
     else if (k === 'KeyR') { letGo(true); stand(); walker.reset(); input.releaseAll() }
     else if (k === 'KeyC') go('cube')
     else did = false
-  } else if (arrow) { if (view === 'cube') { tweens.delete('aim'); eng.screen.yaw += arrow[0] * .2; eng.screen.pitch = Math.max(-1.57, Math.min(1.57, eng.screen.pitch + arrow[1] * .2)); drawScreen() } else swing(arrow[0] * .08, arrow[1] * .06) }
+  } else if (arrow) { if (view === 'cube') { tweens.delete('aim'); eng.screen.yaw += arrow[0] * .2; eng.screen.pitch = Math.max(-1.57, Math.min(1.57, eng.screen.pitch + arrow[1] * .2)); drawScreen() } else swing(arrow[0] * -.08, arrow[1] * -.06) }
+  else if (view === 'room' && /^Page(Up|Down)$|^Bracket(Left|Right)$/.test(k)) setSpot(spot + (/Down|Right/.test(k) ? 1 : -1))
+  else if (view === 'room' && aimed && /^Key[EF]$|^Digit[12]$|^Enter$/.test(k)) { if (!e.repeat) /F|2/.test(k) ? second() : use(aimed) }
   else if (k === 'Equal' || k === 'Minus') setZoom((view === 'cube') === (k === 'Equal') ? (view === 'cube' ? zoom : orbit.fov) * 1.1 : (view === 'cube' ? zoom : orbit.fov) / 1.1)
   else if (k === 'Escape' && view !== 'cube') go('cube')
   else did = false
@@ -371,7 +442,7 @@ function frame(now) {
   if (modal()) { if (dirty <= 0) return }
   for (const [k, t] of [...tweens]) { t.t = Math.min(1, t.t + dt * 1000 / t.ms); if (t.t >= 1) tweens.delete(k); t.step(t.t); if (t.t >= 1) t.done?.(); touch() }
   if (view === 'walk' && !modal()) {
-    const s = input.state(); if (seat && seatName !== 'arcade' && moving < .2 && (s.x || s.z || s.jump)) stand()
+    const s = input.state(); if (pinned && (s.x || s.z || s.turn || now > pinned.till)) pinned = null; if (seat && seatName !== 'arcade' && moving < .2 && (s.x || s.z || s.jump)) stand()
     if (s.turn && !(seat && !seat.free)) { lookBy(-s.turn * 1.9 * dt, 0); touch() }
     const p = walker.p.join(), y = walker.yaw; if (!seat) walker.update(dt, moving > .4 ? {} : s); if (p !== walker.p.join() || s.turn || walker.dip > .001) touch()
   }
@@ -381,8 +452,8 @@ function frame(now) {
     const p = eng.toys.play; for (const e of p.queue.splice(0)) told(e); for (const k in p.levels) sound.bed(k, p.levels[k] * heard(p.spot(k)).gain)
   }
   if (!modal() && (view === 'cube' || desk.web.dirty || desk.web.page === 'site') && eng.screen.tick(dt)) touch()
-  { const p = eng.cam.position, e = eng.cam.matrixWorld.elements, d = [.935 - p.x, .92 - p.y, 1.89 - p.z], l = Math.hypot(...d); sound.update(l, (d[0] * e[0] + d[1] * e[1] + d[2] * e[2]) / (l + .5)) }
-  const pk = 1 - Math.exp(-5 * dt); if (view === 'cube' && !calm && Math.abs(par.tx - par.x) + Math.abs(par.ty - par.y) > .002) { par.x += (par.tx - par.x) * pk; par.y += (par.ty - par.y) * pk; touch() }
+  { const p = eng.cam.position, e = eng.cam.matrixWorld.elements, c = eng.toys.places.record?.c || [2.1, .9, 1.9], d = [c[0] - p.x, c[1] - p.y, c[2] - p.z], l = Math.hypot(...d); sound.update(l, (d[0] * e[0] + d[1] * e[1] + d[2] * e[2]) / (l + .5)) }
+  const pk = 1 - Math.exp(-5 * dt); if (view !== 'walk' && !calm && Math.abs(par.tx - par.x) + Math.abs(par.ty - par.y) > .002) { par.x += (par.tx - par.x) * pk; par.y += (par.ty - par.y) * pk; touch() }
   // With motion off nothing moves by itself, so nothing needs drawing until something changes
   if (calm && dirty <= 0) return
   dirty--; if (!calm) clock += dt
@@ -390,7 +461,9 @@ function frame(now) {
   const c = eng.cam; c.position.copy(pose.p); c.quaternion.copy(pose.q); c.fov = pose.fov; const s = renderer.domElement.width / size.w; if (pose.ox || pose.oy) c.setViewOffset(size.w * s, size.h * s, pose.ox * s, pose.oy * s, size.w * s, size.h * s); else c.clearViewOffset()
   const info = eng.frame(clock)
   if (snap) { snap = false; try { develop() } catch (e) { console.error(e); filed(); hint('The photo did not come out here.') } }
-  if (view === 'walk' && !modal()) { cue(moving > .05 || seat && !seat.free ? null : under(size.w / 2, size.h / 2)); $('cue').style.left = $('cue').style.top = '' }
+  if (view === 'walk' && !modal()) { cue(moving > .05 || seat && !seat.free ? null : pinned?.t || under(size.w / 2, size.h / 2)) }
+  // What a thing offers can change while the pointer rests on it
+  else if (view === 'room' && aimed && !modal()) cue(aimed)
   // Give up resolution, then light shafts, before giving up smoothness
   if (raw < .25) { acc += raw; count++; stats.worst = Math.max(stats.worst, raw * 1000) }
   if (count >= 45) { const ms = acc / count * 1000; stats.ms = ms; if (stats.el) stats.el.textContent = `${ms.toFixed(1)} ms  worst ${stats.worst.toFixed(0)} ms\n${renderer.domElement.width} x ${renderer.domElement.height}  scale ${scale.toFixed(2)}  ${tier.name}\n${info.calls} draws  ${(info.tris / 1000).toFixed(0)}k triangles\nloaded in ${(stats.load / 1000).toFixed(1)} s`; stats.worst = acc = count = 0
@@ -401,28 +474,49 @@ addEventListener('resize', resize)
 // ---------- Start ----------
 function trouble(t) { $('trouble').hidden = false; $('trouble').firstElementChild.textContent = t }
 $('again').onclick = () => location.reload()
-function plain(why) { body.classList.remove('loading'); body.classList.add('flat'); view = 'cube'; body.dataset.view = 'cube'; eng = null; sync(); trouble(why); $('note').textContent = 'Pick a side, then turn it. The six pictures above show every side.' }
+function plain(why) { body.classList.remove('loading'); body.classList.add('flat'); if (!work) work = showcase(PROJECTS, () => ''); view = 'cube'; body.dataset.view = 'cube'; eng = null; sync(); trouble(why); $('note').textContent = 'Pick a side, then turn it. The six pictures above show every side.' }
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; stopWalking(); trouble('The graphics stopped. Your cube is still here. Reload to bring the room back.') })
 canvas.addEventListener('webglcontextrestored', () => location.reload())
+// The opening screen: one side of a cube, and what is going on behind it
+const STEPS = ['Finding the door', 'Unpacking the shelves', 'Making the bed, roughly', 'Hanging the posters straight', 'Plugging in the computer', 'Warming up the lamps', 'Waiting for the sun to drop', 'Putting the needle back', 'Nearly there', 'Come in']; let done = 0
+function opened(k) { const n = Math.min(9, Math.floor(k * 9 + .001)); if (n <= done && done) return; done = n; const l = $('load'); l.setAttribute('aria-valuenow', n); l.setAttribute('aria-valuetext', STEPS[n]); l.querySelector('span').textContent = STEPS[n]; [...l.querySelectorAll('i')].forEach((e, i) => e.classList.toggle('on', i < n)) }
+// The room itself sits inside the single file. On a website it is a file of its own, and shows how far it is
+async function load(progress) {
+  const el = $('pack'), src = el.getAttribute('href')
+  if (!src) { const raw = atob(el.textContent), out = new Uint8Array(raw.length); el.textContent = ''; for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i); return out }
+  for (let left = 1; ; left--) try {
+    const r = await fetch(src); if (!r.ok) throw new Error('room: ' + r.status); if (!r.body?.getReader) return new Uint8Array(await r.arrayBuffer())
+    const all = +el.dataset.size, out = new Uint8Array(all), read = r.body.getReader(); let at = 0
+    for (; ;) { const { done, value } = await read.read(); if (done) break; if (at + value.length > all) throw new Error('room: too long'); out.set(value, at); at += value.length; progress(at / all) }
+    if (at !== all) throw new Error('room: cut short'); return out
+  } catch (e) { if (!left) throw e }
+}
 async function start() {
-  sync(); size.w = innerWidth; size.h = innerHeight
-  const t0 = performance.now(), text = $('pack').textContent; $('pack').textContent = ''
-  await new Promise(r => setTimeout(r, 30))
-  const raw = atob(text), bytes = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
-  const pack = await unpack(bytes), urls = {}, url = k => urls[k] ||= URL.createObjectURL(new Blob([pack.file(k)], { type: 'image/webp' }))
-  showcase(PROJECTS, url)
-  if (query.has('flat')) { flatDesk(url); return plain('Showing the simple version.') }
+  sync(); size.w = innerWidth; size.h = innerHeight; opened(0)
+  const t0 = performance.now(), web = $('pack').hasAttribute('href'), from0 = web ? .62 : .12; await new Promise(r => setTimeout(r, 30))
+  const pack = await unpack(await load(k => opened(k * from0))), urls = {}, url = k => { try { return urls[k] ||= URL.createObjectURL(new Blob([pack.file(k)], { type: 'image/webp' })) } catch { return '' } }
+  opened(from0); work = showcase(PROJECTS, url)
+  if (query.has('flat')) { flatDesk(url); return plain('This is the simple version, without the room.') }
   const mem = navigator.deviceMemory || 8, name = query.get('quality') || (coarse.matches || mem <= 4 ? 'medium' : 'high'); tier = { ...(TIERS[name] || TIERS.high), name }; scale = +query.get('scale') || 1
-  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' }) } catch { flatDesk(url); return plain('This browser can\'t draw 3D here, so this is the simple version. The cube and the projects still work.') }
+  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' }) } catch { flatDesk(url); return plain('This browser can\'t draw the 3D room. The cube and the projects still work.') }
   const logos = {}; await Promise.all([document.fonts.load('500 40px ibm-plex-sans').catch(() => { }), ...PROJECTS.filter(p => p.logo !== false).map(async p => { const i = new Image(); i.src = url(`p/${p.id}-logo.webp`); try { await i.decode(); logos[p.id] = i } catch { } })])
-  const built = await makeEngine({ renderer, bytes: pack, tier, projects: PROJECTS, logos, canvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), progress: k => { $('load').querySelector('i').style.scale = .15 + .75 * k + ' 1' },
+  const built = await makeEngine({ renderer, bytes: pack, tier, projects: PROJECTS, logos, canvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), progress: k => opened(from0 + (.98 - from0) * k),
     decode: async (b, max) => { const im = await createImageBitmap(new Blob([b], { type: 'image/webp' }), { ...(max ? { resizeWidth: max, resizeHeight: max, resizeQuality: 'high' } : {}), colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); return new THREE.Texture(im) } })
   eng = built; walker = new Walker(ROOM, eng.solids, SPAWN)
-  startDesk(eng.screen.web, url, () => canvas.focus({ preventScroll: true }), p => { eng.screen.run(p); zoom = 1; if (view === 'cube') depart(650); drawScreen() }); Object.assign(eng.things.find(t => t.name === 'screen'), { title: 'Computer, cube and browser', label: () => desk.on ? 'Use the browser' : 'Use the cube' }); setCalm(calm); resize(); sync(); wanted(pose)
-  if (location.hash === '#room' || location.hash === '#walk') { go(location.hash.slice(1)); tweens.delete('view'); moving = 0 }
+  furnish(); startDesk(eng.screen.web, url, () => canvas.focus({ preventScroll: true }), p => { eng.screen.run(p); zoom = 1; if (view === 'cube') depart(650); drawScreen() })
+  setCalm(calm); resize(); sync(); const first = location.hash.slice(1); if (first === 'cube' || first === 'walk') { go(first); tweens.delete('view'); moving = 0 } else hint(isTouch() ? 'Drag to look. Tap anything that looks useful.' : 'Drag to look around|Click anything that looks useful')
+  // One slow step into the room, starting from the very picture that was there while it loaded
+  wanted(pose); if (view === 'room' && !calm) { from.p.copy(pose.p).add(new THREE.Vector3(0, 0, .14).applyQuaternion(pose.q)); from.q.copy(pose.q); from.fov = pose.fov; from.ox = pose.ox; from.oy = pose.oy; moving = 1; tween('view', 3200, k => { moving = 1 - k }) }
   // Draw once behind the loading picture so the first visible frame is complete
-  eng.frame(0); stats.load = performance.now() - t0; body.classList.remove('loading'); if (!calm) { eng.T.uOn.value = 0; tween('power', 1300, k => { eng.T.uOn.value = k }) }
-  window.oneCube = { stats, cube, eng, walker, sound, go, use, stand, letGo, get holding() { return holding() }, get aimed() { return aimed?.name || null }, get seat() { return seatName }, get view() { return view } }
+  eng.frame(0); stats.load = performance.now() - t0; opened(1); body.classList.remove('loading'); if (!calm) { eng.T.uOn.value = 0; tween('power', 1300, k => { eng.T.uOn.value = k }) }
+  window.oneCube = { stats, cube, eng, walker, sound, go, use, stand, letGo, options, setSpot, settleAt, get spot() { return VIEWS[spot].id }, get holding() { return holding() }, get aimed() { return aimed?.name || null }, get seat() { return seatName }, get view() { return view } }
   requestAnimationFrame(frame)
 }
-start().catch(e => { console.error(e); plain('The room didn\'t load, so this is the simple version. The cube and the projects still work.') })
+// What the page itself adds to the room's own list: words that fit the label, the pictures on the wall and the project frames
+function furnish() {
+  const T = eng.things, P = eng.toys.places, set = (n, o) => { const t = byName(n); if (t) Object.assign(t, o) }
+  set('screen', { title: 'Computer', label: () => desk.on ? 'Use the browser' : 'Use the cube' }); set('cube', { title: 'Desk cube', label: 'Turn it on the screen' })
+  set('blinds', { label: () => eng.S.closed > .5 ? 'Raise' : 'Lower' }); set('frame', { title: 'Selected work', label: 'Open', group: 'Projects', near: P.frame && 'frame' })
+  for (const t of [...pieces(GALLERY, eng.solids), ...frames(eng.live.logos, eng.room.shared.uLo.value.toArray(), eng.room.shared.uHi.value.toArray(), PROJECTS, eng.solids)]) { T.push(t); if (t.spot) P[t.name] = t.spot }
+}
+start().catch(e => { console.error(e); plain('The room didn\'t load. The cube and the projects still work.') })

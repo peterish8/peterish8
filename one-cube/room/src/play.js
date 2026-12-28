@@ -86,27 +86,27 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
     const p = part('mvSash'), a = p.at, z = p.max[2] - p.min[2], y = p.max[1] - p.min[1], side = Math.min(Math.abs(a[2] - p.min[2]), Math.abs(a[2] - p.max[2])) < z * .15, top = Math.min(Math.abs(a[1] - p.min[1]), Math.abs(a[1] - p.max[1])) < y * .15
     const swingIt = (ax, k) => { const at = s => add(a, qrot(qaxis(ax, k * s), sub(p.c, a)))[0]; return qaxis(ax, k * (at(1) < at(-1) ? 1 : -1)) } // opens away from the room
     const full = side ? 1.15 : top ? .62 : 0
-    const sash = swing('sash', ['mvSash'], { title: 'Window', group: 'Room', hz: .75, label: () => sash.to ? 'Close the window' : 'Open the window', on: { fx: 'sash', say: 'The window is open. You can hear the street.' }, off: { fx: 'sash', say: 'Window closed' },
+    const sash = swing('sash', ['mvSash'], { title: 'Window', group: 'Room', hz: .75, label: () => sash.to ? 'Close' : 'Open', on: { fx: 'sash', say: 'The window is open. You can hear the street.' }, off: { fx: 'sash', say: 'Window closed' },
       pose: x => full ? place('mvSash', { q: swingIt(side ? Y : [0, 0, 1], full * x) }) : place('mvSash', { d: [0, y * .82 * x, 0] }) })
     steps.push(() => { levels.city = Math.max(0, sash.x); air.window = Math.max(0, sash.x) })
   }
   if (has('mvValve')) {
     let warm = 0
-    const v = swing('valve', ['mvValve'], { title: 'Radiator valve', group: 'Room', grow: .02, hz: .9, label: () => v.to ? 'Turn the radiator off' : 'Turn the radiator on', on: { fx: 'valve', say: 'The radiator ticks as it warms up' }, off: { fx: 'valve', say: 'Radiator off' },
+    const v = swing('valve', ['mvValve'], { title: 'Radiator valve', group: 'Room', grow: .02, hz: .9, label: () => v.to ? 'Turn off' : 'Turn on', on: { fx: 'valve', say: 'The radiator ticks as it warms up' }, off: { fx: 'valve', say: 'Radiator off' },
       pose: x => place('mvValve', { q: qaxis(Y, -4.4 * x) }) })
     // Metal ticks while it warms, quickly at first
     steps.push((dt, c) => { if (!v.to) { warm = 0; return } warm += dt; if (warm < 14 && !c.calm && Math.random() < dt * 3.2 * Math.exp(-warm / 6)) tell({ fx: 'tick', gain: .25 + Math.random() * .3, at: part('mvValve').c }) })
   }
   if (has('mvWand')) {
-    let was = 0; const w = swing('wand', ['mvWand'], { title: 'Blinds wand', group: 'Lights', grow: .02, hz: 1.1, label: () => w.to ? 'Twist the blinds back' : 'Twist the blinds half shut', on: { fx: 'wand', say: 'Blinds half shut' }, off: { fx: 'wand', say: 'Blinds back as they were' },
+    let was = 0; const w = swing('wand', ['mvWand'], { title: 'Blinds wand', group: 'Lights', grow: .02, hz: 1.1, label: () => w.to ? 'Twist back' : 'Twist half shut', on: { fx: 'wand', say: 'Blinds half shut' }, off: { fx: 'wand', say: 'Blinds back as they were' },
       also: open => { if (open) { was = S.closed > .5 ? 1 : 0; return { blinds: .5 } } return { blinds: was } }, pose: x => place('mvWand', { q: qaxis(Y, x * TAU * 1.5) }) })
   }
 
   // ---- On the desk
-  if (has('mvDeskDrawer')) { const { o, deep } = slide('mvDeskDrawer'), l = Math.min(.24, .62 * deep); const d = swing('deskDrawer', ['mvDeskDrawer'], { title: 'Desk drawer', group: 'Desk', hz: 1.3, label: () => d.to ? 'Close the drawer' : 'Open the drawer', on: { fx: 'drawer', say: 'Desk drawer open' }, off: { fx: 'drawer', say: 'Desk drawer closed' }, pose: x => place('mvDeskDrawer', { d: mul(o, l * x) }) }) }
+  if (has('mvDeskDrawer')) { const { o, deep } = slide('mvDeskDrawer'), l = Math.min(.24, .62 * deep); const d = swing('deskDrawer', ['mvDeskDrawer'], { title: 'Desk drawer', group: 'Desk', hz: 1.3, label: () => d.to ? 'Close' : 'Open', on: { fx: 'drawer', say: 'Desk drawer open' }, off: { fx: 'drawer', say: 'Desk drawer closed' }, pose: x => place('mvDeskDrawer', { d: mul(o, l * x) }) }) }
   if (has('mvFanBlade')) {
     const ax = axle(part('mvFanBlade').pts), spin = new Spring(0, .35); let on = false, a = 0, t = 0
-    toy('fan', ['mvFanBlade'], { box: join('mvFan', 'mvFanBlade'), title: 'Desk fan', group: 'Desk', label: () => on ? 'Switch the fan off' : 'Switch the fan on', state: () => on, read: () => on, home: () => { on = false; spin.to = spin.x = spin.v = a = t = 0; place('mvFan'); place('mvFanBlade') }, busy: () => on || !spin.still,
+    toy('fan', ['mvFanBlade'], { box: join('mvFan', 'mvFanBlade'), title: 'Desk fan', group: 'Desk', label: () => on ? 'Switch off' : 'Switch on', state: () => on, read: () => on, home: () => { on = false; spin.to = spin.x = spin.v = a = t = 0; place('mvFan'); place('mvFanBlade') }, busy: () => on || !spin.still,
       use: () => { on = !on; spin.to = +on; return { fx: 'click', say: on ? 'The fan turns. Leaves and curtains stir.' : 'Fan off' } },
       step(dt, c) {
         spin.step(dt, c.calm); levels.fan = air.fan = spin.x; if (!spin.x && !t || c.calm) return
@@ -125,12 +125,12 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
         place('mvMug', { at: p.c, d: mul(sub(to, p.c), up), q: qaxis(unit(cross(f, Y)), .75 * tilt) }); veil('mvMug', 1 - up); now.mug = t < 1 ? add(top, sub(to, p.c), up) : null
       } })
   }
-  if (has('mvBookOut')) { const { p, o, deep } = slide('mvBookOut'), side = cross(Y, o), l = .62 * deep; const b = swing('book', ['mvBookOut'], { title: 'Loose book', group: 'Desk', hz: 1.5, label: () => b.to ? 'Push the book back' : 'Pull the book out', on: { fx: 'book', say: 'A book slides out of the row' }, off: { fx: 'bookIn', say: 'Book back in its place' }, pose: x => place('mvBookOut', { at: add(p.c, o, -.3 * l), d: mul(o, l * x), q: qaxis(side, .16 * smooth((x - .4) / .6)) }) }) }
+  if (has('mvBookOut')) { const { p, o, deep } = slide('mvBookOut'), side = cross(Y, o), l = .62 * deep; const b = swing('book', ['mvBookOut'], { title: 'Loose book', group: 'Desk', hz: 1.5, label: () => b.to ? 'Push back' : 'Pull out', on: { fx: 'book', say: 'A book slides out of the row' }, off: { fx: 'bookIn', say: 'Book back in its place' }, pose: x => place('mvBookOut', { at: add(p.c, o, -.3 * l), d: mul(o, l * x), q: qaxis(side, .16 * smooth((x - .4) / .6)) }) }) }
 // The disk waits half out of its slot. Push it in and the drive reads it
-  if (has('mvDisk')) { const { o, deep } = slide('mvDisk'), l = .44 * deep; const d = swing('disk', ['mvDisk'], { title: 'Floppy disk', group: 'Desk', grow: .012, hz: 2.4, label: () => d.to ? 'Eject the disk' : 'Push the disk in', on: { fx: 'floppy', say: 'The drive grinds and reads the disk' }, off: { fx: 'eject', say: 'The disk pops out' }, pose: x => place('mvDisk', { d: mul(o, -l * x) }) }) }
+  if (has('mvDisk')) { const { o, deep } = slide('mvDisk'), l = .44 * deep; const d = swing('disk', ['mvDisk'], { title: 'Floppy disk', group: 'Desk', grow: .012, hz: 2.4, label: () => d.to ? 'Eject' : 'Push in', on: { fx: 'floppy', say: 'The drive grinds and reads the disk' }, off: { fx: 'eject', say: 'The disk pops out' }, pose: x => place('mvDisk', { d: mul(o, -l * x) }) }) }
   if (has('mvPen')) {
     const p = part('mvPen'); let t = 1, dir = 1
-    toy('pen', ['mvPen'], { title: 'Pen', group: 'Desk', grow: .02, label: 'Spin the pen', state: () => t < 1, read: () => t < 1, home: () => { t = 1; place('mvPen') }, busy: () => t < 1, use: c => { t = c.calm ? 1 : 0; dir = -dir; return { fx: 'pen', say: 'The pen spins and comes to rest where it was' } },
+    toy('pen', ['mvPen'], { title: 'Pen', group: 'Desk', grow: .02, label: 'Spin it', state: () => t < 1, read: () => t < 1, home: () => { t = 1; place('mvPen') }, busy: () => t < 1, use: c => { t = c.calm ? 1 : 0; dir = -dir; return { fx: 'pen', say: 'The pen spins and comes to rest where it was' } },
       step(dt) { if (t >= 1) return; t = Math.min(1, t + dt / 2.8); place('mvPen', { at: p.c, d: [0, .007 * smooth(t * 8) * smooth((1 - t) * 5), 0], q: qaxis(Y, dir * TAU * 5 * (1 - (1 - t) ** 3)) }) } })
   }
   // ---- Things you put on
@@ -141,9 +141,9 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
       use: () => { on = !on; s.to = +on; return { fx: on ? 'puton' : 'putoff', say: on ? o.on[1] : o.off[1], wear: [name, on] } },
       step(dt, c) { if (s.still && s.x === s.drawn) return; const x = s.step(dt, c.calm), k = 1 - smooth((x - .72) / .26); s.drawn = x; veil(tag, 1 - smooth(x)); place(tag, { at: p.c, d: add(mul(sub(add(c.cam.p, c.cam.f, .16), p.c), smooth(x)), Y, .12 * Math.sin(Math.PI * clamp(x, 0, 1))), s: [k, k, k].map(v => Math.max(v, 1e-4)) }) } })
   }
-  worn('phones', 'mvPhones', { title: 'Headphones', group: 'Desk', on: ['Put the headphones on', 'Headphones on. The room goes quiet and the music comes close.'], off: ['Take the headphones off', 'Headphones off'] })
-  worn('glasses', 'mvGlasses', { title: 'Reading glasses', group: 'Room', on: ['Put the glasses on', 'Glasses on. The edges of the room soften.'], off: ['Take the glasses off', 'Glasses off'] })
-  worn('cap', 'mvCap', { title: 'Cap', group: 'Room', on: ['Try the cap on', 'The cap fits. You can see its brim.'], off: ['Hang the cap up', 'Cap back in its place'] })
+  worn('phones', 'mvPhones', { title: 'Headphones', group: 'Desk', on: ['Put on', 'Headphones on. The room goes quiet and the music comes close.'], off: ['Take off', 'Headphones off'] })
+  worn('glasses', 'mvGlasses', { title: 'Reading glasses', group: 'Room', on: ['Put on', 'Glasses on. The edges of the room soften.'], off: ['Take off', 'Glasses off'] })
+  worn('cap', 'mvCap', { title: 'Cap', group: 'Room', on: ['Try on', 'The cap fits. You can see its brim.'], off: ['Hang up', 'Cap back in its place'] })
 
   // ---- Soft things: they give and spring back about the point they rest on
   const soft = (name, tag, o) => {
@@ -152,15 +152,15 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
     toy(name, [tag], { ...o, state: undefined, read: () => !s.still, home: () => { s.x = s.to = s.v = 0 }, busy: () => !s.still, use: c => { if (!c.calm) s.v = o.kick; return { fx: o.fx, say: o.say } },
       step(dt, c) { if (s.still) return; const x = s.step(dt, c.calm); place(tag, { at: foot, s: [1 + x * .5, 1 - x, 1 + x * .5], q: o.nod ? qaxis([0, 0, 1], x * o.nod) : ONE }) } })
   }
-  soft('teddy', 'mvTeddy', { title: 'Teddy bear', group: 'Room', label: 'Squeeze the bear', fx: 'squeak', say: 'Squeak', hz: 3.2, kick: 5, nod: .12 })
+  soft('teddy', 'mvTeddy', { title: 'Teddy bear', group: 'Room', label: 'Squeeze', fx: 'squeak', say: 'Squeak', hz: 3.2, kick: 5, nod: .12 })
   rabbit(); wand()
-  if (has('mvBin')) { const { o, deep } = slide('mvBin'), l = Math.min(.26, .72 * deep); const b = swing('bin', ['mvBin'], { title: 'Storage bin', group: 'Room', hz: 1.1, label: () => b.to ? 'Push the bin back' : 'Slide the bin out', on: { fx: 'bin', say: 'The bin slides out' }, off: { fx: 'bin', say: 'Bin back under the shelf' }, pose: x => place('mvBin', { d: mul(o, l * x) }) }) }
+  if (has('mvBin')) { const { o, deep } = slide('mvBin'), l = Math.min(.26, .72 * deep); const b = swing('bin', ['mvBin'], { title: 'Storage bin', group: 'Room', hz: 1.1, label: () => b.to ? 'Push back' : 'Slide out', on: { fx: 'bin', say: 'The bin slides out' }, off: { fx: 'bin', say: 'Bin back under the shelf' }, pose: x => place('mvBin', { d: mul(o, l * x) }) }) }
   if (has('mvLp')) {
     const p = part('mvLp'), n = p.spread.thin, up = unit(add(Y, n, -n[1])), h = fit(p.pts, frame(up, n)).h[0]
-    const r = swing('lp', ['mvLp'], { title: 'Other record', group: 'Play', hz: 1.2, label: () => r.to ? 'Go back to the first record' : 'Pull this record up', on: { fx: 'sleeve', say: 'A second record. The music changes to it.', side: 1 }, off: { fx: 'sleeve', say: 'Back to the first record', side: 0 }, pose: x => place('mvLp', { d: mul(up, 1.05 * h * x) }) })
+    const r = swing('lp', ['mvLp'], { title: 'Other record', group: 'Play', hz: 1.2, label: () => r.to ? 'Slide back' : 'Play this one', on: { fx: 'sleeve', say: 'A second record. The music changes to it.', side: 1 }, off: { fx: 'sleeve', say: 'Back to the first record', side: 0 }, pose: x => place('mvLp', { d: mul(up, 1.05 * h * x) }) })
   }
   // The ring on the camera's lens: turned in, photos come out closer
-  if (has('mvLens')) { const ax = axle(part('mvLens').pts); const r = swing('lens', ['mvLens'], { title: 'Camera lens ring', group: 'Room', grow: .004, hz: 1.6, label: () => r.to ? 'Zoom the camera out' : 'Zoom the camera in', on: { fx: 'knob', say: 'Zoomed in. The next photo comes out closer.' }, off: { fx: 'knob', say: 'Zoomed out again' }, pose: x => { api_.zoom = 1 + .8 * x; place('mvLens', { q: qaxis(ax, 1.35 * x) }) } }) }
+  if (has('mvLens')) { const ax = axle(part('mvLens').pts); const r = swing('lens', ['mvLens'], { title: 'Camera lens ring', group: 'Room', grow: .004, hz: 1.6, label: () => r.to ? 'Zoom out' : 'Zoom in', on: { fx: 'knob', say: 'Zoomed in. The next photo comes out closer.' }, off: { fx: 'knob', say: 'Zoomed out again' }, pose: x => { api_.zoom = 1 + .8 * x; place('mvLens', { q: qaxis(ax, 1.35 * x) }) } }) }
   // The basket's lid lifts off and leans back
   if (has('mvBasketLid')) { const p = part('mvBasketLid'), o = outward(p.c, ROOM), b = swing('basket', ['mvBasketLid'], { title: 'Wool basket', group: 'Room', hz: 1.2, label: () => b.to ? 'Put the lid back' : 'Lift the lid', on: { fx: 'wicker', say: 'Three balls of wool and a pair of needles' }, off: { fx: 'wicker', say: 'Lid back on' }, pose: x => { const r = Math.abs(dot(p.size, o)) / 2, e = add([p.c[0], p.min[1], p.c[2]], o, -r); place('mvBasketLid', { at: e, d: mul(Y, .012 * Math.sin(Math.PI * clamp(x, 0, 1))), q: qaxis(cross(o, Y), 1.45 * x) }) } }) }
   lava()
@@ -183,16 +183,16 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
   if (has('mvLoose')) {
     const R = upright(part('mvLoose').pts), c = part('mvLoose').c, cube = new Cube(), h = fit(part('mvLoose').pts, R).h[1], own = tiles('mvLoose', R, c, h); let turns = 0
     const paint = own ? () => own(cube) : () => { }, twist = () => { cube.turn(KEYS[Math.floor(Math.random() * 6)] + (Math.random() < .5 ? "'" : '')); turns++; paint() }
-    const b = carry('loose', 'mvLoose', { title: 'Loose speedcube', label: 'Pick up the cube', say: 'You are holding a speedcube. Throw it and it scrambles.', toss: 4.6, spin: 14, taken: () => { if (!turns) { cube.scramble(); turns++; paint() } } }, { R, mass: .08, bounce: .34, grip: .42, spin: .4, onHit: (v, o, x) => { tell({ fx: 'clack', gain: clamp(v / 4, .08, 1), at: x }); if (v > 1.1) { twist(); tell({ fx: 'twist', gain: .5, at: x }) } } })
+    const b = carry('loose', 'mvLoose', { title: 'Loose speedcube', label: 'Pick up', say: 'You are holding a speedcube. Throw it and it scrambles.', toss: 4.6, spin: 14, taken: () => { if (!turns) { cube.scramble(); turns++; paint() } } }, { R, mass: .08, bounce: .34, grip: .42, spin: .4, onHit: (v, o, x) => { tell({ fx: 'clack', gain: clamp(v / 4, .08, 1), at: x }); if (v > 1.1) { twist(); tell({ fx: 'twist', gain: .5, at: x }) } } })
     b.scramble = () => { cube.scramble(); turns++; paint() }; b.look = () => cube.slots().join('')
   }
   if (has('mvBallKick')) {
     const p = part('mvBallKick'), b = loose('ball', 'mvBallKick', { ball: Math.max(...p.size) / 2, mass: .42, bounce: .70, grip: .6, roll: .30, spin: .1, onHit: (v, o, x) => tell({ fx: 'bounce', gain: clamp(v / 5, .05, 1), at: x }) })
-    b.t = toy('ball', ['mvBallKick'], { title: 'Football', label: 'Kick the ball', read: () => !b.asleep ? 'rolling' : away(b) ? 'moved' : 'home', use: c => { let d = sub(b.p, c.cam.p); d[1] = 0; if (c.view !== 'walk' || len(d) < .05 || len(d) > 2.8) d = [.55 - b.p[0], 0, .3 - b.p[2]]; d = unit(d); kick(b, d, 3.6, 1.5); return { fx: 'kick', say: 'The ball rolls and bounces off the furniture' } } })
+    b.t = toy('ball', ['mvBallKick'], { title: 'Football', label: 'Kick', read: () => !b.asleep ? 'rolling' : away(b) ? 'moved' : 'home', use: c => { let d = sub(b.p, c.cam.p); d[1] = 0; if (c.view !== 'walk' || len(d) < .05 || len(d) > 2.8) d = [.55 - b.p[0], 0, .3 - b.p[2]]; d = unit(d); kick(b, d, 3.6, 1.5); return { fx: 'kick', say: 'The ball rolls and bounces off the furniture' } } })
   }
   const kick = (b, d, v, up) => { b.v = [d[0] * v, up, d[2] * v]; b.wake(); b.moved = true }
   if (has('mvPillow')) {
-    const s = part('mvPillow').spread, b = carry('pillow', 'mvPillow', { title: 'Pillow', label: 'Pick up the pillow', pick: 'soft', say: 'You are holding a pillow. Throw it somewhere soft.', toss: 4.0, spin: 3 }, { R: frame(s.long, s.thin), mass: .5, bounce: 0, grip: .9, air: .5, spin: 2.2, onHit: (v, o, x) => { tell({ fx: 'soft', gain: clamp(v / 3, .1, 1), at: x }); b.squash.v += Math.min(6, v * 1.6) } })
+    const s = part('mvPillow').spread, b = carry('pillow', 'mvPillow', { title: 'Pillow', label: 'Pick up', pick: 'soft', say: 'You are holding a pillow. Throw it somewhere soft.', toss: 4.0, spin: 3 }, { R: frame(s.long, s.thin), mass: .5, bounce: 0, grip: .9, air: .5, spin: 2.2, onHit: (v, o, x) => { tell({ fx: 'soft', gain: clamp(v / 3, .1, 1), at: x }); b.squash.v += Math.min(6, v * 1.6) } })
     b.squash = new Spring(0, 2.6, .35); b.t.group = 'Rest'
   }
   plane(); board()
@@ -218,7 +218,7 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
     const p = tags.map(part), row = unit(sub(p[4].at, p[0].at)), ax = cross(DOWN, row), r = fit(p[2].pts, frame(row, Y)).h[0], L = Math.max(.03, p[0].at[1] - p[0].min[1] - r), gap = p.slice(1).map((q, i) => dot(sub(q.at, p[i].at), row))
     const a = [0, 0, 0, 0, 0], w = [0, 0, 0, 0, 0]; let on = false, n = 1, quiet = 0
     const calmDown = () => { on = false; a.fill(0); w.fill(0); tags.forEach(t => place(t)) }
-    toy('cradle', tags, { title: "Newton's cradle", group: 'Desk', label: () => on ? 'Hold the balls still' : 'Lift a ball and let go', state: () => on, read: () => on, home: calmDown, busy: () => on,
+    toy('cradle', tags, { title: "Newton's cradle", group: 'Desk', label: () => on ? 'Hold still' : 'Lift and let go', state: () => on, read: () => on, home: calmDown, busy: () => on,
       use: c => { if (on) { calmDown(); return { fx: 'clink', say: 'The balls hang still' } } on = true; quiet = 0; for (let i = 0; i < n; i++) a[i] = -.60; const k = n; n = n % 2 + 1; if (c.calm) { a.fill(0) } return { fx: 'clink', say: k > 1 ? 'Two balls swing in, two swing out' : 'One ball swings in, one swings out' } },
       step(dt, c) {
         if (!on || c.calm) return
@@ -244,7 +244,7 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
     const n = hands.length ? (() => { const d = spread(hands.flatMap(t => part(t).pts)).thin; return dot(d, sub([0, 1.2, 0], c0)) < 0 ? mul(d, -1) : d })() : outward(c0, ROOM), up = unit(add(Y, n, -n[1])), right = cross(up, n)
     const rest = Object.fromEntries(hands.map(t => { const q = part(t), l = q.spread.long, d = dot(l, sub(q.c, q.at)) < 0 ? mul(l, -1) : l; return [t, Math.atan2(dot(d, right), dot(d, up))] }))
     const show = on => { const d = new Date(), m = d.getMinutes() + d.getSeconds() / 60, H = d.getHours() % 12 + m / 60; for (const t of hands) place(t, { q: qaxis(n, -((t === 'mvHour' ? H / 12 : m / 60) * TAU - rest[t])), on }) }
-    toy('alarm', ['mvAlarm'], { box: join('mvAlarm', ...hands), title: 'Alarm clock', group: 'Room', label: () => ring > 0 ? 'Stop the alarm' : 'Ring the alarm', state: () => ring > 0, read: () => ring > 0, home: () => { ring = 0; shown = '' }, busy: () => ring > 0,
+    toy('alarm', ['mvAlarm'], { box: join('mvAlarm', ...hands), title: 'Alarm clock', group: 'Room', label: () => ring > 0 ? 'Stop' : 'Ring', state: () => ring > 0, read: () => ring > 0, home: () => { ring = 0; shown = '' }, busy: () => ring > 0,
       use: () => { ring = ring > 0 ? 0 : 5; const d = new Date(); return { fx: ring ? 'wind' : 'click', say: ring ? 'The alarm rings and hops about' : `Quiet. It is ${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')}.` } },
       step(dt, c) {
         const was = ring; ring = Math.max(0, ring - dt); levels.ring = +(ring > 0); const key = Math.floor(Date.now() / 4000) + '|' + (ring > 0)
@@ -258,7 +258,7 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
   function rabbit() {
     if (!has('mvBunny')) return
     const p = part('mvBunny'), hat = has('mvHat') ? part('mvHat') : p, h = p.size[1] * .92; let t = 1; const L = 3.6
-    toy('hat', ['mvBunny'], { box: join('mvHat', 'mvBunny'), title: 'Top hat', group: 'Play', label: 'Tap the hat', state: () => t < 1, read: () => t < 1, home: () => { t = 1; place('mvBunny'); place('mvHat') }, busy: () => t < 1,
+    toy('hat', ['mvBunny'], { box: join('mvHat', 'mvBunny'), title: 'Top hat', group: 'Play', label: 'Tap it', state: () => t < 1, read: () => t < 1, home: () => { t = 1; place('mvBunny'); place('mvHat') }, busy: () => t < 1,
       use: c => { if (t < 1) return { say: 'The rabbit is already up' }; t = 0; api_.rabbitCalm = c.calm; return { fx: 'magic', say: 'A rabbit looks out of the hat, then hides again' } },
       step(dt, c) {
         if (t >= 1) return
@@ -288,7 +288,7 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
   // ---- Lava lamp. engine.js draws the wax and follows S.lava; here is only its switch
   function lava() {
     if (!live.lava?.geometry) return
-    toy('lava', ['lava'], { title: 'Lava lamp', group: 'Lights', label: () => S.lava < .5 ? 'Turn on the lava lamp' : 'Turn off the lava lamp', state: () => S.lava > .5, read: () => S.lava > .5, home: () => { S.lava = 1 }, use: () => { S.lava = S.lava > .5 ? 0 : 1; return { fx: 'click', say: S.lava ? 'The lava lamp glows. Give the wax a while to rise.' : 'Lava lamp off' } },
+    toy('lava', ['lava'], { title: 'Lava lamp', group: 'Lights', label: () => S.lava < .5 ? 'Turn on' : 'Turn off', state: () => S.lava > .5, read: () => S.lava > .5, home: () => { S.lava = 1 }, use: () => { S.lava = S.lava > .5 ? 0 : 1; return { fx: 'click', say: S.lava ? 'The lava lamp glows. Give the wax a while to rise.' : 'Lava lamp off' } },
       // With motion off no time passes, so the glow changes at once
       step(dt, c) { const u = live.lava.mesh?.material?.uniforms; if (c.calm && u?.uGlow) u.uGlow.value = S.lava } })
   }
@@ -298,7 +298,7 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
     if (!has('mvPlane')) return
     const p = part('mvPlane'), s = p.spread, n = s.thin[1] < 0 ? mul(s.thin, -1) : s.thin, wide = k => { const l = p.pts.filter(q => dot(sub(q, p.c), s.long) * k > s.sizes[0] * .9), m = l.map(q => dot(sub(q, p.c), s.mid)); return l.length ? Math.max(...m) - Math.min(...m) : 0 }
     const nose = wide(1) <= wide(-1) ? s.long : mul(s.long, -1), R = frame(nose, n)
-    const b = carry('plane', 'mvPlane', { title: 'Paper plane', label: 'Pick up the paper plane', pick: 'paper', say: 'You are holding a paper plane. Throw it a little upwards.', toss: 4.4 }, { R, mass: .006, least: .006, bounce: .05, grip: .35, air: 2.6, spin: 5, onHit: (v, o, x) => tell({ fx: 'paper', gain: clamp(v / 2, .05, .6), at: x }) })
+    const b = carry('plane', 'mvPlane', { title: 'Paper plane', label: 'Pick up', pick: 'paper', say: 'You are holding a paper plane. Throw it a little upwards.', toss: 4.4 }, { R, mass: .006, least: .006, bounce: .05, grip: .35, air: 2.6, spin: 5, onHit: (v, o, x) => tell({ fx: 'paper', gain: clamp(v / 2, .05, .6), at: x }) })
     b.launch = (d, v) => { b.fly = { v, yaw: Math.atan2(-d[0], -d[2]), pitch: Math.asin(clamp(d[1], -1, 1)) + .06, curl: spill() * .30, t: 0 }; b.asleep = true; b.held = false; tell({ fx: 'whoosh', gain: .5, at: b.p }) }
     const VT = 2.5, KL = G / VT ** 2, KD = KL / 5.5 // flies level at 2.5 m/s and loses a metre in five and a half
     b.glide = dt => {
@@ -340,7 +340,7 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
     const draw = (c, q) => { const M = place('mvSkate', { at: f0.c, d: sub(c, f0.c), q: qnorm(qmul(q, q0)) }); for (const t of wheels) place(t, { at: part(t).c, q: qaxis(axleDir, st.roll), on: M }); skate.c = c; skate.R = axes(q); bound(skate) }
     const take = on => { for (const [l, x] of [[solids, own], [world.blocks, ownBlock]]) { if (!x) continue; const i = l.indexOf(x); if (on && i >= 0) l.splice(i, 1); if (!on && i < 0) l.push(x) } }
     const push = v => { let d = st.a, l = run(st.x, st.z, st.a + (v < 0 ? Math.PI : 0)); if (l < .25) { const o = run(st.x, st.z, st.a + (v < 0 ? 0 : Math.PI)); if (o > l) v = -v } st.v = v }
-    const t = toy('skate', ['mvSkate'], { box: join('mvSkate', ...wheels), title: 'Skateboard', label: () => st.mode === 'rest' && !flat0 ? 'Set the skateboard down' : 'Push the skateboard', read: () => st.mode === 'rest' ? 'home' : st.v ? 'rolling' : 'floor ' + st.x.toFixed(2) + ' ' + st.z.toFixed(2), busy: () => st.mode === 'lay' || !!st.v,
+    const t = toy('skate', ['mvSkate'], { box: join('mvSkate', ...wheels), title: 'Skateboard', label: () => st.mode === 'rest' && !flat0 ? 'Set it down' : 'Push', read: () => st.mode === 'rest' ? 'home' : st.v ? 'rolling' : 'floor ' + st.x.toFixed(2) + ' ' + st.z.toFixed(2), busy: () => st.mode === 'lay' || !!st.v,
       home: () => { Object.assign(st, { mode: 'rest', v: 0, roll: 0 }); take(false); draw(f0.c, toQuat(R0)); track() },
       use: c => {
         if (st.mode === 'rest') { seek(); Object.assign(st, { x: spot.x, z: spot.z, a: spot.a, t: 0, v: 0 }); take(true); st.mode = flat0 ? 'floor' : 'lay'; if (!flat0) return { fx: 'puton', say: 'The skateboard is on its wheels. Use it again to push it.' } }

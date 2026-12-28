@@ -2,7 +2,16 @@
 import { Euler, Matrix4, Spherical, Vector3 } from 'three'
 const look = new Matrix4(), UP = new Vector3(0, 1, 0), rad = Math.PI / 180, euler = new Euler(0, 0, 0, 'YXZ'), clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 export const HOME = { yaw: 0, pitch: 0, fov: 1 }
-export function cameraFor(view, { w, h, panel, box, par = { x: 0, y: 0 }, zoom = 1, orbit = HOME, walker, calm, seat, turn, near }, o) {
+const V = new Vector3(), K = new Vector3()
+// Four places to stand in Room view: eye, what it looks at, how wide, and how far the picture slides down as in a
+// shift lens, so that upright things stay upright. `tall` is for upright phones, where less fits side by side
+export const VIEWS = [
+  { id: 'bed', name: 'Bed', p: [-.98, 1.38, 1.24], t: [.92, 0, -2.1], fov: 57, slide: .10, tall: { p: [.02, 1.38, 1.24], t: [1.50, 0, -2.1], slide: .08 } },
+  { id: 'desk', name: 'Desk', p: [.05, 1.42, .72], t: [-1.62, 0, -2.0], fov: 54, slide: .08, tall: { p: [-.62, 1.42, .95], t: [-1.40, 0, -2.1], slide: .04 } },
+  { id: 'shelves', name: 'Shelves', p: [.42, 1.42, -.98], t: [1.12, 0, 2.1], fov: 52, slide: .03, tall: { p: [.74, 1.42, -1.1], t: [1.46, 0, 2.1], slide: .02 } },
+  { id: 'gallery', name: 'Posters', p: [-.25, 1.52, .42], t: [2.5, 0, -.46], fov: 52, slide: -.02, tall: { p: [-1.1, 1.52, .30], t: [2.5, 0, -.48], slide: -.03 } }
+]
+export function cameraFor(view, { w, h, panel, box, par = { x: 0, y: 0 }, zoom = 1, orbit = HOME, walker, calm, seat, turn, near, spot }, o) {
   const a = w / h
   o.ox = o.oy = 0
   if (view === 'cube') {
@@ -16,13 +25,18 @@ export function cameraFor(view, { w, h, panel, box, par = { x: 0, y: 0 }, zoom =
     o.p.copy(c).addScaledVector(dir, d); look.lookAt(o.p, c, UP); o.q.setFromRotationMatrix(look)
     o.ox = w / 2 - (free.x + free.w / 2); o.oy = h / 2 - (free.y + free.h / 2)
   } else if (view === 'room') {
-    const t = new Vector3(-.85, .90, -1.05), s = new Spherical().setFromVector3(new Vector3(2.05, 1.62, 1.80).sub(t))
-    s.theta += orbit.yaw; s.phi = clamp(s.phi + orbit.pitch, .72, 1.52); o.p.setFromSpherical(s).add(t)
-    // Stay inside the walls and above the furniture
-    o.p.set(clamp(o.p.x, -2.1, 2.2), clamp(o.p.y, 1, 2.35), clamp(o.p.z, -1, 1.86))
-    look.lookAt(o.p, t, UP); o.q.setFromRotationMatrix(look)
-    o.fov = Math.min(80, 2 * Math.atan(Math.tan(26 * rad) * clamp(1.6 / a, 1, 1.75)) / rad) * orbit.fov
-  } else if (seat) settle(seat, a, turn, o)
+    const v = VIEWS.find(v => v.id === spot) || VIEWS[0], T = v.tall, k = clamp((1.25 - a) / .6, 0, 1), P = V.fromArray(v.p).lerp(K.fromArray(T.p), k); o.p.copy(P)
+    K.fromArray(v.t).lerp(new Vector3().fromArray(T.t), k); K.y = P.y; look.lookAt(P, K, UP); o.q.setFromRotationMatrix(look); euler.setFromQuaternion(o.q); o.oy = h * (v.slide + (T.slide - v.slide) * k) * clamp(1 - Math.abs(orbit.pitch) * 2.5, 0, 1)
+    // Dragging turns your head where you stand; the pointer only shifts your weight a little
+    euler.x = clamp(euler.x + orbit.pitch, -1.2, 1.1); euler.y += orbit.yaw; o.q.setFromEuler(euler)
+    if (!calm) o.p.add(K.set(par.x * .05, -par.y * .025, 0).applyQuaternion(o.q))
+    // Wide windows keep the height of the picture, narrow ones keep as much of its width as looks natural
+    const tan = Math.tan(v.fov * rad / 2) * Math.max(1, Math.min(1.6 / a, 1.36)) * (a > 1.9 ? .92 : 1); o.fov = Math.min(84, 2 * Math.atan(tan) / rad * orbit.fov)
+  } else if (seat) {
+    settle(seat, a, turn, o)
+    // A picture with a wall label moves aside for it
+    if (seat.label) { if (a < 1) o.oy = h * .09; else o.ox = -w * (h <= 520 ? .17 : .05) }
+  }
   else {
     const e = walker.eye(calm); o.p.set(e.x, e.y, e.z); euler.set(walker.pitch, walker.yaw, 0); o.q.setFromEuler(euler); o.fov = a < 1 ? 76 : 66
   }

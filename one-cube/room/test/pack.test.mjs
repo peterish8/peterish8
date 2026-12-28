@@ -22,3 +22,27 @@ test('steps in byte planes come back as the numbers they were', () => {
   const back = undelta(Uint8Array.from([...src, ...raw.subarray(rest, o)]), { raw: o, rest, groups })
   assert.deepEqual([...back], [...raw.subarray(0, o)])
 })
+
+// Numbers that live both in the model's scripts and in the page
+const { readFileSync } = await import('node:fs'), read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), light = read('blender/light.py')
+test('the page and the bake agree on the lamps, the sun and the film', () => {
+  const list = t => [...t.matchAll(/'(\w+)'/g)].map(m => m[1])
+  assert.deepEqual(list(/LAMPS = \[(.*?)\]/.exec(read('src/room.js'))[1]), list(/^LAMPS = \((.*?)\)/m.exec(light)[1]))
+  const sun = /SUN_EL, SUN_AZ = math.radians\(([\d.]+)\), math.radians\(([\d.]+)\)/.exec(light), page = /e = ([\d.]+) \* Math.PI \/ 180, a = ([\d.]+) \*/.exec(read('src/layout.js')); assert.deepEqual([sun[1], sun[2]], [page[1], page[2]])
+  const post = read('src/post.js'), num = (t, r) => +r.exec(t)[1]
+  assert.equal(num(post, /LOOK_P: '([\d.]+)'/), num(light, /\.00232, 0\) \*\* ([\d.]+)/)); assert.equal(num(post, /LOOK_S: '([\d.]+)'/), num(light, /\(x - m\) \* ([\d.]+)/))
+  assert.deepEqual(/WHITE = \[(.*?)\]/.exec(post)[1].split(',').map(Number), /WHITE = \((.*?)\)/.exec(light)[1].split(',').map(Number))
+  const eng = read('src/engine.js'); assert.equal(num(eng, /KEY = ([\d.]+)/), num(light, /np\.clip\(\(([\d.]+) \/ 2/))
+})
+test('highlights use the watts and colours of the bake', () => {
+  const src = read('src/room.js'), colour = n => new RegExp(`\\b${n}\\b[^=]*= `).test(light), row = k => JSON.parse('[' + new RegExp(`${k}: \\[([^\\]]+), \\[([^\\]]+)\\]`).exec(src).slice(1).join(',').replace(/(^|[^\d])\./g, '$10.') + ']')
+  assert.ok(colour('BULB')); const names = ['LED', 'GLOBE', 'BULB', 'SPOT'], cols = Object.fromEntries([.../\nLED, GLOBE, BULB, SPOT = (.*)/.exec(light)[1].matchAll(/\(([^)]+)\)/g)].map((m, i) => [names[i], m[1].split(',').map(Number)]))
+  for (const [k, c] of [['desk', 'BULB'], ['bed', 'GLOBE'], ['ceiling', 'SPOT'], ['floor', 'BULB']]) assert.deepEqual(row(k).slice(1), cols[c], k)
+  const w = r => +r.exec(light)[1]
+  assert.equal(row('desk')[0], w(/'deskLamp', .*?\), (\d+), BULB/)); assert.equal(row('bed')[0], w(/'globe', \(x, y, z\), ([\d.]+)/)); assert.equal(row('floor')[0], w(/'floorLamp', .*?\), ([\d.]+), BULB/))
+  const beams = [...light.matchAll(/\((\d+), (\d+)\)/g)].map(m => m.slice(1).map(Number)); assert.equal(row('ceiling')[0], beams[0][1] + beams[1][1])
+})
+test('a spot spreads its light in the page as in the bake', () => {
+  const beams = [...light.matchAll(/\((\d+), (\d+)\)/g)].slice(0, 2).map(m => m.slice(1).map(Number)), src = read('src/surface.js')
+  const page = [...src.matchAll(/(\d+)\. \* smoothstep\((\.\d+), 1\., c\)/g)].map(m => [Math.round(2 * Math.acos(+m[2]) * 180 / Math.PI), +m[1]]); assert.deepEqual(page, beams)
+})

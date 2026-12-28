@@ -3,26 +3,18 @@
 import * as THREE from 'three'
 import { Claim, GW, GH, HELD, TRAIL } from './claim.js'
 import { digits, texture, FONT } from './art.js'
-import { WINDOW } from './layout.js'
+import { WINDOW, ROOM } from './layout.js'
 import { makePlay } from './play.js'
+import { about, box, closeUp, grow, islands, mid, seats, square, touches } from './places.js'
+import { outward } from './shape.js'
 
-const box = (x0, y0, z0, x1, y1, z1) => ({ min: [x0, y0, z0], max: [x1, y1, z1] }), grow = (b, k) => ({ min: b.min.toArray().map(x => x - k), max: b.max.toArray().map(x => x + k) })
 const ease = t => t * t * (3 - 2 * t), near = (a, b, k) => Math.abs(b - a) < 1e-4 ? b : a + (b - a) * k
-// Stand square in front of something: c its middle, n the way it faces, w and h what has to fit
-const square = (c, n, w, h, keep = 9) => ({ c, n, w, h, keep })
-export const PLACES = {
-  cubePoster: square([2.485, 1.62, .28], [-1, 0, 0], .54, .72), cityPoster: square([2.485, 1.62, -.55], [-1, 0, 0], .54, .72), calendar: square([2.485, 1.60, .93], [-1, 0, 0], .24, .31),
-  board: square([.835, 1.62, 2.085], [0, 0, -1], .48, .48), sleeves: square([1.78, 2.02, 2.085], [0, 0, -1], 1.06, .36), puzzles: square([1.78, 1.565, 1.99], [0, .12, -.993], 1.0, .20), moves: square([-2.485, 1.66, 1.60], [1, 0, 0], .46, .60), leaf: square([-2.485, 1.74, 1.13], [1, 0, 0], .31, .40),
-  notes: square([-1.92, .76, -1.52], [.05, .94, .34], .34, .26), arcade: square([.10, 1.19, 1.5625], [0, .30, -.954], .50, .56, .74),
-  drawer: { eye: [.86, .98, -.98], yaw: -.05, pitch: -.80, fov: 50 }, cards: { eye: [-1.62, 1.04, 1.06], yaw: 2.27, pitch: -.92, fov: 42 }, timer: square([2.045, 1.552, 1.985], [0, .36, -.93], .34, .16),
-  chair: { eye: [-.98, 1.18, -.74], yaw: .33, pitch: -.13, fov: 62, free: 1 }, pouf: { eye: [-1.35, .99, .75], yaw: 1.15, pitch: .10, fov: 68, free: 1 }, bed: { eye: [1.72, .84, -1.28], yaw: 2.62, pitch: .34, fov: 72, free: 1 }
-}
 
 // Every separate object that answers in its own way, for the page, the tests and anyone who wants to check.
 // back: how it changes back. again: use it once more. time: by itself after a moment. leave: step back or close. tidy: "Tidy the room" (or a reload)
 // needs: the moving pieces it is made of. Looking closer at a picture is not counted
 export const COUNTED = [
-  ['lamp:desk', 'Desk lamp', 'turns on and off', 'again'], ['lamp:bed', 'Bedside lamp', 'turns on and off', 'again'], ['lamp:floor', 'Reading lamp', 'turns on and off', 'again'], ['lamp:ceiling', 'Paper lantern', 'turns on and off', 'again'], ['lamp:fairy', 'Fairy lights', 'turn on and off', 'again'], ['lamp:strip', 'Shelf light', 'turns on and off', 'again'],
+  ['lamp:desk', 'Desk lamp', 'turns on and off', 'again'], ['lamp:bed', 'Globe lamps', 'turn on and off', 'again'], ['lamp:floor', 'Reading lamp', 'turns on and off', 'again'], ['lamp:ceiling', 'Ceiling spots', 'turn on and off', 'again'], ['lamp:halo', 'Wall glow', 'turns on and off', 'again'], ['lamp:strip', 'Shelf lights', 'turn on and off', 'again'],
   ['switch', 'Light switch', 'flips every lamp at once', 'again'], ['blinds', 'Blinds', 'lower and rise', 'again'], ['screen', 'Computer', 'opens the cube on its screen', 'leave'],
   ['record', 'Record player', 'the arm swings over and music plays', 'again'], ['arcade', 'Arcade cabinet', 'plays a full game, Claim', 'leave'], ['cards', 'Deck of cards', 'turns over a random card', 'tidy'], ['timer', 'Solve timer', 'starts and stops', 'tidy'], ['drawer', 'Bedside drawer', 'slides open', 'again'], ['camera', 'Instant camera', 'takes a photo of the view', 'leave'],
   ['clock', 'Desk clock', 'switches between 24 and 12 hours', 'again'], ['plant', 'Snake plant', 'its leaves shake and rustle', 'time'], ['door', 'Door', 'the handle turns, and it is locked', 'time'], ['sit:chair', 'Desk chair', 'you sit down', 'leave'], ['sit:pouf', 'Pouf', 'you sit by the window', 'leave'], ['sit:bed', 'Bed', 'you lie down', 'leave'],
@@ -64,10 +56,7 @@ export function makeToys({ canvas, room, live, liveMat, art, meta, S, T }) {
     o = vec4(c * 1.55 * uOn / uEye * (1. - f) + vec3(.012, .014, .016) * here() + env(reflect(-V, N), .12) * f * .6, 1.); }`, { t: U(tex), uOn: aOn, uEye: T.uEye })
   liveMat('marquee', 'uniform sampler2D t; uniform float uOn, uEye; void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); vec3 c = texture(t, vec2(v.x, 1. - v.y)).rgb; o = vec4(c * (here() * .5 + (1.25 + .25 * sin(vP.x * 5.)) * uOn / uEye) + env(reflect(-V, N), .1) * fres(N, V) * .5, 1.); }', { t: U(room.tex.prints2), uOn: aOn, uEye: T.uEye })
 
-  // ---- Small things that glow
-  const OFF = 'vec3(.5, .46, .38) * here()', lit = (tag, i, w = '7., 4.3, 2.1') => liveMat(tag, `void main(){ o = vec4(mix(${OFF}, vec3(${w}), min(${i < 3 ? 'uOnP' : 'uOnQ'}[${i % 3}] * .25, 1.)), 1.); }`)
-  lit('bulbBed', 1); lit('bulbPic', 2); lit('bulbFloor', 3)
-  liveMat('fairy', `uniform float uTime, uTw; void main(){ float k = .78 + .22 * uTw * sin(uTime * 1.7 + floor(vP.x * 11.) * 2.1 + floor(vP.z * 11.) * 1.3); o = vec4(mix(${OFF} * vec3(1., .8, .5), vec3(5.5, 2.9, 1.05) * k, min(uOnQ[2] * .25, 1.)), 1.); }`, { uTw: U(1) })
+  // ---- Small lamps on machines. The room's own lights are drawn by glow.js
   const rec = U(0), deck = U(0)
   liveMat('rec', 'uniform float k; void main(){ o = vec4(vec3(.12, .012, .01) * (here() + .2) + vec3(4., .22, .12) * k, 1.); }', { k: rec })
   liveMat('ttled', 'uniform float k; void main(){ o = vec4(vec3(.05, .06, .05) + vec3(2.8, 1.5, .5) * k, 1.); }', { k: deck })
@@ -92,34 +81,45 @@ export function makeToys({ canvas, room, live, liveMat, art, meta, S, T }) {
     vec2 e = min(p, 1. - p) * vec2(63., 88.); if (length(max(vec2(4.) - e, 0.)) > 4.) discard; vec3 c = up ? texture(t, vec2(p.x, 1. - p.y)).rgb : texture(b, vec2(uBack.x + (uBack.z - uBack.x) * p.x, 1. - uBack.y - (uBack.w - uBack.y) * p.y)).rgb; o = vec4(c * here() * (.75 + .25 * w), 1.); }`,
     { t: U(ctex), b: U(room.tex.prints2), uBack: U(new THREE.Vector4(...BACK)), uFlip: flip, uFace: face })
 
-  // Boxes and viewpoints below were measured with each piece at the spot named here. When the model moves the piece, they move along
-  const SPOT = { timer: [2.05, 1.545, 1.98], card: [-1.905, .52, 1.405], arcade: [.095, 1.18, 1.56], clock: [-.695, .785, -1.765], mvPlatter: [.935, .92, 1.89], bulbBed: [.97, .82, -1.91], bulbFloor: [-2.23, 1.42, 1.78], rec: [2.105, 1.305, 1.185] }
-  const off = k => { const b = live[k]?.box; if (!b) return [0, 0, 0]; const d = SPOT[k].map((x, i) => (b.min.getComponent(i) + b.max.getComponent(i)) / 2 - x); return d.some(x => Math.abs(x) > .006) ? d : [0, 0, 0] }, by = (v, d) => v.map((x, i) => x + d[i])
-  const places = { ...PLACES }; for (const [k, t] of [['timer', 'timer'], ['cards', 'card'], ['arcade', 'arcade']]) { const p = PLACES[k], d = off(t); places[k] = p.c ? { ...p, c: by(p.c, d) } : { ...p, eye: by(p.eye, d) } }
+  // The pieces that move. Whatever the model lacks is simply not there
+  const play = makePlay({ room, live, liveMat, meta, S, T })
 
-  // ---- What you can use. One list feeds the crosshair, the pointer and the plain list of buttons
-  const lamp = (k, name, b, ignore) => ({ name: 'lamp:' + k, label: () => (S.on[k] ? 'Turn off ' : 'Turn on ') + name, title: name[0].toUpperCase() + name.slice(1), group: 'Lights', state: () => S.on[k] && S.lamps > .5, ...b, ignore, lamp: k })
-  const look = (k, title, b, ignore) => ({ name: 'look:' + k, label: 'Look closer', title, group: 'Look closer', place: k, ...b, ignore })
-  const things = [
-    lamp('desk', 'the desk lamp', box(-2.06, .745, -1.98, -1.68, 1.30, -1.62), ['desk', 'computer']), lamp('bed', 'the bedside lamp', box(.82, .55, -2.03, 1.10, .94, -1.77), ['bedside', 'bed', 'bedHead']), lamp('floor', 'the reading lamp', box(-2.45, .55, 1.56, -2.01, 1.62, 2.0), ['floorLamp', 'curtain', 'sideTable', 'plant']),
-    lamp('ceiling', 'the paper lantern', box(.35, 2.0, .05, .75, 2.63, .45), []), lamp('fairy', 'the fairy lights', { min: [.60, 2.24, -2.1], max: [2.5, 2.46, -2.03] }, []), { ...lamp('fairy', 'the fairy lights', { min: [2.43, 2.24, -2.1], max: [2.5, 2.46, -.2] }, []), twin: true }, lamp('strip', 'the shelf light', box(-1.98, 1.55, -2.1, -.68, 1.68, -1.88), []),
-    { name: 'switch', label: () => S.lamps > .5 ? 'All lights off' : 'All lights on', title: 'Light switch by the door', group: 'Lights', state: () => S.lamps > .5, ...box(-.985, 1.05, 2.04, -.865, 1.23, 2.1) },
-    { name: 'record', label: () => s.play ? 'Stop the record' : 'Play the record', title: 'Record player', group: 'Play', state: () => s.play, ...box(.765, .81, 1.72, 1.20, 1.0, 2.06), ignore: ['storage', 'hifi'] },
-    { name: 'arcade', label: 'Play Claim', title: 'Arcade cabinet', group: 'Play', place: 'arcade', ...box(-.2, .2, 1.40, .40, 1.68, 2.1), ignore: ['arcade', 'arcadePanel'] },
-    { name: 'cards', label: () => s.card === null ? 'Turn over a card' : 'Turn over another card', title: 'Deck of cards', group: 'Play', place: 'cards', ...box(-2.10, .49, 1.20, -1.84, .60, 1.52), ignore: ['sideTable', 'plant'] },
-    { name: 'timer', label: () => s.timer.on ? 'Stop the timer' : 'Start the timer', title: 'Solve timer', group: 'Play', state: () => s.timer.on, place: 'timer', ...box(1.93, 1.50, 1.93, 2.16, 1.60, 2.1) },
-    { name: 'drawer', label: () => s.wantDrawer ? 'Close the drawer' : 'Open the drawer', title: 'Bedside drawer', group: 'Play', state: () => !!s.wantDrawer, ...box(.68, .33, -1.73, 1.12, .54, -1.44), ignore: ['bedside'] },
-    { name: 'camera', label: 'Take a photo', title: 'Instant camera', group: 'Play', ...box(1.96, 1.08, 1.06, 2.24, 1.38, 1.40), ignore: ['tripod'] },
-    { name: 'clock', label: () => s.h12 ? 'Show 24 hours' : 'Show 12 hours', title: 'Desk clock', group: 'Play', ...box(-.77, .745, -1.86, -.60, .83, -1.74), ignore: ['desk'] },
-    { name: 'plant', label: 'Brush the leaves', title: 'Snake plant', group: 'Play', ...box(-2.29, 0, .82, -1.97, 1.05, 1.22), ignore: ['plant'] },
-    { name: 'door', label: 'Try the door', title: 'Door', group: 'Play', ...box(-1.92, 0, 2.03, -1.06, 2.06, 2.1), ignore: ['shoes'] },
-    { name: 'sit:chair', label: 'Sit down', title: 'Sit at the desk', group: 'Rest', place: 'chair', ...box(-.94, 0, -1.17, -.46, .88, -.69), ignore: ['chair', 'chairBack'] }, { name: 'sit:pouf', label: 'Sit down', title: 'Sit by the window', group: 'Rest', place: 'pouf', ...box(-1.60, 0, .50, -1.10, .34, 1.0), ignore: ['pouf'] },
-    { name: 'sit:bed', label: 'Lie down', title: 'Lie on the bed', group: 'Rest', place: 'bed', ...box(1.24, .2, -2.0, 2.4, .72, -.10), ignore: ['bed', 'bedHead'] },
-    look('moves', 'R U R′ U′ print', box(-2.5, 1.36, 1.37, -2.45, 1.96, 1.83), ['floorLamp', 'curtain']), look('leaf', 'Leaf print', box(-2.5, 1.54, .97, -2.45, 1.94, 1.29), ['curtain', 'floorLamp']), look('cityPoster', 'City poster', box(2.45, 1.26, -.82, 2.5, 1.98, -.28), []), look('cubePoster', 'Cube poster', box(2.45, 1.26, .01, 2.5, 1.98, .55), []),
-    look('calendar', 'Calendar', box(2.45, 1.45, .80, 2.5, 1.76, 1.06), ['tripod']), look('board', 'Chalkboard', box(.59, 1.38, 2.05, 1.08, 1.86, 2.1), []), look('sleeves', 'Record sleeves', box(1.25, 1.86, 2.05, 2.31, 2.18, 2.1), []), look('puzzles', 'Shelf of puzzles', box(1.26, 1.47, 1.93, 1.92, 1.61, 2.1), []), look('notes', 'Notebook', box(-2.10, .745, -1.65, -1.74, .78, -1.39), ['desk'])
-  ]
-
-  for (const [n, t] of [['timer', 'timer'], ['cards', 'card'], ['arcade', 'arcade'], ['clock', 'clock'], ['record', 'mvPlatter'], ['lamp:bed', 'bulbBed'], ['lamp:floor', 'bulbFloor'], ['camera', 'rec']]) { const q = things.find(q => q.name === n), d = off(t); q.min = by(q.min, d); q.max = by(q.max, d) }
+  // ---- What you can use. One list feeds the label, the pointer and the plain list of buttons.
+  // Every box comes from the model, so a piece may move or be left out: without it, its thing is not there
+  const solids = room.solids || [], solid = n => { const q = solids.find(q => q.name === n); return q && box(q.min, q.max) }, tag = t => live[t]?.box && box(live[t].box.min.toArray(), live[t].box.max.toArray()), first = (...l) => l.find(Boolean)
+  const lampAt = k => meta.lamps?.[k], parts = t => live[t] ? islands(play.part(t).pts) : []
+  const things = [], places = seats(solids)
+  // `also` names furniture that may stand in the way of the first touch; whatever overlaps the thing never does
+  function add(name, b, o, also = []) { if (!b) return; const t = { name, group: 'Play', ...o, min: b.min, max: b.max }; t.ignore = [...solids.filter(q => touches(t, q)).map(q => q.name), ...also]; things.push(t); return t }
+  const lamp = (k, title, boxes, also) => { if (k in S.on) boxes.filter(Boolean).forEach((b, i) => add('lamp:' + k, b, { title, label: () => S.on[k] && S.lamps > .5 ? 'Turn off' : 'Turn on', group: 'Lights', state: () => S.on[k] > .5 && S.lamps > .5, lamp: k, ...(i ? { twin: true } : {}) }, also)) }
+  { // The desk lamp's own mesh, or the space round its bulb
+    const arm = room.scene.children.find(m => /desk_lamp/.test(m.name || '') && m.geometry?.boundingBox)?.geometry.boundingBox, a = arm && box(arm.min.toArray(), arm.max.toArray()), l = lampAt('desk')
+    lamp('desk', 'Desk lamp', [a && a.max[0] - a.min[0] < .9 ? a : l && { min: [l[0] - .26, l[1] - .41, l[2] - .22], max: [l[0] + .12, l[1] + .14, l[2] + .14] }], ['computer'])
+  }
+  const bulb = first(tag('globe'), tag('bulbBed')), floor = tag('bulbFloor'), spot = parts('spotGlow'), hang = lampAt('ceiling')
+  lamp('bed', 'Globe lamps', [bulb && grow(bulb, .07, .09, .07)]); lamp('floor', 'Reading lamp', [floor && { min: [mid(floor)[0] - .22, mid(floor)[1] - .85, mid(floor)[2] - .22], max: [mid(floor)[0] + .22, mid(floor)[1] + .2, mid(floor)[2] + .22] }])
+  lamp('ceiling', 'Ceiling spots', spot.length ? spot.map(b => grow(b, .05, .05, .05)) : [hang && about(hang, .2, .22, .2)])
+  lamp('strip', 'Shelf lights', live.ledStrip ? parts('ledStrip').map(b => grow(b, .01, .035, .05)) : [lampAt('strip') && about(lampAt('strip'), .6, .07, .12)])
+  { const h = tag('ledHalo'), t = h && add('lamp:halo', { min: [h.min[0], Math.max(h.min[1], 1.2), h.min[2] - .02], max: [h.max[0], h.max[1], h.max[2] + .06] }, { title: 'Wall glow', label: () => S.on.halo && S.lamps > .5 ? 'Turn off' : 'Turn on', group: 'Lights', state: () => S.on.halo > .5 && S.lamps > .5, lamp: 'halo' }); if (t && !('halo' in S.on)) things.pop(); else if (t) { t.near = 'wall'; const c = mid(t); places.wall = square([c[0], c[1], t.max[2]], outward(c, ROOM), t.max[0] - t.min[0], 1.3) } }
+  const sw = tag('mvSwitch'), disc = tag('mvPlatter'), lens = tag('mvLens'), red = tag('rec'), knob = tag('mvKnob'), pot = solid('plant'), cardBox = tag('card'), time = tag('timer'), tray = tag('mvDrawer'), dial = tag('clock')
+  add('switch', sw && grow(sw, .05), { title: 'Light switch', label: () => S.lamps > .5 ? 'All lights off' : 'All lights on', group: 'Lights', state: () => S.lamps > .5 })
+  add('record', disc && about([mid(disc)[0] + .03, mid(disc)[1] - .01, mid(disc)[2]], .22, .09, .17), { title: 'Record player', label: () => s.play ? 'Stop' : 'Play', state: () => s.play, near: 'record' })
+  add('arcade', solid('arcade'), { title: 'Arcade cabinet', label: 'Play Claim', place: 'arcade' }, ['arcadePanel'])
+  add('cards', cardBox && grow(cardBox, .09, .05, .11), { title: 'Deck of cards', label: 'Turn one over', place: 'cards' })
+  add('timer', time && grow(time, .03), { title: 'Solve timer', label: () => s.timer.on ? 'Stop' : 'Start', state: () => s.timer.on, place: 'timer' })
+  add('drawer', tray && grow(tray, .02), { title: 'Bedside drawer', label: () => s.wantDrawer ? 'Close' : 'Open', state: () => !!s.wantDrawer })
+  if (lens || red) { const l = [lens, red].filter(Boolean), b = { min: [0, 1, 2].map(i => Math.min(...l.map(q => q.min[i]))), max: [0, 1, 2].map(i => Math.max(...l.map(q => q.max[i]))) }; add('camera', about(mid(b), .14, .15, .14), { title: 'Instant camera', label: 'Take a photo' }) }
+  add('clock', dial && grow(dial, .035), { title: 'Desk clock', label: () => s.h12 ? 'Show 24 hours' : 'Show 12 hours' })
+  add('plant', pot && { min: pot.min, max: [pot.max[0], pot.max[1] + .15, pot.max[2]] }, { title: 'Snake plant', label: 'Brush the leaves' })
+  if (knob) { const c = mid(knob), wide = c[0] < -1.49 ? [c[0] - .08, c[0] + .80] : [c[0] - .80, c[0] + .08]; add('door', { min: [wide[0], 0, 2.03], max: [wide[1], 2.06, 2.1] }, { title: 'Door', label: 'Try the handle' }, ['shoes']) }
+  add('sit:chair', solid('chair') && { min: solid('chair').min, max: (solid('chairBack') || solid('chair')).max.map((x, i) => i === 1 ? x : solid('chair').max[i]) }, { title: 'Desk chair', label: 'Sit down', group: 'Rest', place: 'chair' }, ['chairBack'])
+  add('sit:pouf', solid('pouf'), { title: 'Seat by the window', label: 'Sit down', group: 'Rest', place: 'pouf' })
+  { const b = solid('bed'); add('sit:bed', b && { min: [b.min[0], .2, b.min[2]], max: [b.max[0], b.max[1] + .12, b.max[2]] }, { title: 'Bed', label: 'Lie down', group: 'Rest', place: 'bed' }, ['bedHead']) }
+  // Close-ups
+  if (live.arcade) { const c = mid(tag('arcade')); places.arcade = { ...square(c, [0, .30, -.954], .50, .56, .74) } }
+  if (time) { const o = outward(mid(time), ROOM); places.timer = square(mid(time), [o[0], .36, o[2]], .34, .16) }
+  if (cardBox) { const c = mid(cardBox), o = outward(c, ROOM); places.cards = square([c[0], c[1], c[2]], [o[0] * .5, .84, o[2] * .5], .34, .28) }
+  if (live.art) { const b = tag('art'); places.frame = square(mid(b), outward(mid(b), ROOM), b.max[0] - b.min[0] + .08, b.max[1] - b.min[1] + .08) }
 
   // Everything here changes state. The page adds sound and words
   const act = {
@@ -127,14 +127,15 @@ export function makeToys({ canvas, room, live, liveMat, art, meta, S, T }) {
     timer(now) { const t = s.timer; if (t.on) { t.on = false; t.last = now - t.from } else { t.on = true; t.from = now } return { fx: 'beep', say: t.on ? 'Timer running' : `Stopped at ${(t.last / 1000).toFixed(2)} seconds` } },
     cards() { const names = ['ace', 2, 3, 4, 5, 6, 7, 8, 9, 10, 'jack', 'queen', 'king'], i = Math.floor(Math.random() * 52), n = (i / 13 | 0) << 4 | i % 13; s.card = n; drawCard(n); face.value = 1; s.flip = 0; return { fx: 'card', say: `The ${names[n & 15]} of ${['spades', 'hearts', 'diamonds', 'clubs'][n >> 4]}` } },
     drawer() { s.wantDrawer = s.wantDrawer ? 0 : 1; return { fx: 'drawer', say: s.wantDrawer ? 'Drawer open. A notebook and a tin of cube grease.' : 'Drawer closed' } },
-camera() { s.photo = true; s.blink = 1.6; return { fx: 'shutter', photo: true, say: 'A photo of what you see now' } },
+    camera() { s.photo = true; s.blink = 1.6; return { fx: 'shutter', photo: true, say: 'A photo of what you see now' } },
     clock() { s.h12 = !s.h12; return { fx: 'click', say: s.h12 ? 'Clock shows 12 hours' : 'Clock shows 24 hours' } },
     plant() { s.leaf = 1; s.brush = 0; return { fx: 'leaf', say: 'The leaves rustle' } },
     door() { s.knob = 1; return { fx: 'knob', say: 'Locked. The room is this side of the door.' } },
     arcade(on) { playing = on; if (on && (game.over || !game.human)) { game.start(); game.human = true } if (!on) game.human = false; paint(); return {} }
   }
-  // The pieces that move. Whatever the model lacks is simply not there
-  const play = makePlay({ room, live, liveMat, meta, S, T }); things.push(...play.things)
+  things.push(...play.things)
+  // Small things worth a close look get a second option
+  for (const [n, o] of [['record', { least: .34, tilt: .7 }], ['cradle', {}], ['alarm', {}], ['hat', { least: .3 }], ['teddy', {}], ['lava', {}], ['drawer', { least: .4, tilt: 1.1 }], ['camera', {}], ['fan', {}]]) { const t = things.find(t => t.name === n), p = t && closeUp(t, solids, o); if (p) { places[n] = p; t.near = n } }
   for (const k in play.act) act[k] = (now, c) => play.act[k](c)
   // How far the arm has to turn for its needle to stand a given way from the middle of the record
   const armTo = (() => {
@@ -162,7 +163,7 @@ camera() { s.photo = true; s.blink = 1.6; return { fx: 'shutter', photo: true, s
       pose('mvPlatter', P.mvPlatter, Y, s.spin); pose('mvArm', P.mvArm, Y, ease(s.arm) * (armOut + (armIn - armOut) * s.played), 0, Math.sin(Math.PI * s.arm) * .008); deck.value = near(deck.value, s.play ? 1 : 0, k(9))
       s.knob = Math.max(0, s.knob - dt / .55); pose('mvKnob', P.mvKnob, Z, calm ? 0 : .75 * Math.sin(s.knob * 9.42) * s.knob)
       s.sw = near(s.sw, S.lamps > .5 ? 1 : 0, k(22)); pose('mvSwitch', P.mvSwitch, X, (.5 - s.sw) * .34)
-// Brushed leaves shake quickly and settle; the fan and the open window keep them stirring
+      // Brushed leaves shake quickly and settle; the fan and the open window keep them stirring
       s.leaf *= Math.exp(-1.9 * dt); if (s.leaf < .01) s.leaf = 0; else s.brush = (s.brush || 0) + dt
       const gust = s.leaf * Math.min(1, s.brush / .12) * 2.6 * Math.sin(s.brush * 17); shared.uSway.value = calm ? 0 : play.sway() + (s.leaf ? gust : 0)
       s.flip = calm ? 1 : Math.min(1, s.flip + dt / .42); flip.value = ease(s.flip)

@@ -1,7 +1,7 @@
 """Shapes shared by the desk corner: skins over rings, holes cut with a chamfered lip, turned wood, and ageing."""
-import bpy, bmesh, math
+import bpy, bmesh, math, json, os
 from mathutils import Vector, Matrix, noise
-from lib import make, normals, lin, rrect, curve, rnd
+from lib import make, normals, lin, rrect, curve, rnd, HERE
 
 
 def ring_pts(w, h, r, n=4, m=0, off=0):
@@ -151,7 +151,7 @@ def mix(a, b, t):
     return tuple(x + (y - x) * t for x, y in zip(a, b))
 
 
-def aged(seed=0, light='#fffaf0', dark='#efd9a8', amount=1.0):
+def aged(seed=0, light='#fffaf0', dark='#f1dfba', amount=1.0):
     """Old ABS yellows unevenly: more on top and on the sunny left side, less where hands and labels kept it covered."""
     A, B = lin(light), lin(dark)
     def f(c, n):
@@ -217,3 +217,19 @@ def label(name, w, h, uv, parent, mat='printDesk', z=0, nx=1, ny=1, bend=None, b
                 lp[l].uv = (uv[0] + (uv[2] - uv[0]) * a / nx, uv[1] + (uv[3] - uv[1]) * b / ny)
     bm.normal_update()
     return make(name, bm, mat, parent=parent, uv=None, recalc=False, bake=bake, **k)
+
+
+_solids = {}
+
+
+def sculpted(name, key, mat, scale=1, **k):
+    """A solid made by sculta/desk.mjs, in millimetres there and metres here."""
+    if not _solids:
+        _solids.update(json.load(open(os.path.join(HERE, '../sculta/desk.json'))))
+    q = _solids[key]; bm = bmesh.new()
+    V = [bm.verts.new(Vector(q['v'][i:i + 3]) * .001 * scale) for i in range(0, len(q['v']), 3)]
+    for f in q['f']:
+        if len(set(f)) > 2 and not bm.faces.get([V[i] for i in f]):
+            bm.faces.new([V[i] for i in f])
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=2e-5); bm.normal_update()
+    return make(name, bm, mat, **k)

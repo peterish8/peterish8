@@ -3,7 +3,7 @@ import bpy, numpy as np, json, os, time, gzip, hashlib, tempfile
 from PIL import Image
 import lib, light, clean
 
-K, RANGE = 40.0, 16.0
+K, RANGE = 160.0, 16.0   # dark walls need fine steps near black
 T0 = time.time()
 
 
@@ -16,7 +16,7 @@ def enc(L, rng=RANGE):
     return np.clip(np.log2(1 + np.maximum(L, 0) * K) / np.log2(1 + rng * K) * 255 + .5, 0, 255).astype(np.uint8)
 
 
-DIM, SHUT = 6.0, 3.0   # lamps and screens, and daylight behind the blinds, are faint: stored this much brighter, or their dark steps show
+DIM, SHUT = 1.5, 3.0   # lamps and screens, and daylight behind the blinds, are faint: stored this much brighter, or their dark steps show
 
 
 def shift(a, dy, dx):
@@ -28,15 +28,14 @@ def shift(a, dy, dx):
 
 
 LUM = np.array([.2126, .7152, .0722], np.float32)
-WARM = [k for k in light.LAMPS if k != 'strip']
 AROUND = ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, -1), (1, -1), (-1, 1))
 
 
 def chroma(C, y=None):
-    """Colour with its brightness taken out, so one map can serve every warm lamp."""
+    """Colour with its brightness taken out, so one map can serve every lamp."""
     y = C @ LUM if y is None else y
     c = C / np.maximum(y, 1e-6)[..., None]
-    base = np.array(light.WARM, np.float32); base = base / (base @ LUM)
+    base = np.array(light.BULB, np.float32); base = base / (base @ LUM)
     k = np.clip(y / .002, 0, 1)[..., None]
     return np.clip(np.sqrt(np.clip(c * k + base * (1 - k), 0, 4) / 4) * 255 + .5, 0, 255).astype(np.uint8)
 
@@ -172,11 +171,7 @@ def atlases(work, out, size, veil):
         Y, C = {}, 0
         for st in light.LAMPS:
             L = tidy(work, k, st, size(k, st), veil); Y[st] = L @ LUM
-            if st == 'strip':
-                if k == 'A':
-                    c = L.reshape(-1, 3).mean(0); tint['strip'] = [float(x) for x in c / (c @ LUM)]
-            else:
-                C = C + L
+            C = C + L
         for i, st in enumerate(light.LAMPS):
             gray(Y[st], f"{out}/lm{k}_{'pq'[i // 3]}{i % 3}.webp", 88)
         save(chroma(half(C)), f'{out}/lm{k}_h.webp', 88)
@@ -218,6 +213,15 @@ def planes(groups, raw, rest):
     return b''.join(out + [b''.join(q) for q in part]) + raw[rest:]
 
 
+def levels(work, size):
+    """How bright a lit surface usually is in each group [day, blinds down, lamps, screens], and each lamp's part of the lamplight."""
+    y = {}
+    for st in ('a', 'b', *light.LAMPS, 'crt'):
+        q = np.minimum(np.nan_to_num(np.load(f'{work}/lm_A_{st}.npy').astype(np.float32) @ LUM), 2); q = q[np.load(f"{work}/mask_A{size('A', st)}.npy")]; y[st] = float(q[q > .004].sum() / len(q))
+    lit = float((np.load(f'{work}/lm_A_a.npy').astype(np.float32)[np.load(f"{work}/mask_A{size('A', 'a')}.npy")] @ LUM > .004).mean()); all_ = sum(y[k] for k in light.LAMPS)
+    return [1.25 * v / max(lit, .1) for v in (y['a'], y['b'], all_, y['crt'])], [y[k] / max(all_, 1e-6) for k in light.LAMPS]
+
+
 VOL = (14, 8, 12)   # cells along three.js x, y, z
 
 
@@ -228,7 +232,7 @@ def volume(P, N, L, lo, hi):
     n = np.ceil((hi - lo) / h).astype(int)
     c = np.clip(((P - lo) / h).astype(int), 0, n - 1); flat = np.ravel_multi_index(c.T, n)
     seen = sum(v @ LUM for v in L.values()) > .012
-    vals = np.concatenate([L['a'], L['b'], np.stack([L[s] @ LUM for s in light.LAMPS], 1), sum(L[s] for s in WARM), np.stack([L['crt'] @ LUM, L['arcade'] @ LUM], 1)], 1)
+    vals = np.concatenate([L['a'], L['b'], np.stack([L[s] @ LUM for s in light.LAMPS], 1), sum(L[s] for s in light.LAMPS), np.stack([L['crt'] @ LUM, L['arcade'] @ LUM], 1)], 1)
     ok = seen & (L['a'] @ LUM < 1.6)
 
     def blur(a, sig):
@@ -244,6 +248,38 @@ def volume(P, N, L, lo, hi):
         out[..., ax, :] = S[..., 1:] / np.maximum(S[..., :1], 1e-9)
     lum6, warm = out[..., 6:12], out[..., 12:15]
     return np.concatenate([enc(out[..., :3]), enc(out[..., 3:6] * SHUT), enc(lum6 * DIM), chroma(warm), enc(out[..., 15:17] * DIM)], -1)
+
+
+def linear(c):
+    return np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
+
+
+def srgb(c):
+    c = np.clip(c, 0, 1); return np.where(c <= .0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - .055)
+
+
+def fold(names, count):
+    """Paints that differ only in colour become one draw call: the difference goes into the colour of each vertex.
+    Returns (name to draw it with, shared colour or None, which materials)."""
+    out = []
+    for i in sorted(range(len(names)), key=lambda i: -count[i]):
+        n = names[i]; d = lib.MATS.get(n)
+        if not d or 'tex' not in d or 'detail' in d or 'tile' not in d or d.get('mirror') or n == 'floor' or not count[i]:
+            out.append(((i,), [i])); continue
+        two = bool(d.get('thin')) or any(q in n for q in ('leaf', 'shade', 'paper', 'print'))
+        same, soft = (d['tex'], d.get('coat', 0) > 0, d.get('coatRough'), d.get('metal', 0), d.get('sheen'), two), (d['rough'], d.get('relief', 0), d.get('coat', 0))
+        for k, ids in out:
+            if len(k) == 2 and k[0] == same and all(abs(x - y) <= z for x, y, z in zip(soft, k[1], (.2, .3, .1))):
+                ids.append(i); break
+        else:
+            out.append(((same, soft), [i]))
+    res = []
+    for _, ids in out:
+        lead = max(ids, key=lambda i: count[i]); tint = None
+        if len(ids) > 1:
+            tint = np.maximum(np.max([lib.lin(lib.MATS[names[i]]['tint']) for i in ids], 0), 1e-4)
+        res.append((names[lead], tint, ids))
+    return res
 
 
 def arr(col, name, n, t=np.float32):
@@ -373,36 +409,42 @@ def run(work, out, size):
             key = np.concatenate([g['vi'][:, None], np.round(g['n'] * 6).astype(np.int32)], 1)
             _, inv = np.unique(key, axis=0, return_inverse=True); inv = inv.ravel()
             c = np.bincount(inv).astype(np.float32)
+            a, b = inv[g['tri'][:, [0, 1, 2]].ravel()], inv[g['tri'][:, [1, 2, 0]].ravel()]; a, b = np.concatenate([a, b]), np.concatenate([b, a])
+            L_ = {}
             for s in states:
-                L = vl[s][o.name].astype(np.float32); L[~np.isfinite(L)] = 0
-                k_, turns = (K, 1) if s == 'a' else (4, 5 if s != 'b' else 4)
-                L = np.log2(1 + np.clip(L, 0, 60) * k_)
-                L = np.stack([np.bincount(inv, L[:, i]) / c for i in range(3)], 1)
-                # A gentle pass along the surface evens out sampling grain. The dim groups need more
-                a, b = g['tri'][:, [0, 1, 2]].ravel(), g['tri'][:, [1, 2, 0]].ravel()
-                a, b = inv[a], inv[b]
-                w = np.bincount(a, minlength=len(L)) + np.bincount(b, minlength=len(L)) + 2.5
+                L = np.clip(np.nan_to_num(vl[s][o.name].astype(np.float32)), 0, 30)
+                L_[s] = np.stack([np.bincount(inv, L[:, i]) / c for i in range(3)], 1)
+            # Corners sunk into a neighbouring piece (a strand under a strand, a leg in its foot) are black and would drag
+            # the visible part of the face down with them. They take the light of the corners round them, a little dimmed
+            buried = sum(L @ LUM for L in L_.values()) < .004
+            for _ in range(4):
+                live = ~buried; n = np.bincount(a, live[b], len(c)); new = buried & (n > 0)
+                for L in L_.values():
+                    L[new] = .8 * np.stack([np.bincount(a, L[b, i] * live[b], len(c)) for i in range(3)], 1)[new] / n[new, None]
+                buried = buried & ~new
+            w = np.bincount(a, minlength=len(c)) + 2.5
+            for s, L in L_.items():
+                turns = 1 if s == 'a' else 5 if s != 'b' else 4
+                # A gentle pass along the surface evens out sampling grain. The dim groups need more. On roots, so a bright
+                # spot does not spread; not on logarithms, which would turn grain into darkness
+                L = np.sqrt(L)
                 for _ in range(turns):
-                    L = np.stack([(np.bincount(a, L[b, i], len(L)) + np.bincount(b, L[a, i], len(L)) + 2.5 * L[:, i]) / w for i in range(3)], 1)
-                g['l' + s] = ((2 ** L - 1) / k_)[inv]
-                if s == 'ceiling':
-                    # Lamplight through the lantern's paper: even, a little stronger low down
-                    r = g['p'] - np.array(light.LANTERN); on = np.linalg.norm(r, axis=1) < .21
-                    g['lceiling'][on] = np.array([.17, .106, .056]) * (1 - 2.6 * r[on, 2:3])
+                    L = np.stack([(np.bincount(a, L[b, i], len(L)) + 2.5 * L[:, i]) / w for i in range(3)], 1)
+                g['l' + s] = (L ** 2)[inv]
         return g
 
-    def emit(kind, name, g, tris):
+    def emit(kind, name, g, tris, tint=None):
         """One draw call, or four where one material is scattered over the whole room, so what is behind you is skipped."""
         c = g['p'][tris].mean(1)
-        if kind == 'V' and len(tris) > 2500 and np.ptp(c[:, 0]) > 2 and np.ptp(c[:, 1]) > 1.5:
-            q = (c[:, 0] > 0) * 2 + (c[:, 1] > 0)
+        if kind == 'V' and len(tris) > 9000 and np.ptp(c[:, 0]) > 2 and np.ptp(c[:, 1]) > 1.5:
+            q = (c[:, 0] > 0) * 2 + (c[:, 1] > 0); n = np.bincount(q, minlength=4); q[n[q] < 1500] = np.argmax(n)
             for i in range(4):
                 if (q == i).any():
-                    emit_(kind, name, g, tris[q == i])
+                    emit_(kind, name, g, tris[q == i], tint)
         else:
-            emit_(kind, name, g, tris)
+            emit_(kind, name, g, tris, tint)
 
-    def emit_(kind, name, g, tris):
+    def emit_(kind, name, g, tris, tint=None):
         nonlocal tv, tt
         li = tris.ravel()
         cols = []
@@ -410,7 +452,7 @@ def run(work, out, size):
         q = g['p'][li]
         p = np.round((np.stack([q[:, 0], q[:, 2], -q[:, 1]], 1) - LO3) / (HI3 - LO3) * 65535).astype(np.uint16)
         n = g['n'][li]; n = np.round(np.stack([n[:, 0], n[:, 2], -n[:, 1]], 1) * 127).astype(np.int8)
-        d = {} if kind.startswith('N_') else lib.MATS.get(name, {})
+        d = {} if kind.startswith('N_') or kind[2:] in light.PICTURES else lib.MATS.get(name, {})   # pictures keep the part of the sheet they show
         uv = g['uv'][li] / d.get('tile', 1)
         # Bring each triangle's tile close to the origin, keeping neighbours joined where they already are
         if 'tile' in d:
@@ -431,7 +473,7 @@ def run(work, out, size):
             sw = np.clip(g['sw'][li] / .02 * 255, 0, 255).astype(np.uint8)
             pack4 = lambda rgb, w: np.concatenate([rgb, w[:, None]], 1)
             o0 = np.zeros(len(li), np.uint8)
-            parts += [('x', pack4(enc(G_['a']), sw)), ('y', pack4(enc(G_['b'] * SHUT), enc(Y['crt'] * DIM))), ('z', pack4(chroma(sum(G_[k] for k in WARM)), enc(Y['arcade'] * DIM))),
+            parts += [('x', pack4(enc(G_['a']), sw)), ('y', pack4(enc(G_['b'] * SHUT), enc(Y['crt'] * DIM))), ('z', pack4(chroma(sum(G_[k] for k in light.LAMPS)), enc(Y['arcade'] * DIM))),
                       ('s', pack4(enc(np.stack([Y[k] for k in light.LAMPS[:3]], 1) * DIM), o0)), ('t', pack4(enc(np.stack([Y[k] for k in light.LAMPS[3:]], 1) * DIM), o0))]
         raw = np.concatenate([a.view(np.uint8).reshape(len(li), -1) for _, a in parts], 1)
         v = np.ascontiguousarray(raw).view(np.dtype((np.void, raw.shape[1]))).ravel()
@@ -440,6 +482,8 @@ def run(work, out, size):
         o_ = np.argsort(first); rank = np.empty_like(o_); rank[o_] = np.arange(len(o_)); first = first[o_]; idx = rank[inv.ravel()]
         it = np.uint16 if len(first) < 65536 else np.uint32
         rec = dict(kind=kind, mat=name, nv=len(first), ni=len(idx), i16=it is np.uint16, uvs=[float(x) for x in us], uvo=[float(x) for x in uo], idx=put(idx.astype(it)))
+        if tint is not None:
+            rec['tint'] = [float(x) for x in tint]
         for k, a in parts:
             rec[k] = put(np.ascontiguousarray(a[first]))
         q = g['p'][li]; rec['box'] = [[float(q[:, 0].min()), float(q[:, 2].min()), float(-q[:, 1].max())], [float(q[:, 0].max()), float(q[:, 2].max()), float(-q[:, 1].min())]]
@@ -452,12 +496,17 @@ def run(work, out, size):
         if 'la' in g:
             pool.append({k: g[k] for k in ['p', 'n'] + ['l' + s for s in states]})
         kind = o['bake']
-        for i, m in enumerate(o.data.materials):
-            t = g['tri'][g['mat'] == i]
+        names = [m.name for m in o.data.materials]; alone = {n: (n, None, [i]) for i, n in enumerate(names)}
+        for name, tint, ids in (fold(names, np.bincount(g['mat'], minlength=len(names))) if kind in ('A', 'V') else [(names[0], None, list(range(len(names))))] if kind.startswith('N_') else alone.values()):     # a live piece is one mesh, whatever it was made with
+            t = g['tri'][np.isin(g['mat'], ids)]
             if len(t):
-                emit(kind, m.name, g, t)
-                if m.name not in lib.MATS and m.use_nodes:
-                    ph[m.name] = m
+                if tint is not None:
+                    for i in ids:
+                        li = g['tri'][g['mat'] == i].ravel(); g['uv'][li] *= lib.MATS[name]['tile'] / lib.MATS[names[i]]['tile']; g['col'][li, :3] = srgb(linear(g['col'][li, :3]) * np.array(lib.lin(lib.MATS[names[i]]['tint'])) / tint)
+                emit(kind, name, g, t, tint)
+            m = o.data.materials[ids[0]]
+            if len(t) and m.name not in lib.MATS and m.use_nodes:
+                ph[m.name] = m
     # The blind: every slat in its own space, tagged with its number, lit in both poses
     gs = [gather(o) for o in slats]
     base = 0
@@ -466,24 +515,24 @@ def run(work, out, size):
     G = {k: np.concatenate([g[k] for g in gs]) for k in gs[0]}
     loc = slats[0].location
     G['p'] = G['p'] + np.array([loc.x, loc.y, 0], np.float32)
-    emit('S', 'honey', G, G['tri'])
+    emit('S', slats[0].data.materials[0].name, G, G['tri'])
     say(len(groups), 'draw groups', tv, 'vertices', tt, 'triangles', off / 1e6, 'MB')
 
-    # Live panels (the framed picture, the clock) take their light from the baked wall around them, or from what they lie on
-    near, vq = {}, {}
+    # Live panels (the clock, the tube) take their light from the baked wall around them, or from what they lie on
+    near, walls = {}, {}
+    for s in states:
+        n_ = size('A', s); pos, nrm, mask = [np.load(f'{work}/{q}_A{n_}.npy', mmap_mode='r') for q in ('pos', 'nrm', 'mask')]
+        m = mask & (nrm[..., 1] < -.8); walls[s] = pos[m], np.load(f'{work}/lm_A_{s}.npy')[m].astype(np.float32)
     for r in groups:
         if r['kind'].startswith('N_'):
             lo, hi = np.array(r['box'][0]), np.array(r['box'][1])
             lo, hi = np.array([lo[0], -hi[2], lo[1]]), np.array([hi[0], -lo[2], hi[1]])
             val = {}
-            for s in states:
-                n_ = size('A', s); pos, nrm, mask = [np.load(f'{work}/{q}_A{n_}.npy', mmap_mode='r') for q in ('pos', 'nrm', 'mask')]
-                d = np.maximum(np.maximum(lo - pos, pos - hi), 0); d = np.sqrt((d ** 2).sum(-1)); d[~mask] = 9
-                # The wall that shows, not the part hidden behind the frame
-                L = np.load(f'{work}/lm_A_{s}.npy').astype(np.float32)
-                m = (d < .25) & (nrm[..., 1] < -.8)
+            for s, (P, L) in walls.items():
+                m = (np.maximum(np.maximum(lo - P, P - hi), 0) ** 2).sum(-1) < .0625
                 if m.sum() < 20:
                     break
+                # The wall that shows, not the part hidden behind the thing itself
                 q = L[m]; y = q.mean(-1); val[s] = np.median(q[y >= np.percentile(y, 40)], 0)
             if len(val) == len(states):
                 near[r['kind'][2:]] = [[float(x) for x in v] for v in (val['a'], val['b'], sum(val[s] for s in light.LAMPS), val['crt'])]
@@ -547,8 +596,11 @@ def run(work, out, size):
         veil.append((c.min(0) - .004, c.max(0) + .004))
     flip = lambda v: [v[0], v[2], -v[1]]
     pivots = {k: flip(v) for k, v in extra['pivots'].items()}
-    at = lambda k, d: flip([float(x) for x in extra.get(k) or d])
-    lamps = dict(desk=at('lampHead', (-1.80, 1.76, 1.16)), bed=at('lamp2', (0, 0, 0)), ceiling=flip(light.LANTERN), floor=at('floorLamp', (0, 0, 0)), strip=flip([-1.33, 2.055, 1.640]))
+    # Where the lamps are, for highlights and for the way relief is lit
+    ends = lambda q: [flip(q[0]), flip(q[1])]
+    lamps = dict(desk=flip(extra.get('lampHead', (-1.80, 1.76, 1.16))), floor=flip(extra.get('floorLamp', (-2.23, -1.78, 1.43))), globes=[flip(q) + [q[3]] for q in extra['globes']],
+                 spots=[flip(q[0]) + flip(q[1]) for q in extra['spots']], lines=[ends(q) for q in extra['strips']], halo=[ends(q) for q in extra['halo']])
+    ref, share = levels(work, size)
     tint = atlases(work, out, size, veil)
     raw = b''.join(blob)
     say('light for moved things')
@@ -567,7 +619,7 @@ def run(work, out, size):
     vol = volume(turn(np.concatenate(P)), turn(np.concatenate(N)), {s: np.concatenate(v) for s, v in Ls.items()}, vlo, vhi)
     vat = len(raw); raw += vol.tobytes()
     meta = dict(lo=[float(LO[0]), float(LO[2]), float(-HI[1])], hi=[float(HI[0]), float(HI[2]), float(-LO[1])], k=K, range=RANGE, faint=[1 / DIM, 1 / SHUT], groups=groups, city=city, solids=extra['solids'], near=near, ph=phm, tris=tt, verts=tv,
-                tint=tint, pivots=pivots, free=extra.get('free', []), lamps=lamps, raw=len(raw), rest=city['p'], vol=dict(at=vat, n=VOL, per=vol.shape[-1], lo=vlo.tolist(), hi=vhi.tolist()), fairy=[flip(v) for v in extra['fairyAt']])
+                tint=tint, pivots=pivots, free=extra['free'], lamps=lamps, ref=ref, share=share, raw=len(raw), rest=city['p'], vol=dict(at=vat, n=VOL, per=vol.shape[-1], lo=vlo.tolist(), hi=vhi.tolist()))
     open(out + '/scene.bin.gz', 'wb').write(gzip.compress(planes(groups, raw, city['p']), 9))
     json.dump(meta, open(out + '/scene.json', 'w'), separators=(',', ':'))
     say('geometry', len(raw) / 1e6, 'MB raw', os.path.getsize(out + '/scene.bin.gz') / 1e6, 'MB gzipped')

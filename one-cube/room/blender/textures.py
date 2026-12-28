@@ -108,65 +108,62 @@ def plank(n, m, size, seed, depth, ring=.0032, off=0, knots=0, ss=2, wander=.007
 
 
 OAK = [(0, hexc('e2bf8e')), (.30, hexc('cb9d66')), (.52, hexc('ab7a47')), (.78, hexc('74492a')), (1, hexc('40261a'))]
-HONEY = [(0, hexc('d3a062')), (.28, hexc('b67c45')), (.50, hexc('925b30')), (.76, hexc('5e371f')), (1, hexc('2e1a11'))]
 WALNUT = [(0, hexc('a87c55')), (.30, hexc('835a3b')), (.52, hexc('61402a')), (.78, hexc('3c2619')), (1, hexc('1f130d'))]
 
-# --- floor: a library of sixteen 125 mm x 2 m boards, one to a row. room.floor() lays each board of the
-# room from its own row, so no two neighbours repeat. A board begins at u = 0 (rows 10..15 hold two, the second
-# at u = 1.1 m), and its butt joint, end nails and dirt are drawn there. Rows 11..15 are the walked-on ones
-n, m = 2048, 128
+# --- floor: honed limestone. Four 0.9 m tiles sawn from four slabs, two quiet and two veined; shell_extra.floor() lays each
+# tile of the room from one of them, turned or mirrored, so no two neighbours match. The joint is drawn at the tile's edge
+def aniso(n, su, sv, a, seed):
+    """noise() with its long side turned by a. Filtered in the Fourier domain, so it still wraps."""
+    f = np.fft.rfft2(np.random.default_rng(seed).standard_normal((n, n))); fy, fx = np.fft.fftfreq(n)[:, None], np.fft.rfftfreq(n)[None]
+    q = np.fft.irfft2(f * np.exp(-2 * np.pi ** 2 * (((fx * np.cos(a) + fy * np.sin(a)) * su) ** 2 + ((-fx * np.sin(a) + fy * np.cos(a)) * sv) ** 2)), s=(n, n))
+    return (q - q.mean()) / q.std()
+
+
+def pick(a, y, x):
+    """Bilinear, wrapping: a bent by a slow field reads like stone that was folded while soft."""
+    m = len(a); y0, x0 = np.floor(y).astype(int), np.floor(x).astype(int); fy, fx = y - y0, x - x0
+    g = lambda j, i: a[(y0 + j) % m, (x0 + i) % m]
+    return (g(0, 0) * (1 - fx) + g(0, 1) * fx) * (1 - fy) + (g(1, 0) * (1 - fx) + g(1, 1) * fx) * fy
+
+
+STONE = [(0, hexc('6f655b')), (.32, hexc('83786c')), (.55, hexc('91867a')), (.8, hexc('a1968a')), (1, hexc('b3a99c'))]
+n, m = 2048, 1024
 col, hgt, rough = np.zeros((n, n, 3)), np.zeros((n, n)), np.zeros((n, n))
-k = np.random.default_rng(5)
-px = 2.0 / n
-# (depth, offset): cathedral, rift and quarter sawn boards mixed as they come out of a pack
-SAWN = [(.020, .01), (.034, .05), (.012, -.012), (.05, .12), (.028, -.03), (.09, .02), (.016, .025), (.03, .16), (.045, -.02), (.024, .0),
-        (.018, -.02), (.04, .07), (.026, .012), (.014, .0), (.06, -.10), (.032, -.01)]
-for b in range(16):
-    cuts = [0, n] if b < 10 else [0, round(1.1 / px), n]
-    for s, (x0, x1) in enumerate(zip(cuts, cuts[1:])):
-        L = x1 - x0
-        dp, of = SAWN[(b + 7 * s) % 16]
-        T, Hh, Pp = plank(n, m, (2.0, .125), 300 + 31 * b + 11 * s, dp, k.uniform(.0026, .0042), of, knots=[0, 1, 0, 2, 0, 1][b % 6] if not s else 1, wander=.006 + .3 * dp)
-        T, Hh = T[:, :L], Hh[:, :L]
-        v = (np.arange(m) + .5)[:, None] * px
-        u = (np.arange(L) + .5)[None] * px
-        worn = b > 10
-        side = np.minimum(v, .125 - v)
-        # Hand-laid edges are never quite straight
-        side = side + .00028 * noise(n, 90, 400, 900 + b, m)[:, :L]
-        end = u
-        e = np.minimum(side, end)
-        gap = smooth(.0004, .0016, e)                       # the open joint
-        ease = smooth(.0003, .0040, e)                      # its rounded shoulders
-        dirt = np.exp(-e / .0055) * np.clip(.55 + .30 * noise(n, 60, 3, 930 + b, m)[:, :L], 0, 1.3)
-        c = ramp(T + k.normal(0, .025), HONEY)
-        # Varnish yellows unevenly; long since rubbed off where people walk
-        fade = np.clip(.5 + .33 * noise(n, 170, 26, 960 + b, m)[:, :L], 0, 1)
-        if worn:
-            pale = c.mean(-1, keepdims=True) * np.array([1.16, 1.0, .80])
-            c = c + (pale - c) * (.30 * fade)[..., None]
-        c = c * (1 - .34 * dirt)[..., None]
-        # Oval nails, punched and stopped, near each end and over a joist
-        nail = np.zeros((m, L))
-        for nx in ([.022, .47, .94, 1.41, 1.88] if x1 - x0 > 1200 else [.022, .47]):
-            for ny in (.026, .099):
-                d = np.hypot(u - nx - k.normal(0, .003), v - ny - k.normal(0, .002))
-                nail = np.maximum(nail, 1 - smooth(.0013, .0023, d))
-        c = c * (1 - .62 * nail)[..., None]
-        grit = np.array([.050, .036, .026])
-        c = c * gap[..., None] + grit * (1 - gap)[..., None]
-        rows, dst = slice(b * m, b * m + m), slice(x0, x1)
-        col[rows, dst] = c
-        hgt[rows, dst] = 3.4 * ease + 1.05 * Hh - .9 * nail + .35 * noise(n, 300, 34, 990 + b, m)[:, :L]
-        rough[rows, dst] = (.40 if not worn else .47) + .10 * np.clip(Pp[:, :L], 0, 1) + .07 * (T - .4) + .34 * (1 - gap) + .16 * dirt + (.17 * fade if worn else .05 * fade)
-# Scuffs and hairline scratches: short, faint, mostly along the walk
-mask = np.repeat([.35 if b <= 10 else 1. for b in range(16)], m)[:, None]
-scr = np.clip(noise(n, 34, .55, 79) - 2.35, 0, 1) + np.clip(noise(n, .6, 16, 80) - 2.7, 0, 1) * .8
-swirl = np.clip(noise(n, 26, 7, 81) * .5 + noise(n, 3, 1.4, 82) * .5 - .62, 0, 1) * np.clip(noise(n, 110, 70, 83) - .3, 0, 1.4)
-rough += mask * (.30 * scr + .16 * swirl) + .018 * noise(n, 2.2, 1.2, 78)
-col *= (1 + mask * (.16 * scr + .05 * swirl))[..., None]
-hgt -= mask * .35 * scr
-save('floor', col, hgt, rough, .40, 80, 84)
+gy, gx = np.mgrid[0:m, 0:m].astype(float)
+for t in range(4):
+    sd = 4000 + 60 * t; ang = (.5, .9, .3, .75)[t]
+    wx, wy = 46 * noise(m, 150, 150, sd) + 13 * noise(m, 38, 38, sd + 1) + 3.0 * noise(m, 9, 9, sd + 2), 46 * noise(m, 150, 150, sd + 3) + 13 * noise(m, 38, 38, sd + 4) + 3.0 * noise(m, 9, 9, sd + 5)
+    fold = lambda a: pick(a, gy + wy, gx + wx)
+    bed = fold(aniso(m, 210, 34, ang, sd + 6))                       # the bedding of the stone
+    cloud = .55 * fold(noise(m, 90, 90, sd + 7)) + .35 * noise(m, 26, 26, sd + 8) + .18 * noise(m, 8, 8, sd + 9)
+    grain = .5 * noise(m, .8, .8, sd + 10) + .45 * noise(m, 1.9, 1.9, sd + 11) + .45 * fold(aniso(m, 14, 2.2, ang, sd + 15))
+    tone = .49 + .040 * bed + .042 * cloud + .046 * grain
+    def vein(field, w, some, soft):
+        """Where a slow field crosses zero: a line that wanders, forks, thickens and dies away."""
+        g = np.hypot(np.roll(field, -1, 1) - np.roll(field, 1, 1), np.roll(field, -1, 0) - np.roll(field, 1, 0)) * .5 + 2e-3
+        d = np.abs(field) / g                                          # about the distance to the line, in pixels
+        live = np.clip(some, 0, 1.4)
+        return np.exp(-(d / (w * (.45 + live))) ** 1.25) * np.clip(live, 0, 1) + soft * np.exp(-d / (w * 7)) * np.clip(live, 0, 1)
+    rich = (.45, 1, .30, .85)[t]
+    def run(a, per, bend, k):
+        """A family of lines that all run along a and bend, but never close into rings."""
+        return np.sin(2 * np.pi * (-gx * np.sin(a) + gy * np.cos(a)) / m * per + per * (bend * noise(m, 190, 190, k) + .15 * noise(m, 52, 52, k + 1) + .050 * noise(m, 17, 17, k + 2) + .014 * noise(m, 5, 5, k + 3)) + k)
+    big = vein(run(ang, 1.15, .72, sd + 12), 1.15, .22 + .62 * rich + .55 * noise(m, 130, 130, sd + 40), .06)
+    mid = vein(run(ang - .62, 1.6, .70, sd + 16), .95, .06 + .50 * rich + .60 * noise(m, 100, 100, sd + 41), .05)
+    hair = vein(run(ang + .85, 2.6, .72, sd + 20), .6, .02 + .60 * noise(m, 80, 80, sd + 42), 0) + vein(run(ang - .15, 3.1, .74, sd + 30), .55, -.10 + .60 * noise(m, 80, 80, sd + 43), 0)
+    v = np.clip(.88 * big + .66 * mid + .44 * hair, 0, 1)
+    c = ramp(tone, STONE)
+    c = c * (1 + np.array([.009, 0, -.014]) * np.clip(fold(noise(m, 120, 120, sd + 22)), -1.5, 1.5)[..., None])   # iron stains it warm here, clay cool there
+    c = c + (np.array([.880, .850, .800]) - c) * (.82 * v)[..., None]
+    fleck = np.clip(noise(m, 1.5, 1.2, sd + 23) - 2.5, 0, 1); shell_ = np.clip(aniso(m, 5, 1.3, ang + 1, sd + 24) - 2.7, 0, 1)
+    c = c * (1 - .20 * fleck)[..., None] + .10 * shell_[..., None]
+    e = np.minimum(np.minimum(gx, m - 1 - gx), np.minimum(gy, m - 1 - gy)) + .5 + .22 * noise(m, 30, 30, sd + 25)
+    lay = smooth(.9, 2.0, e); arris = smooth(1.0, 3.4, e)             # tight joint, a hair of softened edge
+    c = c * lay[..., None] + np.array([.395, .362, .325]) * (1 - lay)[..., None]
+    s = (slice(t // 2 * m, t // 2 * m + m), slice(t % 2 * m, t % 2 * m + m))
+    col[s], hgt[s] = c, 1.9 * arris + .07 * grain - .5 * fleck + .5 * noise(m, 120, 120, sd + 26)
+    rough[s] = .40 + .030 * noise(m, 70, 70, sd + 27) + .014 * grain + .05 * cloud * .5 - .05 * v + .10 * fleck + .38 * (1 - lay)
+save('stone', col, hgt, rough, .45, 80, 84)
 
 # --- furniture timber: a glued-up panel of six staves, .95 m each way
 n = 1024
@@ -186,6 +183,71 @@ for name, pal, seed, por, rng, off in (('oak', OAK, 1100, 1.0, .0034, 0), ('waln
     smear = noise(n, 60, 40, seed + 8)
     save(name, c, Hh, .44 + .16 * np.clip(Pp, 0, 1) + .10 * (T - .4) + .035 * smear + .012 * noise(n, 2, 1, seed + 6), .50, 84)
 
+# --- reclaimed boards for the wall behind the desk: eight kinds of old timber, one to a row (pixels high, from the top),
+# 1.2 m long and wrapping. Cleaned and oiled: age shows as colour, checks, saw marks and iron stains, not as dirt
+BOARDS = [128, 104, 148, 120, 160, 112, 132, 120]
+def stencil(w, h, text, size, x, y, gap=5, extra=None):
+    """Letters cut as a stencil: every counter is held by a bridge. 1 where paint went."""
+    from PIL import ImageDraw, ImageFont, ImageFilter
+    im = Image.new('L', (w * 4, h * 4), 0); d = ImageDraw.Draw(im); f_ = ImageFont.truetype('/usr/share/fonts/opentype/inter/Inter-Black.otf', size * 4); cx = x * 4
+    for ch in text:
+        l_ = d.textlength(ch, font=f_); d.text((cx, y * 4), ch, font=f_, fill=255, anchor='ls')
+        if ch in '0O4689ABDPQRC3': d.rectangle([cx + l_ / 2 - gap * 2, (y - size) * 4, cx + l_ / 2 + gap * 2, (y + 4) * 4], fill=0)
+        cx += l_ + size * .22
+    if extra: extra(d)
+    return np.asarray(im.resize((w, h), Image.LANCZOS)).astype(float) / 255
+def cubemark(d):
+    """Our own mark: three faces of a cube, one turning, and two arrows."""
+    for i in range(3):
+        for j in range(3): d.rectangle([2860 + i * 92, 100 + j * 92, 2932 + i * 92, 172 + j * 92], fill=255 if (i, j) != (1, 1) else 0)
+    for x_ in (3270, 3480): d.polygon([(x_, 210), (x_ + 78, 100), (x_ + 156, 210)], fill=255); d.rectangle([x_ + 52, 240, x_ + 104, 372], fill=255)
+GREY = [(0, hexc('b7a58c')), (.30, hexc('9a8770')), (.52, hexc('7b6956')), (.78, hexc('54463a')), (1, hexc('2f2721'))]
+UMBER = [(0, hexc('8f6c4e')), (.30, hexc('704f37')), (.52, hexc('553a28')), (.78, hexc('38261b')), (1, hexc('1d130e'))]
+PINE = [(0, hexc('bd9468')), (.30, hexc('9f764f')), (.52, hexc('805a3a')), (.78, hexc('573a27')), (1, hexc('301e16'))]
+kind = [(GREY, .030, .02, 1, 1.0), (UMBER, .016, .0, 0, .7), (PINE, .022, .01, 3, .5), (GREY, .05, .09, 1, 1.3), (UMBER, .034, -.03, 2, 1.2), (PINE, .014, .012, 1, .8), (GREY, .026, .0, 2, 1.1), (PINE, .04, .06, 2, .6)]
+col, hgt, rough = np.zeros((n, n, 3)), np.zeros((n, n)), np.zeros((n, n)); at_ = 0
+for b, hb in enumerate(BOARDS):
+    pal, dp, of, kn, age = kind[b]; q = np.random.default_rng(1900 + b); px = 1.2 / n
+    T, Hh, Pp = plank(n, hb, (1.2, hb * px), 2300 + 40 * b, dp, .0030 * q.uniform(.9, 1.4), of, knots=kn, wander=.007, pores=.5, sway=.006)
+    v = (np.arange(hb) + .5)[:, None] * px; u = (np.arange(n) + .5)[None] * px; e = np.minimum(v, hb * px - v) + .0006 * noise(n, 26, 200, 1950 + b, hb)
+    # Weather opens the soft early wood, so an old face is ribbed
+    T = np.clip(T + .05 * age * noise(n, 210, 1.5, 1960 + b, hb) + .05 * noise(n, 90, 14, 1970 + b, hb), 0, 1)
+    c = ramp(T, pal)
+    # Blade marks: shallow arcs of a big circular saw, gone in places
+    arc = np.sin(2 * np.pi * (u + (v - hb * px / 2) ** 2 * 1.6 * (-1) ** b + .0015 * noise(n, 60, 60, 1980 + b, hb)) / .0105)
+    saw = np.clip(arc - .35, 0, 1) * np.clip(noise(n, 90, 40, 1990 + b, hb) * .7 - .55, 0, 1) * np.clip(.6 + .5 * noise(n, 5, 14, 1995 + b, hb), 0, 1)
+    c = c * (1 - .10 * saw)[..., None]
+    # Checks that run with the grain
+    chk = np.clip(noise(n, 60, .55, 2000 + b, hb) - 2.55, 0, .8) / .8 * age
+    c = c * (1 - .72 * np.clip(chk, 0, 1))[..., None]
+    # Old nail holes: a square hole, and iron that bled along the grain
+    hole_ = np.zeros((hb, n)); iron = np.zeros((hb, n))
+    for i in range(q.integers(3, 6)):
+        nx, ny, s_ = q.uniform(0, 1.2), q.uniform(.16, .84) * hb * px, q.uniform(.0016, .0026)
+        dx = (u - nx + .6) % 1.2 - .6; dy = v - ny
+        hole_ = np.maximum(hole_, 1 - smooth(s_ * .8, s_ * 1.25, np.maximum(abs(dx), abs(dy)))); iron = np.maximum(iron, np.exp(-(np.abs(dx) / q.uniform(.010, .035)) - (dy / .0042) ** 2))
+    c = c * (1 - iron[..., None] * np.array([.52, .56, .50]) * age * .8)
+    relief = 1.0 * Hh * (1 + .8 * age) - .30 * saw - 2.2 * chk - 3.0 * hole_
+    wear = np.clip(.86 + .20 * noise(n, 26, 10, 2010 + b, hb) + 1.2 * (.42 - T), .22, 1)     # paint stays in the grain, goes from the ribs
+    if b == 3:                                     # the last of a coat of limewash
+        k_ = np.clip(noise(n, 170, 20, 2020, hb) * .5 + .25 + 1.2 * (T - .42), 0, 1) * .42
+        c = c + (hexc('cfc4b0') - c) * k_[..., None]
+    if b == 5:                                     # and of a coat of blue
+        k_ = smooth(.72, 1.1, noise(n, 90, 12, 2030, hb) * .6 + .3 * noise(n, 5, 3, 2031, hb)) * wear * .75
+        c = c + (hexc('3f6274') - c) * k_[..., None]
+    if b == 0:
+        k_ = stencil(n, hb, 'LOT 43', 84, 92, 96, 5, cubemark) * wear * .86
+        c = c + (hexc('241f1c') - c) * k_[..., None]
+    if b == 6:
+        k_ = stencil(n, hb, 'SERIES 54', 92, 150, 100, 6) * wear * .80
+        c = c + (hexc('9c4320') - c) * k_[..., None]
+    c = c * (1 - .95 * hole_)[..., None]
+    c = c * (1 - .42 * np.exp(-np.clip(e, 0, 1) / .0022))[..., None]          # a rounded, darker arris
+    r_ = slice(at_, at_ + hb); at_ += hb
+    col[r_], hgt[r_] = c, relief + 1.2 * smooth(0, .004, e)
+    rough[r_] = .62 + .08 * age * T + .10 * saw + .2 * hole_ + .03 * noise(n, 60, 20, 2040 + b, hb)
+save('reclaim', col, hgt, rough, .55, 80, 82)
+
 # --- rolled emulsion on old plaster: orange peel from the roller, the trowel's slow waves under it
 peel = noise(n, 1.7, 1.9, 11) + .75 * noise(n, 3.4, 3.8, 12)
 nap = np.clip(1 + .22 * noise(n, 60, 170, 17), .4, 1.7)           # each pass leaves a heavier or lighter nap
@@ -194,6 +256,36 @@ nib = np.clip(noise(n, 1.5, 1.5, 18) - 3.05, 0, 1) * 4              # dust caugh
 h = .30 * bumps + 1.7 * noise(n, 85, 85, 13) + .30 * noise(n, 22, 26, 19) + nib
 c = .955 + .014 * noise(n, 120, 150, 14) + .004 * noise(n, 14, 60, 15) + .008 * np.clip(peel, -2, 2)
 save('plaster', np.repeat(c[..., None], 3, -1), h, .80 + .045 * noise(n, 60, 110, 16) - .030 * np.clip(peel, -1.5, 2), .36, 80)
+
+# --- limewash over trowelled plaster, for the dark walls: crossed strokes of a wide brush, each a shade off the last. 1.8 m tile
+strokes = np.zeros((n, n)); w_ = np.zeros((n, n)) + 1e-6
+for i in range(7):
+    k = np.exp(1.7 * noise(n, 62, 62, 1900 + i)); a = aniso(n, 74, 5.5, .55 + i * 1.05 + (i % 2) * .4, 1920 + i) * .75 + aniso(n, 60, 1.6, .55 + i * 1.05 + (i % 2) * .4, 1940 + i) * .30
+    strokes += k * a; w_ += k
+strokes = strokes / w_; strokes /= strokes.std()
+c = .925 + .020 * strokes + .018 * noise(n, 150, 120, 1960) + .006 * noise(n, 1.2, 1.2, 1961)
+save('limewash', np.repeat(c[..., None], 3, -1), .22 * noise(n, 1.3, 1.3, 1962) + .30 * noise(n, 5, 5, 1963) + 1.3 * noise(n, 60, 60, 1964) + .22 * strokes, .84 + .020 * strokes + .02 * noise(n, 40, 40, 1965), .34, 82, 82)
+
+# --- concrete cast against sawn boards: eight boards to the 0.99 m tile. Nearly white, since the material (or the painting on it)
+# gives the colour; the boards' grain, their joints, the pores and the cement's cloud are here
+q = np.random.default_rng(2100); bh = n // 8
+T, G = np.zeros((n, n)), np.zeros((n, n))
+for i in range(8):
+    a = plank(n, bh, (.99, .99 / 8), 2110 + 20 * i, (.022, .05, .03, .015, .06, .026, .04, .018)[i], .0046, (.01, .1, -.02, 0, .12, .02, -.06, .01)[i], knots=[1, 0, 0, 1, 0, 0, 1, 0][i], wander=.007)
+    r_ = slice(i * bh, i * bh + bh); G[r_] = -a[1] + a[1].mean(); T[r_] = q.normal(0, 1)
+y = (np.arange(n) + .5)[:, None]; d = np.abs((y + bh / 2) % bh - bh / 2) + .7 * noise(n, 40, 3, 2300)
+fin = np.exp(-(d / 1.5) ** 2) * np.clip(.55 + .6 * noise(n, 34, 6, 2301), 0, 1.3)      # paste that ran between two boards
+lip = np.exp(-(d / 4.5) ** 2)
+pore = np.zeros((n, n)); rim = np.zeros((n, n)); yy, xx = np.mgrid[-14:15, -14:15]
+for i in range(1700):
+    r = min(5.6, .75 * q.pareto(2.6) + .75); cx, cy = q.integers(0, n, 2); d_ = np.hypot(xx * q.uniform(.75, 1.2), yy * q.uniform(.75, 1.2)) + .16 * r * np.sin(np.arctan2(yy, xx) * 3 + q.uniform(0, 6)) + .10 * r * np.sin(np.arctan2(yy, xx) * 5 + q.uniform(0, 6))
+    iy, ix = np.ix_((np.arange(-14, 15) + cy) % n, (np.arange(-14, 15) + cx) % n)
+    pore[iy, ix] = np.maximum(pore[iy, ix], 1 - smooth(r * .45, r + .6, d_)); rim[iy, ix] = np.maximum(rim[iy, ix], np.exp(-((d_ - r - 1) / 1.6) ** 2))
+sand = .6 * noise(n, .9, .9, 2310) + .5 * noise(n, 2, 2, 2311)
+milk = noise(n, 85, 60, 2312) + .5 * noise(n, 24, 18, 2313) + .3 * noise(n, 8, 7, 2314)
+c = .885 + .020 * T + .024 * milk + .013 * sand + .060 * np.clip(G, -1.2, 1.2) - .14 * fin - .030 * lip + .035 * rim * (1 - pore) - .42 * pore
+c = np.clip(c, .1, 1)[..., None] * np.array([1.0, .992, .978])
+save('concrete', c, 1.0 * G + .30 * sand + 1.1 * fin - .8 * lip + .7 * T - 4.6 * pore + 1.2 * milk * .5, .80 + .035 * milk + .02 * sand + .08 * pore, .62, 80, 82)
 
 # --- ceiling: skimmed by hand, limewashed. 1.4 m tile
 m = 512
@@ -301,7 +393,7 @@ for i in (-1, 0, 1):
 z = np.sqrt(np.clip(1 - best / .55, 0, 1))
 strand = noise(n, .8, .8, 63)
 lie = noise(n, 60, 45, 64)                                          # brushed one way here, the other there
-c = .50 + .34 * z + .045 * tid_ + .055 * strand + .035 * lie
+c = .50 + .34 * z + .045 * tid_ + .055 * strand + .012 * lie
 save('pile', np.repeat(c[..., None], 3, -1), 2.6 * z + .45 * ht + .8 * strand + 1.6 * lie, np.full((n, n), .97), .52, 70, 74)
 
 # --- moulded ABS: fine spark-eroded grain, a little yellowing

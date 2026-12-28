@@ -5,7 +5,8 @@ import { COUNTED } from '../src/toys.js'
 import { SOUNDS } from '../src/sound.js'
 import { ROOM, SPAWN } from '../src/layout.js'
 import { Walker, pick } from '../src/walk.js'
-import { fake, PIECES } from './fake.mjs'
+import { fake, LIT, PIECES } from './fake.mjs'
+import { closeUp, frames, islands, pieces } from '../src/places.js'
 
 const cam = (p = [.55, 1.6, .75], f = [0, -.2, -.98]) => ({ p, f }), ctx = (o = {}) => ({ cam: cam(), view: 'walk', walker: null, calm: false, list: false, ...o })
 const run = (F, secs, o = {}, fps = 60) => { const said = []; for (let i = 0; i < Math.round(secs * fps); i++) { F.toys.update(1 / fps, { dir: null, now: i * 1000 / fps, seen: false, ...ctx(o) }); said.push(...F.toys.play.queue.splice(0)) } return said }
@@ -13,9 +14,9 @@ const at = (F, tag) => F.moves[tag].value.elements.map(x => +x.toFixed(5)).join(
 const NEW = COUNTED.filter(c => c.needs.length)
 
 test('the list names more than thirty separate things, each once, and says how each goes back', () => {
-  assert.ok(COUNTED.length >= 30, String(COUNTED.length)); assert.equal(new Set(COUNTED.map(c => c.name)).size, COUNTED.length); for (const c of COUNTED) { assert.ok(c.title && c.does); assert.match(c.back, /^(again|time|leave|tidy)$/) }
+  assert.ok(COUNTED.length >= 40, String(COUNTED.length)); assert.equal(new Set(COUNTED.map(c => c.name)).size, COUNTED.length); for (const c of COUNTED) { assert.ok(c.title && c.does); assert.match(c.back, /^(again|time|leave|tidy)$/) }
   const F = fake(); for (const c of COUNTED) if (c.name !== 'blinds' && c.name !== 'screen') { const t = F.toys.things.find(t => t.name === c.name); assert.ok(t, c.name); assert.ok(typeof t.label === 'function' ? t.label() : t.label); assert.ok(t.title); assert.notEqual(F.toys.read(c.name), 'undefined', c.name) }
-  for (const t of F.toys.things) if (t.group !== 'Look closer') assert.ok(COUNTED.some(c => c.name === t.name), t.name + ' is not counted')
+  for (const t of F.toys.things) assert.ok(COUNTED.some(c => c.name === t.name), t.name + ' is not counted')
 })
 for (const calm of [false, true]) test(`every moving piece answers, and goes back${calm ? ', with motion off' : ''}`, () => {
   for (const c of NEW) {
@@ -32,7 +33,7 @@ test('a missing piece takes only its own thing away', () => {
   const all = fake().toys.things.length
   for (const c of NEW) { const F = fake({ without: c.needs }); run(F, .3); assert.ok(!F.toys.things.some(t => t.name === c.name), c.name); assert.equal(F.toys.things.length, all - 1, c.name) }
   const bare = fake({ only: [] }); run(bare, 1); assert.ok(bare.toys.things.length > 20); bare.toys.tidy()
-  for (const t of ['mvSkateW0', 'mvHat', 'mvFan', 'mvHour', 'mvLantern']) { const F = fake({ without: [t] }); for (const n of ['skate', 'hat', 'fan', 'alarm']) F.toys.act[n](0, ctx()); run(F, 1) }
+  for (const t of ['mvSkateW0', 'mvHat', 'mvFan', 'mvHour']) { const F = fake({ without: [t] }); for (const n of ['skate', 'hat', 'fan', 'alarm']) F.toys.act[n](0, ctx()); run(F, 1) }
 })
 test('each thing can be pointed at from somewhere you can stand', () => {
   const F = fake(), things = F.toys.things, w = new Walker(ROOM, F.room.solids, SPAWN), missed = []
@@ -90,4 +91,28 @@ test('tidy puts every piece back exactly', () => {
 test('the needle comes down on the outer groove, whichever side the arm is on', () => {
   const F = fake(), C = F.toys.play.part('mvPlatter').at, pts = F.toys.play.part('mvArm').pts, A = F.toys.play.part('mvArm').at, tip = pts.reduce((b, p) => Math.hypot(p[0] - A[0], p[2] - A[2]) > Math.hypot(b[0] - A[0], b[2] - A[2]) ? p : b), r = () => { const v = new THREE.Vector3(...tip).applyMatrix4(F.moves.mvArm.value); return Math.hypot(v.x - C[0], v.z - C[2]) }
   run(F, .1); const rest = r(); F.toys.act.record(); run(F, 2); assert.ok(Math.abs(r() - .142) < .003, String(r())); assert.ok(rest > .15, 'rests clear of the record ' + rest); F.toys.act.record(); run(F, 2); assert.ok(Math.abs(r() - rest) < .001)
+})
+test('every box and every place to stand comes from the model: move a piece and they follow, take it away and they go', () => {
+  const a = fake({ model: null }), by = (F, n) => F.toys.things.find(t => t.name === n), mid = b => b.min.map((x, i) => (x + b.max[i]) / 2)
+  for (const [tag, name, place] of [['timer', 'timer', 'timer'], ['card', 'cards', 'cards'], ['arcade', null, 'arcade'], ['globe', 'lamp:bed'], ['ledHalo', 'lamp:halo', 'wall']]) {
+    const was = LIT[tag].c; LIT[tag].c = was.map((x, i) => x + [-.05, .04, 0][i]); const b = fake({ model: null }); LIT[tag].c = was; const c = fake({ model: null, without: [tag] })
+    if (name) { const p = mid(by(a, name)), q = mid(by(b, name)); assert.ok(Math.abs(q[0] - p[0] + .05) < .011 && q[1] > p[1], name); assert.equal(by(c, name), undefined, name + ' without its piece') }
+    if (place) { assert.ok(Math.abs(b.toys.places[place].c[0] - a.toys.places[place].c[0] + .05) < .011, place); assert.equal(c.toys.places[place], undefined) }
+  }
+})
+test('one mesh with several strips of light becomes several things to point at', () => {
+  const line = (x0, x1, y, z) => Array.from({ length: 40 }, (_, i) => [x0 + (x1 - x0) * i / 39, y, z]), l = islands([...line(-2.3, -.5, 1.6, -1.95), ...line(-2.3, -.5, 2.02, -1.95), ...line(.5, 2.4, 1.2, 1.9)]); assert.equal(l.length, 3); assert.ok(l.every(b => b.max[0] - b.min[0] > 1.7 && b.max[1] - b.min[1] < .01))
+})
+test('a close look is always from inside the room with nothing in the way', () => {
+  const F = fake(); let n = 0; for (const t of F.toys.things) if (t.near) { const p = F.toys.places[t.near]; assert.ok(p, t.name); n++; const far = Math.max(p.h / .66, p.w / .9), e = p.c.map((x, i) => x + p.n[i] * far); for (let i = 0; i < 3; i++) assert.ok(e[i] > ROOM.min[i] && e[i] < ROOM.max[i], t.name + ' ' + e); for (const s of F.room.solids) assert.ok(!e.every((x, i) => x > s.min[i] && x < s.max[i]), t.name + ' inside ' + s.name) } assert.ok(n >= 7, 'only ' + n)
+  assert.equal(closeUp({ min: [0, 1, 0], max: [.1, 1.1, .1] }, [{ name: 'box', min: [-2, 0, -2], max: [2, 2.6, 2] }]), null)
+})
+test('the wall list: good entries become things, broken ones and unsafe links are left out', () => {
+  const good = { id: 'a', title: 'A', kind: 'poster', centre: [2.48, 1.8, -1], facing: [-1, 0, 0], size: [.4, .6], description: 'One line.' }, l = pieces([good, { ...good, id: 'b', link: 'javascript:alert(1)' }, { ...good, id: 'c', link: 'https://example.com/x', linkLabel: 'Open it' }, { ...good, id: 'd', centre: 'here' }, { title: 'no id' }], [{ name: 'bed', min: [1, 0, -2], max: [2.45, .6, 0] }])
+  assert.deepEqual(l.map(t => t.name), ['piece:a', 'piece:b', 'piece:c']); assert.equal(l[1].link, ''); assert.equal(l[2].linkLabel, 'Open official page'); assert.equal(l[2].where, 'Open it'); assert.deepEqual(l[0].spot.n.map(x => x + 0), [-1, 0, 0]); assert.ok(l[0].max[0] - l[0].min[0] < .05 && Math.abs(l[0].max[2] - l[0].min[2] - .4) < 1e-9); for (const none of [undefined, null, [], {}]) assert.deepEqual(pieces(none, []), [])
+})
+test('each small frame is matched to its project by the part of the picture sheet it shows', () => {
+  const P = [], U = [], where = i => [.6 + i * .13, 1.3, 1.9]; for (const i of [5, 0, 11, 2]) { const [x, y, z] = where(i), c = i % 4, r = i >> 2, q = [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]; for (const [a, b] of q) { P.push(((x + a * .1) + 3) / 6, ((y + b * .1) + .1) / 3, (z + 3) / 6); U.push((c + a) / 4, 1 - (r + 1 - b) / 3) } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(U), 2)); const list = Array.from({ length: 12 }, (_, i) => ({ id: 'p' + i, name: 'P' + i })), l = frames({ geometry: g }, [-3, -.1, -3], [3, 2.9, 3], list, [])
+  assert.deepEqual(l.map(t => t.project), ['p0', 'p2', 'p5', 'p11']); for (const t of l) assert.ok(Math.abs((t.min[0] + t.max[0]) / 2 - where(+t.project.slice(1))[0] - .05) < .001, t.project); assert.deepEqual(frames(undefined, [], [], list, []), [])
 })

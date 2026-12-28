@@ -3,6 +3,7 @@
 import * as THREE from 'three'
 import { WINDOW, SUN } from './layout.js'
 
+export const SPOTS = 8, LINES = 28 // at most so many spots, and lines of LED of which the last four are the halo's
 export const LIGHT = /* glsl */`
 uniform float uK, uRange; uniform vec2 uFaint; // faint light is stored brighter: lamps and screens .x, blinds down .y
 vec3 dec(vec3 v){ return (exp2(v * log2(1. + uRange * uK)) - 1.) / uK; }
@@ -22,6 +23,10 @@ float sunAt(vec3 p, float e, float closed){
   vec3 q = p - SUNDIR * ((p.x + ${f(-W.x + .09)}) / SUNDIR.x);
   return panes(vec2(q.y, q.z), e) * smoothstep(0., e, ${f(W.y1 - .15)} - q.y) * mix(1., .10 * step(.5, fract(q.y * 21.)), closed);
 }
+`
+// For a live piece whose geometry carries baked light (attribute ls): baked() is all the light on this corner, as the switches are now
+export const BAKED = /* glsl */`in vec4 la, lb, lc, ls, lt; uniform vec3 uOnP, uOnQ, uTube, uArc, uMix; ${LIGHT}
+vec3 baked(){ return mix(dec(la.rgb), dec(lb.rgb) * uFaint.y, uMix.x) + uFaint.x * (lc.rgb * lc.rgb * 4. * (dot(dec(ls.rgb), uOnP) + dot(dec(lt.rgb), uOnQ)) + uTube * dec1(lb.a) * uMix.z + uArc * dec1(lc.a)); }
 `
 const VERT = /* glsl */`
 precision highp float; precision highp int;
@@ -60,6 +65,7 @@ void main(){
 #ifdef STICKER
   vCol.rgb = uSticker[int(col.a * 255. + .5)];
 #endif
+  vCol.rgb = mix(vCol.rgb / 12.92, pow((vCol.rgb + .055) / 1.055, vec3(2.4)), step(.04045, vCol.rgb)); // tints are stored as sRGB
 #ifdef ATLAS
   vL = vec2(luv.x, 1. - luv.y);
 #else
@@ -88,11 +94,13 @@ in float vSelf; uniform vec3 uAmb[6]; uniform float uAway;
 #endif
 uniform vec3 cameraPosition;
 uniform sampler2D tC, tN, tD; uniform samplerCube tEnv;
-uniform vec3 uTint, uProbe, uBoxLo, uBoxHi, uRef, uGlow, uOnP, uOnQ, uStrip, uTube, uArc;
+uniform vec3 uTint, uProbe, uBoxLo, uBoxHi, uRef, uGlow, uOnP, uOnQ, uTube, uArc;
 uniform vec4 uMat; // rough, coat, relief, metal
 uniform vec3 uMix; // blind closed, lamps, screen
 uniform float uDetail, uEnvLod;
-uniform vec4 uLampAt[5]; uniform vec3 uLampI[5]; // desk, bed, ceiling, floor, strip: where, how large, and their strength as baked
+uniform vec4 uDesk, uFloorL, uGlobe[3], uSpot[${SPOTS}]; uniform vec3 uAim[${SPOTS}], uLampI[4], uLineA[${LINES}], uLineB[${LINES}]; uniform vec2 uLines; // where the lamps are and how large; strength as baked of desk, bed, ceiling, floor
+uniform vec2 uGloss; // roughness of the coat, sheen of cloth
+uniform vec3 uPickLo, uPickHi, uPick; uniform float uMine; // the thing being looked at
 uniform vec3 uSunE, uSky; // the sun square on; one half of the window
 #ifdef FLOOR
 uniform sampler2D tMirror; uniform mat4 uMirrorVP; uniform vec2 uMirror; // strength, pixels per unit of angle
@@ -109,6 +117,14 @@ vec3 env(vec3 R, vec3 N, float r){
   // What is close to the surface is reflected sharper than what is far from it
   float k = 1. - r * clamp(sqrt(far / length(d)), .45, 1.25); k = max(k, 0.);
   return textureLod(tEnv, d, uEnvLod * (1. - k * k)).rgb;
+}
+vec4 toward(vec3 p){ vec3 l = p - vP; float d2 = dot(l, l); return vec4(l * inversesqrt(d2), d2); }
+// How much of a spot goes this way: a tight beam inside a wide faint one, as blender/light.py makes them
+float cone(vec3 L, vec3 aim){ float c = -dot(L, aim); return (60. * smoothstep(.9272, 1., c) + 24. * smoothstep(.5736, 1., c)) / 84.; }
+vec3 line(int from, int n){
+  vec3 best = vec3(0.); float near = 1e9;
+  for (int i = from; i < from + n; i++) { vec3 a = uLineA[i] - vP, b = uLineB[i] - uLineA[i]; vec3 l = a + b * clamp(-dot(a, b) / dot(b, b), 0., 1.); float d = dot(l, l); if (d < near) { near = d; best = l; } }
+  return best * inversesqrt(near + 1e-6);
 }
 vec2 ab(float r, float nv){
   vec4 q = r * vec4(-1., -.0275, -.572, .022) + vec4(1., .0425, 1.04, -.04);
@@ -147,15 +163,15 @@ void main(){
 #ifdef DECAL
   if (tc.a < .02) discard;
 #endif
-  vec3 alb = tc.rgb * uTint * vCol.rgb * vCol.rgb;   // tints are stored near gamma 2
+  vec3 alb = tc.rgb * uTint * vCol.rgb;
 #ifdef ATLAS
   vec3 A = dec(texture(lA, vL).rgb), Bk = dec(texture(lB, vL).rgb) * uFaint.y, P = dec(texture(lP, vL).rgb) * uFaint.x, Q = dec(texture(lQ, vL).rgb) * uFaint.x, H = texture(lH, vL).rgb; vec2 D = dec(texture(lD, vL).rgb).xy * uFaint.x;
   H *= H * 4.;
 #else
   vec3 A = vA, Bk = vB, P = vPq, Q = vQq, H = vH; vec2 D = vD;
 #endif
-  // Every warm lamp keeps its own brightness and shares one colour of bounced light; the teal strip has its own
-  vec3 day = mix(A, Bk, uMix.x), lamp = H * (dot(P, uOnP) + dot(Q.xz, uOnQ.xz)) + uStrip * Q.y * uOnQ.y, scr = uTube * D.x * uMix.z + uArc * D.y;
+  // Every lamp keeps its own brightness and shares one colour of bounced light
+  vec3 day = mix(A, Bk, uMix.x), lamp = H * (dot(P, uOnP) + dot(Q, uOnQ)), scr = uTube * D.x * uMix.z + uArc * D.y;
 #ifdef CHEAP
   // What the floor mirrors: colour and light only, and how high it is, so the reflection can blur with distance
   outColor = vec4(alb * (day + lamp + scr) * (1. - .45 * uMat.w) + uGlow * alb, vP.y);
@@ -186,14 +202,16 @@ void main(){
   float sunny = sunAt(vP, .03, 0.) * (1. - uMix.x), sunN = max(dot(Ng, -SUNDIR), 0.);
   // The sun's own share of the baked light, from how bright this spot is against full sun
   sunny *= smoothstep(.3, .75, lum(day) / max(lum(uSunE) * .3183 * sunN, .05));
-  vec3 vk = vec3(1.); vec2 vk2 = vec2(1.); // which lamps this spot can see
-  vec4 at[5];
-  for (int i = 0; i < 5; i++) { vec3 l = uLampAt[i].xyz - vP; if (i == 4) l.x = clamp(0., l.x - .6, l.x + .6); float d2 = dot(l, l); at[i] = vec4(l * inversesqrt(d2), d2); }
 #if defined(RELIEF) || defined(DETAIL)
   // The bake knows how much light arrives, not from where. The window, lamps and sun give the direction
   vec3 w = vec3(-2.5, clamp(vP.y, 1., 2.2), clamp(vP.z, -1.5, .2));
   vec3 Ld = normalize(mix(normalize(w - vP), -SUNDIR, clamp(sunny * 1.2, 0., 1.)));
-  vec3 Ll = normalize(at[0].xyz * P.x * uOnP.x + at[1].xyz * P.y * uOnP.y + at[2].xyz * P.z * uOnP.z + at[3].xyz * Q.x * uOnQ.x + at[4].xyz * Q.y * uOnQ.y + Ng * 1e-3);
+  vec3 pl = P * uOnP, ql = Q * uOnQ, down = vec3(0., 1e-3, 0.), Ls = toward(uDesk.xyz).xyz * pl.x + toward(uGlobe[0].xyz).xyz * pl.y + toward(uFloorL.xyz).xyz * ql.x;
+  if (pl.z > 0.) { for (int i = 0; i < NSPOT; i++) { vec4 l = toward(uSpot[i].xyz); down += l.xyz * cone(l.xyz, uAim[i]) / l.w; } Ls += normalize(down) * pl.z; }
+  // LED lines light a surface from the nearest point of the nearest line; only worth finding close to one
+  if (ql.y > .2 * (pl.x + pl.y + pl.z + ql.x)) Ls += line(0, int(uLines.x)) * ql.y;
+  if (ql.z > .2 * (pl.x + pl.y + pl.z + ql.x)) Ls += line(${LINES - 4}, int(uLines.y)) * ql.z;
+  vec3 Ll = normalize(Ls + Ng * 1e-3);
   #define REL(L) ((.42 + max(dot(N, L), 0.)) / (.42 + max(dot(Ng, L), 0.)))
   day *= clamp(REL(Ld), .3, 1.9); lamp *= clamp(REL(Ll), .3, 1.9);
 #endif
@@ -214,10 +232,13 @@ void main(){
   vec3 Nc = normalize(mix(Ng, N, .25)); float ncv = clamp(dot(Nc, V), .001, 1.);
   float fc = (.04 + .96 * pow(1. - ncv, 5.)) * uMat.y;
   vec3 Rc = reflect(-V, Nc); Rc = normalize(Rc + Ng * max(0., -dot(Rc, Ng)) * 1.2);
-  vec3 top = env(Rc, Nc, .16) * occ;
+  vec3 top = env(Rc, Nc, uGloss.x) * occ;
 #endif
 #ifdef FLOOR
-  seen = mirror(V, N, rough * rough, 8, seen); top = mirror(V, Nc, .032, 4, top);
+  seen = mirror(V, N, rough * rough, 8, seen);
+  #ifdef COAT
+  top = mirror(V, Nc, uGloss.x * uGloss.x, 4, top);
+  #endif
 #endif
   // Highlights of the lights themselves. The bake says which of them this spot can see
   vec3 hot = vec3(0.), hotc = vec3(0.);
@@ -235,21 +256,22 @@ void main(){
   }
 #ifndef FABRIC
   #ifdef COAT
-  hotc += uSunE * glint(Nc, V, -SUNDIR, .18, .010, ncv, vh) * sunny * (.04 + .96 * pow(1. - vh, 5.));
+  hotc += uSunE * glint(Nc, V, -SUNDIR, uGloss.x, .010, ncv, vh) * sunny * (.04 + .96 * pow(1. - vh, 5.));
   #endif
   #ifndef LOW
-  float got[5] = float[5](P.x, P.y, P.z, Q.x, Q.y), on[5] = float[5](uOnP.x, uOnP.y, uOnP.z, uOnQ.x, uOnQ.y);
-  for (int i = 0; i < 5; i++) {
-    if (on[i] < .01) continue;
-    vec3 I = uLampI[i], L = at[i].xyz; float d2 = at[i].w;
-    float vis = smoothstep(.2, .8, got[i] * 3.14159 * d2 / (lum(I) * max(dot(Ng, L), .04)));
+  for (int i = 0; i < 2 + NGLOBE + NSPOT; i++) {
+    int s = i - 2 - NGLOBE; vec4 l = i == 0 ? uDesk : i == 1 ? uFloorL : s < 0 ? uGlobe[i - 2] : uSpot[s], to = toward(l.xyz); float on, got; vec3 I;
+    if (i == 0) { on = uOnP.x; got = P.x; I = uLampI[0]; } else if (i == 1) { on = uOnQ.x; got = Q.x; I = uLampI[3]; }
+    else if (s < 0) { on = uOnP.y; got = P.y; I = uLampI[1]; } else { on = uOnP.z * cone(to.xyz, uAim[s]); got = P.z; I = uLampI[2]; }
+    if (on < .01 || dot(Ng, to.xyz) < 0.) continue;
+    float vis = smoothstep(.2, .8, got * 3.14159 * to.w / (lum(I) * min(on, 1.) * max(dot(Ng, to.xyz), .04)));
     #ifdef MOVE
     vis = mix(vis, 1., uAway);
     #endif
-    I *= on[i] * vis / d2; float s = uLampAt[i].w / sqrt(d2) * .5;
-    hot += I * glint(N, V, L, rough, s, nv, vh) * (F0 + (1. - F0) * pow(1. - vh, 5.));
+    I *= on * vis / to.w; float size = l.w / sqrt(to.w) * .5;
+    hot += I * glint(N, V, to.xyz, rough, size, nv, vh) * (F0 + (1. - F0) * pow(1. - vh, 5.));
     #ifdef COAT
-    hotc += I * glint(Nc, V, L, .18, s, ncv, vh) * (.04 + .96 * pow(1. - vh, 5.));
+    hotc += I * glint(Nc, V, to.xyz, uGloss.x, size, ncv, vh) * (.04 + .96 * pow(1. - vh, 5.));
     #endif
   }
   #endif
@@ -257,12 +279,17 @@ void main(){
   vec3 c = alb * E * (1. - uMat.w) * (1. - .04 * f.x - f.y * .6) + seen * (F0 * f.x + f.y) + min(hot, vec3(24.));
 #ifdef FABRIC
   // Loose fibres at the edge of cloth catch the light
-  c += E * mix(alb, vec3(sqrt(lum(alb))), .5) * pow(1. - nv, 3.5) * .30;
+  c += E * mix(alb, vec3(sqrt(lum(alb))), .5) * pow(1. - nv, 3.5) * uGloss.y;
 #endif
 #ifdef COAT
   c = c * (1. - fc) + top * fc + min(hotc * uMat.y, vec3(24.));
 #endif
   c += uGlow * alb;
+  if (uPick.x > 0.) {
+    // What you are looking at: a little lift, more at its edges, as if you had leaned towards it
+    vec3 e = min(vec3(.015), (uPickHi - uPickLo) * .2), q = smoothstep(vec3(0.), e, vP - uPickLo) * smoothstep(vec3(0.), e, uPickHi - vP);
+    c += max(uMine, q.x * q.y * q.z) * uPick.x * uPick.y * (alb * .5 + (alb * .6 + .10) * pow(1. - nv, 2.5) * 1.8) * vec3(1., .86, .68);
+  }
 #ifdef DECAL
   outColor = vec4(c, tc.a);
 #else

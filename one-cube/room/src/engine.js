@@ -1,12 +1,23 @@
 // Everything drawn, with no page around it. The page, and the headless picture test, both drive this.
+//
+// eng.pick(what, amount)   a gentle lift and rim on the thing being looked at. what: the name of a piece ('mvMug', 'cat'),
+//                          a list of names, or any entry of eng.things (or a box { min: [x, y, z], max: [x, y, z] }).
+//                          Moving pieces light up exactly, wherever they are; other things by their box. amount 0..1 (1 if left out).
+//                          It fades in and out by itself and breathes slowly; with T.uCalm.value = 0 it neither fades nor
+//                          breathes. eng.pick(null) ends it. Call it only when the thing changes; it costs nothing at rest.
+// picture(tag, texture, opt) puts a painted picture on a piece that is lit like the rest of the room, for live='art', 'logos'
+//                          or 'gallery'. opt.glass 0..1 lays glass over it, opt.rough is the paper's roughness.
 import * as THREE from 'three'
 import { loadRoom, unpack } from './room.js'
-import { LIGHT, surface } from './surface.js'
+import { surface } from './surface.js'
 import { makePost } from './post.js'
 import { makeScreen, TUBE } from './screen.js'
 import { poster, catBadge, brandPlate, clock } from './art.js'
-import { makeToys } from './toys.js'
+import { makeToys, COUNTED } from './toys.js'
 import { lava } from './lava.js'
+import { glows } from './glow.js'
+import { logoSheet } from './logos.js'
+import { gallery } from './gallery.js'
 import { WINDOW, D, ROOM } from './layout.js'
 
 export const TIERS = {
@@ -22,7 +33,7 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   const { scene, live, shared, S } = room, post = makePost(renderer, tier), screen = makeScreen(renderer, canvas, { width: tier.screen, samples: tier.msaa })
   const cam = new THREE.PerspectiveCamera(50, 1, .04, 1400)
   const near = Object.fromEntries(Object.keys(live).map(k => [k, live[k].near]))
-  const put = (tag, mat, order = 0) => { const m = new THREE.Mesh(live[tag].geometry, mat); m.matrixAutoUpdate = false; m.renderOrder = order; m.name = tag; scene.add(m); live[tag].mesh = m; return m }
+  const put = (tag, mat, order = 0) => { if (live[tag].mesh) return live[tag].mesh; const m = new THREE.Mesh(live[tag].geometry, mat); m.matrixAutoUpdate = false; m.renderOrder = order; m.name = tag; scene.add(m); live[tag].mesh = m; return m }
 
   // Live surfaces share the room's vertex layout
   const VTX = `precision highp float; in vec4 position; in vec3 normal; in vec2 uv; uniform mat4 viewMatrix, projectionMatrix; uniform vec3 uLo, uHi; uniform vec4 uUv; out vec3 vP, vN; out vec2 v;
@@ -41,14 +52,23 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   const time = clock(canvas)
   liveMat('clock', 'uniform sampler2D t; void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); float f = fres(N, V); vec3 c = texture(t, vec2(v.x, 1. - v.y)).rgb; o = vec4(c * 1.15 + env(reflect(-V, N), .12) * f * .5, 1.); }', { t: { value: time } })
   liveMat('led', 'uniform float uOn; void main(){ o = vec4(mix(vec3(.05, .09, .07), vec3(.35, 2.6, 1.5), uOn), 1.); }', { uOn: T.uOn })
-  const art = poster(canvas, projects, logos), hover = { value: 0 }
-  liveMat('art', `uniform sampler2D t; uniform float uHover; void main(){ vec3 c = texture(t, vec2(v.x, 1. - v.y)).rgb; vec3 L = here(); L += vec3(.20, .14, .083) * uMix.y * pow(v.y, 1.6) + .16 * uHover; vec2 e = min(v, 1. - v) * vec2(594., 774.) / 14.; L *= .72 + .28 * smoothstep(0., 1., min(e.x, e.y)); o = vec4(c * L, 1.); }`, { t: { value: art }, uHover: hover })
+  const painted = {}
+  function picture(tag, texture, { glass = 0, rough = .7 } = {}) {
+    const l = live[tag]; if (!l || !texture) return
+    const u = painted[tag] = { ...l.uniforms, tC: { value: texture }, uTint: { value: new THREE.Color(1, 1, 1) }, uMat: { value: new THREE.Vector4(rough, glass, 0, 0) }, uGloss: { value: new THREE.Vector2(.045, 0) }, uGlow: { value: new THREE.Vector3() }, uMine: { value: 0 } }
+    return put(tag, surface(shared, u, { ...l.def, RELIEF: false, DETAIL: false, FABRIC: false, COAT: glass > 0, TWOSIDE: false }))
+  }
+  picture('art', poster(canvas, projects, logos), { rough: .8 }); picture('logos', logoSheet(canvas, projects, logos), { glass: .8 })
+  // The poster wall
+  const wall = gallery(room); if (wall) liveMat('gallery', wall.body, wall.uniforms, wall.extra)
+  const hover = { get value() { return painted.art?.uGlow.value.x / .16 || 0 }, set value(v) { painted.art?.uGlow.value.setScalar(v * .16) } }
+  glows(liveMat, T.uEye)
   liveMat('glass', 'void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); o = vec4(env(reflect(-V, N), .06) * fres(N, V) * .8, 1.); }', {}, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
   // Small clear things: a jar, a vase, a glass. Tinted a little by their colour, darker and more mirror-like at the edge
   liveMat('glassy', 'uniform vec3 uClear; void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); if (!gl_FrontFacing) N = -N; float nv = clamp(dot(N, V), 0., 1.), e = pow(1. - nv, 2.5), f = fres(N, V); vec3 c = env(reflect(-V, N), .04) * f + env(refract(-V, N, .74), .25) * uClear * (.05 + .28 * e); o = vec4(gl_FrontFacing ? c : c * .5, .05 + .42 * e); }', { uClear: { value: new THREE.Vector3(.80, .92, .88) } }, { transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide })
   const wax = live.lava && lava(live.lava.geometry, shared.uLo.value, shared.uHi.value, live.lava.box); if (wax) liveMat('lava', wax.body, wax.uniforms); S.lava = 1 // S.lava = 0 switches it off
   for (const [tag, tex] of [['cat', catBadge(canvas)], ['brand', brandPlate(canvas)]]) {
-    const l = live[tag]; put(tag, surface(shared, { ...l.uniforms, tC: { value: tex }, uTint: { value: new THREE.Color(1, 1, 1) }, uMat: { value: new THREE.Vector4(.6, 0, 0, 0) } }, { ...l.def, ATLAS: false, RELIEF: false, DECAL: true, TWOSIDE: false }), 4)
+    const l = live[tag]; put(tag, surface(shared, { ...l.uniforms, tC: { value: tex }, uTint: { value: new THREE.Color(1, 1, 1) }, uMat: { value: new THREE.Vector4(.6, 0, 0, 0) }, uMine: { value: 0 } }, { ...l.def, ATLAS: false, RELIEF: false, DECAL: true, TWOSIDE: false }), 4)
   }
   // Window glass: only its reflection is visible from inside
   const pane = new THREE.PlaneGeometry(WINDOW.z1 - WINDOW.z0 - .1, WINDOW.y1 - WINDOW.y0 - .1); pane.rotateY(Math.PI / 2); pane.translate(WINDOW.x - .115, (WINDOW.y0 + WINDOW.y1) / 2, (WINDOW.z0 + WINDOW.z1) / 2)
@@ -80,12 +100,27 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
     { name: 'cube', title: 'Desk cube', group: 'Play', twin: true, label: 'Turn the desk cube', min: [-.985, .745, -1.84], max: [-.905, .81, -1.76], ignore: ['desk'] },
     ...toys.things
   ]
+  // The thing being looked at
+  const aim = { now: 0, want: 0, box: null }, made = Object.fromEntries(COUNTED.map(c => [c.name, c.needs]))
+  function pick(what, amount = 1) {
+    wall?.look(/^piece:/.test(what?.name || '') ? what.name.slice(6) : null)
+    const named = typeof what === 'string' ? [what] : Array.isArray(what) ? what : what ? what.tags || made[what.name] || [] : [], tags = named.filter(t => scene.children.some(m => (m.userData.tag || m.name) === t && m.material?.uniforms?.uMine && m.material.uniforms.uMine !== shared.uMine)), box = !tags.length && what?.min ? what : null
+    if (!tags.length && !box) { aim.want = 0; return }
+    aim.want = amount; aim.now *= .3; aim.box = box; if (!box) { shared.uPickLo.value.setScalar(9); shared.uPickHi.value.setScalar(-9) }
+    for (const m of scene.children) { const u = m.material?.uniforms; if (u?.uMine && u.uMine !== shared.uMine) u.uMine.value = tags.includes(m.userData.tag || m.name) ? 1 : 0 }
+    room.looked.clear(); for (const t of tags) room.looked.add(t)
+  }
+  function look(t, dt) {
+    const calm = T.uCalm.value < .5; aim.now += (aim.want - aim.now) * (calm ? 1 : 1 - Math.exp(-(aim.want ? 11 : 7) * dt)); if (aim.now < .004 && !aim.want) { aim.now = 0; room.looked.clear() }
+    let size = 0; if (aim.box) { shared.uPickLo.value.set(...aim.box.min); shared.uPickHi.value.set(...aim.box.max); size = shared.uPickLo.value.distanceTo(shared.uPickHi.value) } // read each time: a carried thing takes its box along
+    shared.uPick.value.set(aim.now / Math.max(1, size * .75) * (calm ? 1 : .86 + .14 * Math.sin(t * 2.6)), .62 / exposure, 0)
+  }
   const color = ['#e92722', '#fffef9', '#00b56a', '#ff7011', '#ffdb16', '#176aed'].map(h => { const c = new THREE.Color().setStyle(h, THREE.LinearSRGBColorSpace); return new THREE.Vector3(c.r, c.g, c.b) })
   toys.update(0, { calm: true, dir: null, now: 0, seen: false })
   await room.warm(cam, post.main)
-  let exposure = 1, at = -9; const shared_eye = new THREE.Vector3(), KEY = .23
+  let exposure = 1, at = -9; const shared_eye = new THREE.Vector3(), KEY = .21
   return {
-    room, scene, cam, toys, screen, post, liveMat, things, live, hover, T, S, tier,
+    room, scene, cam, toys, screen, post, liveMat, picture, pick, things, live, hover, T, S, tier,
     solids: room.solids, near,
     stick(cube) { cube.slots().forEach((f, i) => room.stickers.value[i].copy(color[f])) },
     size(w, h) { post.size(w, h); cam.aspect = w / h; if (dust) dust.material.uniforms.uPx.value = h * 1.2 },
@@ -93,18 +128,17 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
       shared.uTime.value = t; time.tick(new Date(), toys.s.h12); post.F.uSeed.value = t * 60 % 97; post.S.uFrame.value = Math.floor(t * 60) % 64; post.S.uClosed.value = S.closed
       cam.updateMatrixWorld(); cam.updateProjectionMatrix()
       const dt = t - at, cut = !(dt > 0 && dt < 1), eye = shared_eye.setFromMatrixPosition(cam.matrixWorld); at = t
-      T.uEye.value = Math.pow(exposure, .9); wax?.step(cut ? 0 : dt, S.lava, T.uEye.value); room.relight(); room.settle(post.S, eye); screen.render(room.env())
+      T.uEye.value = Math.pow(exposure, .9); look(t, cut ? 1 : dt); wall?.tick(cut ? 0 : dt, T.uCalm.value < .5); wax?.step(cut ? 0 : dt, S.lava, T.uEye.value); room.relight(); room.settle(post.S, eye); screen.render(room.env())
       renderer.info.reset(); room.mirror(cam, post.main.width, post.main.height); renderer.setRenderTarget(post.main); renderer.setClearColor(0, 1); renderer.clear(); room.draw(cam)
       const stats = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }
       // Eyes adjust to how bright the view is, about two thirds of the way, slower into the dark than into the light
       post.finish(cam, target, level => {
-        const want = Math.max(.62, Math.min(2.6, 1.0 * Math.pow(KEY / level, .62))); return exposure = cut ? want : exposure + (want - exposure) * (1 - Math.exp(-(want < exposure ? 3 : 1.5) * dt))
+        const want = Math.max(.62, Math.min(3.2, 1.0 * Math.pow(KEY / level, .62))); return exposure = cut ? want : exposure + (want - exposure) * (1 - Math.exp(-(want < exposure ? 3 : 1.5) * dt))
       }, cut)
       stats.passes = post.passes; return stats
     }
   }
 }
-export { PLACES } from './toys.js'
 export { quad } from './room.js'
 export { lava } from './lava.js'
 export { WebGLRenderer, WebGLRenderTarget, HalfFloatType, Texture, LatheGeometry, Vector2, Vector4, Box3, BufferGeometry, BufferAttribute, Matrix4, Sphere, Vector3 } from 'three'

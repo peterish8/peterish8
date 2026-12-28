@@ -38,9 +38,9 @@ def mug(at, a):
 
 
 def pots(c):
-    lathe('potCup', [(0, .003), (.036, .003), (.038, .006), (.0385, .050), (.0385, .0975), (.0375, .1000), (.0355, .0995), (.0350, .095), (.035, .010), (0, .009)], 'teal', c, 36, bake='V')
+    lathe('potCup', [(0, .003), (.036, .003), (.038, .006), (.0385, .050), (.0385, .0975), (.0375, .1000), (.0355, .0995), (.0350, .095), (.035, .010), (0, .009)], 'gloss', c, 36, bake='V', tint='#2a2827')
     r = random.Random(3)
-    cols = ['#d8653a', '#e6b84a', '#22363d', '#3f8a86', '#c0392b']
+    cols = ['#d2561e', '#e9dfcf', '#22201f', '#2f5d7c', '#d2561e']
     for i, col in enumerate(cols):       # hexagonal pencils: painted, sharpened, lead
         a = i / 5 * TAU + .4; L = r.uniform(.150, .180); foot = Vector((-.024 * math.cos(a), -.024 * math.sin(a), .0105)); top = Vector((.0325 * math.cos(a), .0325 * math.sin(a), .099)); d = (top - foot).normalized(); e = foot + d * L
         k = dict(parent=Tz(c), bake='V')
@@ -52,14 +52,14 @@ def pots(c):
     for s in (-1, 1):
         make('blade', cube(.0085, .0016, .110, .0004, 1, (s * .003, s * .0009, .055)), 'steel', parent=S @ rot(s * .05, 'Y'), bake='V')
         lp = [Vector((s * .0165 + .0125 * math.cos(TAU * i / 18), s * .0009, .136 + .0195 * math.sin(TAU * i / 18))) for i in range(19)]
-        tube('scissorLoop', lp, .0030, 'gloss', 7, parent=S @ rot(s * .05, 'Y'), bake='V', tint='#d8502c', caps=False)
-        tube('scissorArm', [Vector((s * .002, s * .0009, .105)), Vector((s * .006, s * .0009, .122))], .0036, 'gloss', 7, parent=S @ rot(s * .05, 'Y'), bake='V', tint='#d8502c')
+        tube('scissorLoop', lp, .0030, 'gloss', 7, parent=S @ rot(s * .05, 'Y'), bake='V', tint='#2b2a2b', caps=False)
+        tube('scissorArm', [Vector((s * .002, s * .0009, .105)), Vector((s * .006, s * .0009, .122))], .0036, 'gloss', 7, parent=S @ rot(s * .05, 'Y'), bake='V', tint='#2b2a2b')
 
 
 def notebook(N):
     """Lies open: cloth boards, two swelling blocks of pages, a ribbon. A pen rests in the fold."""
     from room import P, WHITE
-    box('nbCover', (.300, .212, .0026), (0, 0, .0014), 'cloth', .001, 1, parent=N, tint='#7b3b2a', bake='V')
+    box('nbCover', (.300, .212, .0026), (0, 0, .0014), 'cloth', .001, 1, parent=N, tint='#2f2c2a', bake='V')
     pr = lambda t: .0035 + .0095 * math.sin(math.pi * min(1, t * 1.10 + .02)) ** .75 * (1 - .40 * t)
     for s, k in ((-1, 'pageL'), (1, 'pageR')):
         for layer in range(3):      # a few leaves show at the edges
@@ -80,13 +80,13 @@ def notebook(N):
                         f = bm.faces.new((lo[i], lo[i + 1], hi[i + 1], hi[i]))
                         for lp in f.loops: lp[l].uv = (WHITE[0] + .004, WHITE[1] + .004)
             bm.normal_update(); make('page', bm, 'print', parent=N, uv=None, bake='V', recalc=layer == 2, smooth=60, tint=None if layer == 0 else '#efe3c9')
-    tube('ribbon', curve([(.001, .100, .0036), (.004, .1085, .0050), (.010, .118, .0012), (.022, .134, .0008), (.020, .150, .0008)], 14), .0014, 'cloth', 5, parent=N, bake='V', tint='#d99a3a')
+    tube('ribbon', curve([(.001, .100, .0036), (.004, .1085, .0050), (.010, .118, .0012), (.022, .134, .0008), (.020, .150, .0008)], 14), .0014, 'cloth', 5, parent=N, bake='V', tint='#d2561e')
     # Fountain pen
     a, b = Vector((-.022, -.052, .0195)), Vector((.066, .066, .0178)); k = dict(live='mvPen', parent=N)
     L = (b - a).length; d = (b - a).normalized()
-    turned('pen', a, a + d * .078, [(0, .0034), (.03, .0045), (.10, .0050), (.75, .0056), (1, .0056)], 'gloss', 16, tint='#17343a', **k)
+    turned('pen', a, a + d * .078, [(0, .0034), (.03, .0045), (.10, .0050), (.75, .0056), (1, .0056)], 'gloss', 16, tint='#1c1a19', **k)
     turned('penRing', a + d * .078, a + d * .0835, [(0, .0060), (.1, .0063), (.35, .0063), (.4, .0059), (.6, .0059), (.65, .0063), (.9, .0063), (1, .0060)], 'brass', 16, **k)
-    turned('penCap', a + d * .0835, a + d * .138, [(0, .0061), (.6, .0061), (.9, .0055), (.98, .0046), (1, .0032)], 'gloss', 16, tint='#17343a', **k)
+    turned('penCap', a + d * .0835, a + d * .138, [(0, .0061), (.6, .0061), (.9, .0055), (.98, .0046), (1, .0032)], 'gloss', 16, tint='#1c1a19', **k)
     turned('penTip', a + d * .138, a + d * .1395, [(0, .0028), (1, .0020)], 'brass', 10, **k)
     s = d.cross(Vector((0, 0, 1))).normalized(); up = (s.cross(d) * .8 + s * .6).normalized()
     tube('penClip', [a + d * .1350 + up * .0050, a + d * .1335 + up * .0082, a + d * .110 + up * .0080, a + d * .1000 + up * .0074, a + d * .0975 + up * .0070, a + d * .0955 + up * .0076], lambda t: .0010 + .0006 * (t > .75), 'brass', 6, bake='V', **k)
@@ -105,9 +105,9 @@ def small_things(T):
     m = flat(-1.612, 1.440, .28, .0050) @ rot(.030, 'Y')
     ring = lambda g, z: [Vector((p[0], p[1], z)) for p in ring_pts(.0720, .1480, .0110, 5, 0, -g)]
     make('phoneRim', skin([ring(.0012, .0004), ring(.0002, .0012), ring(0, .0022), ring(0, .0060), ring(.0002, .0069), ring(.0008, .0075)]), 'steel', parent=m, bake='V', tint='#8f979c', smooth=40)
-    make('phoneBack', skin([ring(.0008, .0074), ring(.0014, .0078)]), 'gloss', parent=m, bake='V', tint='#33484d', smooth=30)
+    make('phoneBack', skin([ring(.0008, .0074), ring(.0014, .0078)]), 'gloss', parent=m, bake='V', tint='#2b2a2c', smooth=30)
     c = m @ Tz((-.0185, .0560, .0078))
-    make('phoneCams', skin([[Vector((p[0], p[1], z)) for p in ring_pts(.0300, .0300, .0080, 4, 0, -g)] for g, z in ((0, -.0004), (0, .0012), (.0006, .0017))]), 'gloss', parent=c, bake='V', tint='#2a3b3f', smooth=40)
+    make('phoneCams', skin([[Vector((p[0], p[1], z)) for p in ring_pts(.0300, .0300, .0080, 4, 0, -g)] for g, z in ((0, -.0004), (0, .0012), (.0006, .0017))]), 'gloss', parent=c, bake='V', tint='#201f21', smooth=40)
     for x, y in ((-.0068, .0068), (-.0068, -.0068), (.0070, 0)):
         lathe('phoneLens', [(.0056, 0), (.0056, .0022), (.0050, .0028), (.0045, .0026)], 'steel', (x, y, .0010), 16, parent=c, bake='V'); lathe('phoneGlass', [(0, .0030), (.0020, .0029), (.0046, .0026)], 'gloss', (x, y, .0010), 16, parent=c, bake='V', tint='#101418')
     # Sketch, a pencil across it, a rubber, and what the sharpener left
@@ -158,7 +158,7 @@ def small_things(T):
     # Steel bottle with a painted body
     b = flat(-.520, 1.835, 1.40)
     lathe('bottleFoot', [(0, .0006), (.0300, .0006), (.0325, .0020), (.0330, .0110)], 'steel', (0, 0, 0), 36, parent=b, bake='V')
-    o = lathe('bottle', [(.0330, .0110), (.0340, .0118), (.0342, .040), (.0342, .080), (.0342, .115), (.0342, .1420), (.0325, .1540), (.0270, .1640), (.0222, .1690), (.0212, .1720)], 'gloss', (0, 0, 0), 40, parent=b, bake='V', tint='#24595c')
+    o = lathe('bottle', [(.0330, .0110), (.0340, .0118), (.0342, .040), (.0342, .080), (.0342, .115), (.0342, .1420), (.0325, .1540), (.0270, .1640), (.0222, .1690), (.0212, .1720)], 'gloss', (0, 0, 0), 40, parent=b, bake='V', tint='#242221')
     lathe('bottleNeck', [(.0212, .1715), (.0216, .1722), (.0216, .1760), (.0205, .1768)], 'steel', (0, 0, 0), 32, parent=b, bake='V')
     kn = [[Vector(((r_ + .0006 * (i % 2) * (z_ > .178 and z_ < .200)) * math.cos(TAU * i / 48), (r_ + .0006 * (i % 2) * (z_ > .178 and z_ < .200)) * math.sin(TAU * i / 48), z_)) for i in range(48)] for r_, z_ in ((.0205, .1764), (.0226, .1772), (.0230, .1800), (.0230, .1985), (.0218, .2010), (.0190, .2018))]
     make('bottleCap', dome(kn, (0, 0, .2018)), 'absDark', parent=b, bake='V', smooth=40)
@@ -203,9 +203,9 @@ def cradle(M):
 
 
 def fan(M, turn, tip):
-    """A small oscillating fan in cream enamel. The head (cage, motor) turns on the stem; the blades turn in the head."""
+    """A small oscillating fan in black enamel. The head (cage, motor) turns on the stem; the blades turn in the head."""
     from room import P
-    cream, dark = dict(tint='#e4efe6'), dict(tint='#3a3f40')
+    cream = dict(tint='#2b2928')          # warm black enamel
     lathe('fanBase', [(0, .0010), (.0560, .0010), (.0600, .0024), (.0612, .0060), (.0600, .0105), (.0500, .0165), (.0330, .0215), (.0190, .0270), (.0130, .0350), (.0115, .0450), (.0108, .0800)], 'ceramicW', (0, 0, 0), 44, parent=M, bake='V', **cream)
     lathe('fanFoot', [(0, .0012), (.0540, .0012), (.0540, 0), (0, 0)], 'black', (0, 0, 0), 24, parent=M, bake='V')
     for i in range(3):
@@ -254,9 +254,10 @@ def fan(M, turn, tip):
         for A, B in zip(g, g[1:]):
             for q in range(m): bm.faces.new((A[q], A[q + 1], B[q + 1], B[q]))
         bm.normal_update()
-        o = make('fanBlade', bm, 'gloss', smooth=80, tint='#2f8287', **kb); q = o.modifiers.new('s', 'SOLIDIFY'); q.thickness = .0012; q.offset = 0; apply(o); paint(o.data, '#2f8287'); normals(o.data, 60)
+        o = make('fanBlade', bm, 'gloss', smooth=80, tint='#e6dac4', **kb); q = o.modifiers.new('s', 'SOLIDIFY'); q.thickness = .0012; q.offset = 0; apply(o); paint(o.data, '#e6dac4'); normals(o.data, 60)
     lib.pivot('mvFanBlade', H @ Vector((0, yc, 0))); lib.fanAxis = H.to_3x3() @ Vector((0, -1, 0))
-    tube('fanLead', curve([M @ Vector((.012, .058, .006)), M @ Vector((.030, .085, .0026)), M @ Vector((.012, .150, .0024)), M @ Vector((.060, .215, .0024)), M @ Vector((.040, .280, .0030)), M @ Vector((.040, .310, -.02)), M @ Vector((.042, .315, -.20))], 30), .0021, 'absGrey', 6, bake='V', tint='#e9dfcc')
+    tube('fanLead', curve([M @ Vector((.012, .058, .006)), M @ Vector((.030, .085, .0026)), M @ Vector((.034, .150, .0024)), M @ Vector((.082, .215, .0024)), M @ Vector((.114, .262, .0026)), M @ Vector((.1225, .2932, .0018)), M @ Vector((.1230, .2953, -.030))], 30), .0021, 'black', 6, bake='V')
+    import nook; nook.flex(M @ Vector((.1230, .2953, -.030)), 2)
 
 
 def headphones(M):
@@ -326,37 +327,6 @@ def drawer_things(px, yf, z, w, k):
         tube('ddClip', [q @ Vector(p) for p in ((-b, a, 0), (b * .7, a, 0), (b, 0, 0), (b * .7, -a, 0), (-b * .8, -a, 0), (-b * 1.05, -a * .1, .0003), (-b * .8, a * .62, .0006), (b * .5, a * .62, .0006))], .0006, 'steel', 4, **k)
 
 
-def shelf_bits():
-    """On and under the wall shelf: the light strip's channel, a small camera, a stone and a card."""
-    from room import D, P
-    y = D / 2; z = 1.6742
-    make('stripRail', cube(1.24, .017, .0048, .0010, 1), 'steel', (-1.33, y - .045, 1.6434), bake='V')
-    for s in (-1, 1): make('stripEnd', cube(.006, .019, .0056, .0010, 1), 'absLight', (-1.33 + s * .622, y - .045, 1.6430), bake='V')
-    for s in (-1, 1): screw((-1.33 + s * .47, y - .0235, 1.6460 - .118), (0, -1, 0), .0036, turn=s, mat='brass')
-
-
-    # In the gap: a bud vase with dried grass, and a small print leaning on the wall
-    v = Vector((-1.415, y - .088, z))
-    lathe('vase', [(0, .002), (.018, .002), (.021, .004), (.030, .022), (.034, .040), (.031, .058), (.018, .076), (.0100, .088), (.0092, .104), (.0118, .112), (.0112, .1128), (.0085, .110), (.0072, .100), (0, .095)], 'ceramic', v, 32, bake='V', tint='#e8c8a0')
-    r = random.Random(7)
-    for i in range(7):
-        a, L, lean_ = r.uniform(0, TAU), r.uniform(.12, .20), r.uniform(.15, .42)
-        p = [v + Vector((math.cos(a) * lean_ * L * t * t, min(math.sin(a) * lean_ * L * t * t, .07), .098 + L * t)) for t in (0, .3, .6, .85, 1)]
-        tube('stem', p, lambda t: .0009 - .0003 * t, 'leaf', 4, bake='V', tint='#c8a870')
-        d = (p[-1] - p[-2]).normalized(); q0 = p[-1]
-        for j in range(9):            # seed heads
-            b = r.uniform(0, TAU); o = d.orthogonal().normalized(); o = Matrix.Rotation(b, 3, d) @ o; c0 = q0 + d * (.0045 * j - .012)
-            bm = dome([[c0 + (d * .5 + o).normalized() * s_ + w_ for w_ in (o.cross(d) * k_, d * k_ * .6, -o.cross(d) * k_)] for s_, k_ in ((.001, .0008), (.0055, .0019), (.0095, .0012))], c0 + (d * .5 + o).normalized() * .0135)
-            make('seed', bm, 'leaf', bake='V', tint=r.choice(['#d9bd86', '#cbab72', '#e6cf9f']), smooth=80)
-    F = Tz((-1.525, y - .026, z + .0785)) @ rot(-.10, 'X') @ rot(.04)
-    w_, h_ = .085, .108
-    for s in (-1, 1):
-        make('smallFrame', cube(.0110, .0130, h_ + .022, .0014, 1, (s * (w_ / 2 + .0055), 0, 0)), 'oak', parent=F, bake='V', grain='z'); make('smallFrame', cube(w_ + .001, .0126, .0110, .0014, 1, (0, 0, s * (h_ / 2 + .0055))), 'oak', parent=F, bake='V')
-    panel('smallPrint', w_, h_, 'print2', (0, -.0030, 0), uv=P['botanic'], nx=3, ny=3, parent=F, bake='V')
-    # Bent steel bookend
-    make('bookend', cube(.0016, .090, .110, .0004, 1, (0, 0, .055)), 'absDark', (-1.3035, y - .098, z), bake='V')
-
-
 def on_desk():
     from room import DESK
     T = DESK
@@ -367,21 +337,6 @@ def on_desk():
     cradle(Tz((-1.668, 1.735, T)) @ rot(.16))
     fan(Tz((-2.130, 1.760, T)) @ rot(.52), .22, .10)
     headphones(Tz((-.905, 1.968, T)) @ rot(-.18))
-
-
-def worn_paint():
-    """Knocks along the edges of the painted pedestal, where shoes and the chair catch it, show the wood."""
-    r = random.Random(14)
-    px, x0, x1, fy = -.77, -.97, -.57, 1.412
-    # f is the carcass, 2 and 3 are the lower drawers. The top one moves, so it carries none
-    spots = [(x0 + .0015, .30, 'f'), (x0 + .003, .115, 'f'), (x1 - .002, .52, 'f'), (x1 - .003, .16, 'f'), (x1 - .002, .135, 'f'), (px - .160, .1010, 3), (px + .06, .3245, 3), (px + .150, .5330, 2), (px - .1765, .47, 2), (px - .1765, .20, 3), (px + .10, .1010, 3), (px + .1765, .43, 2)]
-    for x, z, k in spots:
-        y = fy - {'f': .0004, 2: .0017, 3: .0024}[k]; a = r.uniform(0, 3); w, h = r.uniform(.002, .006), r.uniform(.003, .010)
-        if k != 'f' and abs(x - px) < .17: w, h = h, w * .6
-        P_ = [(x + w * r.uniform(.5, 1) * math.cos(TAU * i / 9), y, z + h * r.uniform(.5, 1) * math.sin(TAU * i / 9)) for i in range(9)]
-        bm = bmesh.new(); bm.faces.new([bm.verts.new(p) for p in P_][::1]); bm.normal_update()
-        if bm.faces[:][0].normal.y > 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
-        make('chip', bm, 'oak', bake='V', recalc=False, tint=r.choice(['#fff0d8', '#e8d2b0']), grain='z')
 
 
 def bin_():
@@ -398,5 +353,4 @@ def bin_():
 
 
 def build(solid):
-    worn_paint(); bin_()
-    shelf_bits()
+    bin_()

@@ -217,8 +217,8 @@ def trim(name, prof, length, mat, loc, rot=(0, 0, 0), ends=(0, 1), **k):
     # The cut ends take the light of the strip they close
     for e, i in ((0, 0), (1, m)):
         if e in ends:
-            f = bm.faces.new([bm.verts.new(v.co) for v in (g[i] if e else g[i][::-1])]); f[own] = 2
-            for lp, j in zip(f.loops, range(len(pr)) if e else range(len(pr) - 1, -1, -1)):
+            f = bm.faces.new([bm.verts.new(v.co) for v in (g[i][::-1] if e else g[i])]); f[own] = 2
+            for lp, j in zip(f.loops, range(len(pr) - 1, -1, -1) if e else range(len(pr))):
                 lp[u1].uv = (length * (.02 if not e else .98), run[j])
     bm.normal_update()
     if sum((f.normal.y * f.calc_area() for f in bm.faces if f[own] == 1)) > 0:

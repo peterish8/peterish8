@@ -11,17 +11,19 @@
 //                             lamps, blinds and screens as they are now. Use it for anything drawn by hand.
 //   room.shade(key, box3, matrix, strength)   the same shadow for something that is not a baked piece; strength 0 removes it.
 // The shadow baked under a piece at rest stays behind when it leaves, unless the bake left it out (see meta.free).
+// room.pick is described in engine.js.
 import * as THREE from 'three'
 import MATS from '../materials.json'
-import { surface, plain, LIGHT, PANES } from './surface.js'
+import { surface, plain, LIGHT, PANES, SPOTS, LINES } from './surface.js'
 import { W, D, H, WINDOW, SUN, PROBE, colliders } from './layout.js'
 
 // In the order they are packed: three to a picture
-export const LAMPS = ['desk', 'bed', 'ceiling', 'floor', 'strip', 'fairy']
-// Watts, colour and size of each lamp as blender/light.py sets them, for highlights: [name, W, colour, radius]
-const LAMP5 = [['desk', 13, [1, .62, .32], .03], ['bed', 7.5, [1, .62, .32], .03], ['ceiling', 7, [1, .66, .38], .20], ['floor', 11, [1, .62, .32], .035], ['strip', 5.2, [.10, .78, .80], .03]]
-const LAMP_AT = { desk: [-1.80, 1.16, -1.76], bed: [.97, .825, -1.91], ceiling: [.55, 2.22, .25], floor: [-2.23, 1.43, 1.78], strip: [-1.33, 1.64, -2.055] }
-const SUN_E = [17, 11.2, 6.1], GLOW = [6.6, 7.9, 9.0] // sunlight square on, and what the window really looks like beside a room this dark
+export const LAMPS = ['desk', 'bed', 'ceiling', 'floor', 'strip', 'halo']
+// How bright one source of each kind is as blender/light.py sets it, for highlights: colour times watts over 4 pi, and its size
+const POINT = { desk: [55, [1, .62, .32], .03], bed: [13, [1, .66, .36], .055], ceiling: [84, [1, .70, .42], .02], floor: [30, [1, .62, .32], .035] }
+const SUN_E = [12.5, 8.25, 4.5], GLOW = [3.7, 4.3, 4.8] // sunlight square on, and what the window really looks like beside a room this dark
+// Pieces whose picture the page paints itself, on a surface lit like the rest (engine.js, picture())
+const PAINTED = ['cat', 'brand', 'art', 'logos', 'gallery']
 const V3 = a => new THREE.Vector3(...a)
 const six = () => Array.from({ length: 6 }, () => new THREE.Vector3())
 const lin = h => new THREE.Color(h) // hex is sRGB, stored linear
@@ -82,18 +84,23 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
 
   // lamps is the switch for all of them; each also has its own
   const S = { closed: 0, lamps: 1, screen: 1, arcade: 1, on: Object.fromEntries(LAMPS.map(k => [k, 1])) }
+  const lit = meta.lamps, lines = [...lit.lines.slice(0, LINES - 4), ...lit.halo.slice(0, 4)]
+  const fill3 = (l, n) => Array.from({ length: n }, (_, i) => V3(l[i] || l[0] || [0, -9, 0])), fill4 = (l, n) => Array.from({ length: n }, (_, i) => new THREE.Vector4(...(l[i] || l[0] || [0, -9, 0, .01])))
   const shared = {
     uFaint: { value: new THREE.Vector2(...meta.faint) }, uK: { value: meta.k }, uRange: { value: meta.range }, uLo: { value: V3(meta.lo) }, uHi: { value: V3(meta.hi) },
     uClosed: { value: 0 }, uTime: { value: 0 }, uSway: { value: 1 }, uMix: { value: new THREE.Vector3(0, 1, 1) },
     tEnv: { value: null }, uEnvLod: { value: 5 }, uProbe: { value: V3(PROBE) }, uBoxLo: { value: new THREE.Vector3(-W / 2 - .02, 0, -D / 2) }, uBoxHi: { value: new THREE.Vector3(W / 2, H, D / 2) },
     uRef: { value: new THREE.Vector3(1, 1, 1) },
-    uSunE: { value: V3(SUN_E) }, uSky: { value: V3(GLOW).multiplyScalar(1.36 * 1.94 / 2 * .67) }, uLampAt: { value: LAMP5.map(([k, , , r]) => new THREE.Vector4(...(meta.lamps?.[k] || LAMP_AT[k]), r)) }, uLampI: { value: LAMP5.map(([, w, c]) => V3(c).multiplyScalar(w / (4 * Math.PI))) },
+    uSunE: { value: V3(SUN_E) }, uSky: { value: V3(GLOW).multiplyScalar(1.36 * 1.94 / 2 * .67) }, uLampI: { value: Object.values(POINT).map(([w, c]) => V3(c).multiplyScalar(w / (4 * Math.PI))) },
+    uDesk: { value: new THREE.Vector4(...lit.desk, POINT.desk[2]) }, uFloorL: { value: new THREE.Vector4(...lit.floor, POINT.floor[2]) }, uGlobe: { value: fill4(lit.globes, 3) }, uSpot: { value: fill4(lit.spots.map(p => [...p.slice(0, 3), POINT.ceiling[2]]), SPOTS) }, uAim: { value: fill3(lit.spots.map(p => V3(p.slice(3)).normalize().toArray()), SPOTS) },
+    uLineA: { value: fill3(lines.map(l => l[0]), LINES) }, uLineB: { value: fill3(lines.map(l => l[1]), LINES) }, uLines: { value: new THREE.Vector2(Math.min(lit.lines.length, LINES - 4), lit.halo.length) },
+    uPickLo: { value: new THREE.Vector3(9, 9, 9) }, uPickHi: { value: new THREE.Vector3(-9, -9, -9) }, uPick: { value: new THREE.Vector3() }, uMine: { value: 0 },
     tMirror: { value: null }, uMirrorVP: { value: new THREE.Matrix4() }, uMirror: { value: new THREE.Vector2(0, 1) },
-    uOnP: { value: new THREE.Vector3(1, 1, 1) }, uOnQ: { value: new THREE.Vector3(1, 1, 1) }, uStrip: { value: V3(meta.tint.strip) }, uTube: { value: V3(meta.tint.crt) }, uArc: { value: new THREE.Vector3(.5, .7, .8) }
+    uOnP: { value: new THREE.Vector3(1, 1, 1) }, uOnQ: { value: new THREE.Vector3(1, 1, 1) }, uTube: { value: V3(meta.tint.crt) }, uArc: { value: new THREE.Vector3(.5, .7, .8) }
   }
   const pages = {}
   for (const k of 'AB') pages[k] = Object.fromEntries([...'abpqhd'].map(s => ['l' + s.toUpperCase(), { value: tex[`lm${k}_${s}`] }]))
-  const base = { LOW: tier.name === 'low' || !tier.aux, SLAT_TOP: WINDOW.y1.toFixed(4), SLAT_GAP: ((WINDOW.y1 - WINDOW.y0 - .125) / 27).toFixed(6), SLAT_X: (-W / 2 - .035).toFixed(4) }
+  const base = { NGLOBE: Math.min(3, Math.max(1, lit.globes.length)), NSPOT: Math.min(SPOTS, Math.max(1, lit.spots.length)), LOW: tier.name === 'low' || !tier.aux, SLAT_TOP: WINDOW.y1.toFixed(4), SLAT_GAP: ((WINDOW.y1 - WINDOW.y0 - .125) / 27).toFixed(6), SLAT_X: (-W / 2 - .035).toFixed(4) }
   const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); white.needsUpdate = true
   const buf = (o, T, n) => { const a = bin.byteOffset + o; return new T(bin.buffer.slice(a, a + n * T.BYTES_PER_ELEMENT)) }
   const scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = false
@@ -113,26 +120,56 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
     G.boundingBox = b; G.boundingSphere = b.getBoundingSphere(new THREE.Sphere())
     return G
   }
+  // The floor is whatever material asks for a mirror
+  const shiny = n => !!MATS[n]?.mirror || n === 'floor'
   for (const g of meta.groups) {
     const m = MATS[g.mat], ph = meta.ph[g.mat], tag = g.kind.length > 2 ? g.kind.slice(2) : '', atlas = g.kind === 'A' || g.kind === 'B'
     const def = { ...base, ATLAS: atlas, SLAT: g.kind === 'S', STICKER: tag === 'sticker', MOVE: tag.startsWith('mv') }
     const uv = new THREE.Vector4(g.uvs[0], g.uvs[1], g.uvo[0], g.uvo[1])
     let own
     if (ph) {
-      own = { tC: { value: tex[ph.key + '_c'] }, tN: { value: tex[ph.key + '_n'] }, uTint: { value: new THREE.Color(1, 1, 1) }, uMat: { value: new THREE.Vector4(1, 0, 1, ph.metal) } }
+      own = { tC: { value: tex[ph.key + '_c'] }, tN: { value: tex[ph.key + '_n'] }, uTint: { value: new THREE.Color(1, 1, 1) }, uMat: { value: new THREE.Vector4(1, 0, 1, ph.metal) }, uGloss: { value: new THREE.Vector2(.18, .3) } }
       Object.assign(def, { RELIEF: true, CUTOUT: ph.alpha, TWOSIDE: ph.alpha })
     } else {
       own = { tC: { value: m.atlas ? tex[m.atlas] : tex[m.tex + '_c'] }, tN: { value: m.detail ? tex[m.detail + '_n'] : m.tex ? tex[m.tex + '_n'] : white }, tD: { value: m.detail ? tex[m.detail + '_c'] : white }, uDetail: { value: m.detailScale || 1 },
-        uTint: { value: lin(m.tint) }, uMat: { value: new THREE.Vector4(m.rough, m.coat || 0, m.relief || 0, m.metal || 0) } }
-      Object.assign(def, { RELIEF: !!m.tex && m.relief > 0, DETAIL: !!m.detail, COAT: (m.coat || 0) > 0, TWOSIDE: /leaf|shade|paper|print|mustard/.test(g.mat), FABRIC: /linen|knit|pile/.test(m.tex || m.detail || '') && !m.metal, FLOOR: g.mat === 'floor' && tier.mirror > 0 })
+        uTint: { value: g.tint ? new THREE.Color(...g.tint) : lin(m.tint) }, uMat: { value: new THREE.Vector4(m.rough, m.coat || 0, m.relief || 0, m.metal || 0) }, uGloss: { value: new THREE.Vector2(m.coatRough || .18, m.sheen ?? .3) } }
+      Object.assign(def, { RELIEF: !!m.tex && m.relief > 0, DETAIL: !!m.detail, COAT: (m.coat || 0) > 0, TWOSIDE: !!m.thin || /leaf|shade|paper|print/.test(g.mat), FABRIC: m.sheen > 0 || /linen|knit|pile|weave|felt|wool/.test(m.tex || m.detail || '') && !m.metal, FLOOR: shiny(g.mat) && tier.mirror > 0 })
     }
     const G = geometry(g)
-    if (tag && g.kind[0] === 'N' || tag === 'cat' || tag === 'brand') { live[tag] = { geometry: G, uv, box: G.boundingBox, near: meta.near[tag], uniforms: { ...shared, ...own, uUv: { value: uv }, uGlow: { value: new THREE.Vector3() } }, def }; continue }
-    const mat = surface(shared, { ...own, uUv: { value: uv }, uGlow: { value: new THREE.Vector3() }, ...(atlas ? pages[g.kind] : {}), ...(def.STICKER ? { uSticker: stickers } : {}), ...(def.MOVE ? mover(tag, G.boundingBox) : {}) }, def)
-    const mesh = new THREE.Mesh(G, mat); mesh.name = g.kind + ':' + g.mat; mesh.matrixAutoUpdate = false
-    if (def.MOVE) mesh.frustumCulled = false
+    if (tag && g.kind[0] === 'N' || PAINTED.includes(tag)) { live[tag] = { geometry: G, uv, box: G.boundingBox, near: meta.near[tag], uniforms: { ...shared, ...own, uUv: { value: uv }, uGlow: { value: new THREE.Vector3() } }, def }; continue }
+    const mat = surface(shared, { ...own, uUv: { value: uv }, uGlow: { value: new THREE.Vector3() }, uMine: { value: 0 }, ...(atlas ? pages[g.kind] : {}), ...(def.STICKER ? { uSticker: stickers } : {}), ...(def.MOVE ? mover(tag, G.boundingBox) : {}) }, def)
+    const mesh = new THREE.Mesh(G, mat); mesh.name = g.kind + ':' + g.mat; mesh.userData.tag = tag; mesh.matrixAutoUpdate = false
+    if (def.MOVE) mesh.userData.move = moves[tag]
     if (tag) { if (live[tag]) live[tag].box.union(G.boundingBox); else live[tag] = { mesh, box: G.boundingBox.clone() } }
     scene.add(mesh)
+  }
+
+  // Moving pieces are many and small, and nearly all of them stand still. Those that do are drawn together, one call for
+  // each material; a piece that stirs, or is looked at, leaves its bundle and is drawn by itself until it is back
+  const bundles = []
+  {
+    const by = {}; for (const m of scene.children) { const t = m.userData.tag; if (m.userData.move && !meta.free.includes(t)) (by[m.name.slice(m.name.indexOf(':') + 1)] ||= []).push(m) }
+    for (const [mat, list] of Object.entries(by)) {
+      if (list.length < 2) continue
+      const nv = list.reduce((n, m) => n + m.geometry.attributes.position.count, 0), G = new THREE.BufferGeometry(), uv = new Float32Array(nv * 2), index = [], parts = []; let at = 0
+      for (const [k, a] of Object.entries(list[0].geometry.attributes)) if (k !== 'uv') G.setAttribute(k, new THREE.BufferAttribute(new a.array.constructor(nv * a.itemSize), a.itemSize, true))
+      for (const m of list) {
+        const g = m.geometry, n = g.attributes.position.count, u = m.material.uniforms.uUv.value, from = index.length
+        for (const k in G.attributes) G.attributes[k].array.set(g.attributes[k].array, at * G.attributes[k].itemSize)
+        for (let i = 0; i < n; i++) { uv[(at + i) * 2] = g.attributes.uv.getX(i) * u.x + u.z; uv[(at + i) * 2 + 1] = g.attributes.uv.getY(i) * u.y + u.w }
+        for (const i of g.index.array) index.push(i + at); at += n; parts.push({ tag: m.userData.tag, from, to: index.length }); m.userData.bundled = true
+      }
+      G.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); const all = Uint32Array.from(index); G.setIndex(new THREE.BufferAttribute(all.slice(), 1))
+      G.boundingBox = list.reduce((b, m) => b.union(m.geometry.boundingBox), new THREE.Box3()); G.boundingSphere = G.boundingBox.getBoundingSphere(new THREE.Sphere())
+      const a = list[0].material, { MOVE, ...def } = a.defines, mesh = new THREE.Mesh(G, surface(shared, { ...a.uniforms, uUv: { value: new THREE.Vector4(1, 1, 0, 0) }, uMine: { value: 0 } }, { ...def, TWOSIDE: a.side === THREE.DoubleSide }))
+      mesh.name = 'rest:' + mat; mesh.matrixAutoUpdate = false; scene.add(mesh); bundles.push({ mesh, parts, all })
+    }
+  }
+  const alone = new Set(), looked = new Set(); let gone = ''
+  function bundle() {
+    alone.clear(); for (const [tag, m] of Object.entries(moves)) { const e = m.value.elements; if (looked.has(tag) || !(e[0] === 1 && e[5] === 1 && e[10] === 1 && !e[1] && !e[2] && !e[6] && !e[12] && !e[13] && !e[14])) alone.add(tag) }
+    const now = [...alone].join(); if (now === gone) return; gone = now
+    for (const { mesh, parts, all } of bundles) { const i = mesh.geometry.index; let n = 0; for (const p of parts) if (!alone.has(p.tag)) { i.array.set(all.subarray(p.from, p.to), n); n += p.to - p.from } if (n !== mesh.geometry.drawRange.count) { mesh.geometry.setDrawRange(0, n); i.needsUpdate = true } mesh.visible = n > 0 }
   }
 
   // The street: everything outside is lit and hazed already
@@ -163,12 +200,11 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
     o = vec4(mix(day, dec(texture(b, u).rgb), m.x) + dec(texture(c, u).rgb) * m.y + dec(texture(e, u).rgb) * m.z, 1.); }`,
     { ...out, a: { value: tex.probe_a }, b: { value: tex.probe_b }, c: { value: tex.probe_c }, e: { value: tex.probe_d }, m: shared.uMix, uAt: shared.uProbe })
   const pmrem = new THREE.PMREMGenerator(renderer); let env = null, envAt = [NaN, NaN, NaN], seen = '', skip = 0
-  // Typical light level in each group, used to judge how sheltered a point is
-  const REF = [.42, .16, .16, .03], SHARE = [.18, .14, .30, .22, .06, .10], TRIM = [1, 1.25, 1.1, 1.3, .55, 1.4], POWER = 4.2 // The lamps are baked gently and turned up here to hold their own against the sun
+  // meta.ref: how bright a lit surface usually is in each group, to judge how sheltered a point is. meta.share: each lamp's part of the lamplight
   function relight(force) {
-    const m = shared.uMix.value; const gain = S.lamps * POWER * (1 + .7 * S.closed), w = LAMPS.map((k, i) => gain * S.on[k] * TRIM[i]); let part = 0; LAMPS.forEach((k, i) => { part += SHARE[i] * S.on[k] })
+    const m = shared.uMix.value, gain = S.lamps * (1 + .5 * S.closed), w = LAMPS.map(k => gain * S.on[k]), part = LAMPS.reduce((n, k, i) => n + meta.share[i] * S.on[k], 0), R = meta.ref
     m.set(S.closed, gain * part, S.screen * (1 + S.closed)); shared.uClosed.value = S.closed; shared.uOnP.value.set(w[0], w[1], w[2]); shared.uOnQ.value.set(w[3], w[4], w[5])
-    const r = (REF[0] + (REF[1] - REF[0]) * S.closed + REF[2] * S.lamps * part + REF[3] * S.screen); shared.uRef.value.setScalar(r)
+    shared.uRef.value.setScalar(R[0] + (R[1] - R[0]) * S.closed + R[2] * m.y + R[3] * m.z)
     if (!force && envAt.every((x, i) => Math.abs(x - m.getComponent(i)) < .004)) return
     // Filtering reflections is the dearest step, so while a switch is moving it runs every fifth frame, then once it settles
     const at = m.toArray().join(), settled = at === seen; seen = at
@@ -186,7 +222,7 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
   const sum = new Float32Array(17)
   function lightAt(p, out = six()) {
     if (!vol) return out.map(v => v.setScalar(.3))
-    const on = shared.uOnP.value, oq = shared.uOnQ.value, strip = shared.uStrip.value, tube = shared.uTube.value, arc = shared.uArc.value, m = shared.uMix.value, i0 = [], f = []
+    const on = shared.uOnP.value, oq = shared.uOnQ.value, tube = shared.uTube.value, arc = shared.uArc.value, m = shared.uMix.value, i0 = [], f = []
     for (let k = 0; k < 3; k++) { const x = Math.max(0, Math.min(vol.n[k] - 1.001, (p[k] - vol.lo[k]) / (vol.hi[k] - vol.lo[k]) * vol.n[k] - .5)); i0[k] = Math.floor(x); f[k] = x - i0[k] }
     for (let a = 0; a < 6; a++) {
       sum.fill(0)
@@ -195,8 +231,8 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
         const o = ((((i0[0] + (c & 1)) * vol.n[1] + i0[1] + (c >> 1 & 1)) * vol.n[2] + i0[2] + (c >> 2)) * 6 + a) * vol.per
         for (let q = 0; q < 17; q++) { const v = V[o + q]; sum[q] += w * (q > 11 && q < 15 ? v * v / 65025 * 4 : lut[v] * (q < 3 ? 1 : q < 6 ? meta.faint[1] : meta.faint[0])) }
       }
-      const L = sum[6] * on.x + sum[7] * on.y + sum[8] * on.z + sum[9] * oq.x + sum[11] * oq.z, S_ = sum[10] * oq.y, c = m.x, t = sum[15] * m.z, r = sum[16], g = k => sum[k] * (1 - c) + sum[k + 3] * c + sum[12 + k] * L
-      out[a].set(g(0) + strip.x * S_ + tube.x * t + arc.x * r, g(1) + strip.y * S_ + tube.y * t + arc.y * r, g(2) + strip.z * S_ + tube.z * t + arc.z * r)
+      const L = sum[6] * on.x + sum[7] * on.y + sum[8] * on.z + sum[9] * oq.x + sum[10] * oq.y + sum[11] * oq.z, c = m.x, t = sum[15] * m.z, r = sum[16], g = k => sum[k] * (1 - c) + sum[k + 3] * c + sum[12 + k] * L
+      out[a].set(g(0) + tube.x * t + arc.x * r, g(1) + tube.y * t + arc.y * r, g(2) + tube.z * t + arc.z * r)
     }
     return out
   }
@@ -219,15 +255,24 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
   // What the varnished floor mirrors: the room once more from below the floor, in colour and light only
   const pool = tier.mirror > 0 && new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter })
   const floor = new THREE.Box3(new THREE.Vector3(-W / 2, -.01, -D / 2), new THREE.Vector3(W / 2, .01, D / 2)), under = new THREE.PerspectiveCamera(), fr = new THREE.Frustum(), pv = new THREE.Matrix4(), swap = [], a3 = new THREE.Vector3(), up3 = new THREE.Vector3(), c4 = new THREE.Vector4(), crop = new THREE.Matrix4()
-  if (pool) { shared.tMirror.value = pool.texture; for (const m of scene.children) if (m.name.includes(':')) swap.push([m, m.name === 'A:floor' || m.geometry.boundingBox.max.y < .04 ? null : plain(m.material)]) }
-  // Boxes fit furniture far better than the spheres three.js tests, so fewer pieces are drawn for nothing
-  function draw(cam, f) {
+  if (pool) { shared.tMirror.value = pool.texture; for (const m of scene.children) if (m.name.includes(':')) swap.push([m, shiny(m.name.slice(2)) || m.geometry.boundingBox.max.y < .04 ? null : plain(m.material)]) }
+  // Boxes fit furniture far better than the spheres three.js tests, so fewer pieces are drawn for nothing. A moved piece is
+  // tested where it is now. small: how many metres across something must look, a metre away, to be worth drawing
+  const at4 = new THREE.Box3()
+  function draw(cam, f, small = .0016) {
     if (!f) (f = fr).setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
-    const off = scene.children.filter(m => m.visible && m.frustumCulled && m.geometry?.boundingBox && !f.intersectsBox(m.geometry.boundingBox)); for (const m of off) m.visible = false
+    const off = scene.children.filter(m => {
+      let b = m.geometry?.boundingBox; if (!m.visible || !m.frustumCulled || !b) return false
+      if (m.userData.bundled && !alone.has(m.userData.tag)) return true
+      if (m.userData.move) b = at4.copy(b).applyMatrix4(m.userData.move.value)
+      return !f.intersectsBox(b) || b.min.distanceTo(b.max) < small * b.distanceToPoint(cam.position)
+    })
+    for (const m of off) m.visible = false
     renderer.render(scene, cam); for (const m of off) m.visible = true
   }
   let stood = '', rest = 0
   function mirror(cam, w, h) {
+    bundle()
     if (!pool) return
     // Standing still, a reflection that is four frames old will do
     const at = cam.matrixWorld.elements.map(x => x.toFixed(4)).join() + cam.projectionMatrix.elements[5] + w + S.closed; if (at === stood && ++rest % 4) return; if (at !== stood) rest = 0; stood = at
@@ -244,7 +289,7 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
     // The second eye is upside down, so top and bottom trade places
     const sx = 2 / (x1 - x0), sy = 2 / (y1 - y0); crop.set(sx, 0, 0, -(x0 + x1) / 2 * sx, 0, sy, 0, (y0 + y1) / 2 * sy, 0, 0, 1, 0, 0, 0, 0, 1); under.projectionMatrix.premultiply(crop); under.projectionMatrixInverse.copy(under.projectionMatrix).invert(); shared.uMirrorVP.value.premultiply(crop); shared.uMirror.value.y *= Math.sqrt(sx * sy); fr.setFromProjectionMatrix(shared.uMirrorVP.value)
     const keep = swap.map(([m, p]) => { const k = [m.material, m.visible]; if (p) m.material = p; else m.visible = false; return k }), was = renderer.getRenderTarget(); out.uGlow.value.set(...GLOW).multiplyScalar(1 - S.closed)
-    renderer.setRenderTarget(pool); renderer.setClearColor(0, 1); renderer.clear(); draw(under, fr)
+    renderer.setRenderTarget(pool); renderer.setClearColor(0, 1); renderer.clear(); draw(under, fr, .02)
     swap.forEach(([m], i) => { [m.material, m.visible] = keep[i] }); out.uGlow.value.set(0, 0, 0); renderer.setRenderTarget(was)
   }
   // Let the browser compile every shader at once, off the main thread where it can, before the first picture
@@ -253,7 +298,7 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
     const all = async () => { renderer.setRenderTarget(target); const p = renderer.compileAsync(scene, cam); renderer.setRenderTarget(null); await p }
     try { await all(); for (const x of swap) if (x[1]) [x[0].material, x[1]] = [x[1], x[0].material]; const p = all(); for (const x of swap) if (x[1]) [x[0].material, x[1]] = [x[1], x[0].material]; await p } catch (e) { console.warn(e) }
   }
-  return { warm, mirror, draw, settle, lightAt, shade, scene, S, moves, relight, shared, live, stickers, tex, meta, solids: colliders(meta.solids), equi, city, sky, env: () => env.texture }
+  return { warm, mirror, draw, settle, lightAt, shade, looked, scene, S, moves, relight, shared, live, stickers, tex, meta, solids: colliders(meta.solids), equi, city, sky, env: () => env.texture }
 }
 
 export function quad(body, uniforms, defines) {

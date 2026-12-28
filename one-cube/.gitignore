@@ -1,3 +1,4 @@
 node_modules/
 room/build/
 __pycache__/
+dist/

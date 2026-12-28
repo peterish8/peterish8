@@ -1,15 +1,60 @@
-// Bundles everything into one HTML file that opens straight from disk.
+// Builds the page twice from the same code:
+//   ../preview.html   everything in one file that opens straight from disk
+//   ../dist/          the same page for a web host: a small index.html, and the room as separate files that a browser may keep for good
+// node build.mjs [OUT.html] [--url https://where.it.will.live] [--all] [--gallery FILE]
+//   --url      fills the absolute addresses that link previews need
+//   --all      keeps projects marked "hold": true in projects/projects.json. Without it nothing of them is in either build
+//   --gallery  another list of pictures on the wall than gallery/gallery.json
 import { build } from 'esbuild'
-import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { pack } from './pack.mjs'
-const at = p => new URL(p, import.meta.url), b64 = p => readFileSync(at(p)).toString('base64')
-const js = await build({ entryPoints: [at('src/main.js').pathname], bundle: true, minify: true, format: 'esm', target: 'es2022', write: false, legalComments: 'none', logLevel: 'warning', loader: { '.json': 'json' } })
-const css = (await build({ stdin: { contents: readFileSync(at('src/style.css'), 'utf8'), loader: 'css' }, minify: true, write: false })).outputFiles[0].text.replace(/"?FONT_URL"?/, 'data:font/woff2;base64,' + b64('assets/plex-sans.woff2'))
-const { bytes } = pack(), put = (s, k, v) => { if (!s.includes(k)) throw new Error('no slot ' + k); return s.replace(k, () => v) }
-const licence = '<!-- three.js (c) 2010-2026 three.js authors, MIT licence. IBM Plex Sans (c) 2017 IBM Corp., SIL Open Font Licence 1.1. Lamp, plant and books: Poly Haven, CC0. Sources: one-cube/room/ASSETS.md in github.com/peterish8/peterish8\n\n' + ['node_modules/three/LICENSE', 'assets/Plex-LICENSE.txt'].map(f => readFileSync(at(f), 'utf8').trim().replace(/--+/g, '')).join('\n\n') + '\n-->\n'
-let html = readFileSync(at('src/index.html'), 'utf8')
-html = put(html, '/*STYLE*/', css); html = put(html, '/*POSTER*/', existsSync(at('assets/poster.webp')) ? 'data:image/webp;base64,' + b64('assets/poster.webp') : ''); html = put(html, '/*AVATAR*/', 'data:image/jpeg;base64,' + b64('assets/avatar.jpg'))
-html = put(html, '/*PACK*/', bytes.toString('base64')); html = put(html, '/*SCRIPT*/', js.outputFiles[0].text.replace(/<\/script/g, '<\\/script'))
-html = html.replace('<script id="pack"', () => licence + '<script id="pack"')
-const out = at(process.argv[2] || '../preview.html'); writeFileSync(out, html)
-console.log(out.pathname, (html.length / 1e6).toFixed(2) + ' MB, script', (js.outputFiles[0].text.length / 1e3).toFixed(0) + ' kB')
+const args = process.argv.slice(2), option = k => { const i = args.indexOf(k); return i < 0 ? null : args.splice(i, 2)[1] }, flag = k => { const i = args.indexOf(k); return i >= 0 && !!args.splice(i, 1) }
+const site = option('--url')?.replace(/\/+$/, '') || '__SITE_URL__', walls = option('--gallery'), all = flag('--all'), at = p => new URL(p, import.meta.url), read = p => readFileSync(at(p)), text = p => readFileSync(at(p), 'utf8'), b64 = b => b.toString('base64')
+if (site !== '__SITE_URL__' && !/^https:\/\/[\w.-]+(\/[\w./-]*)?$/.test(site)) throw new Error('--url needs a plain https address')
+
+const projects = JSON.parse(text('projects/projects.json')), held = all ? [] : projects.filter(p => p.hold).map(p => p.id), shown = projects.filter(p => !held.includes(p.id)).map(({ hold, ...p }) => p)
+const gallery = walls ? new URL(walls, 'file://' + process.cwd() + '/') : at('gallery/gallery.json')
+const lists = { name: 'lists', setup(b) {
+  b.onResolve({ filter: /^gallery$/ }, () => ({ path: 'gallery', namespace: 'list' })); b.onLoad({ filter: /.*/, namespace: 'list' }, () => { const l = existsSync(gallery) ? JSON.parse(readFileSync(gallery, 'utf8')) : []; return { contents: JSON.stringify((l.pieces || l).map(({ id, title, kind, centre, facing, size, description, alt, link, linkLabel }) => ({ id, title, kind, centre, facing, size, description: description || alt, link: link || undefined, linkLabel: linkLabel || undefined }))), loader: 'json' } })
+  b.onLoad({ filter: /projects\.json$/ }, () => ({ contents: JSON.stringify(shown), loader: 'json' }))
+} }
+let js = (await build({ entryPoints: [at('src/main.js').pathname], bundle: true, minify: true, format: 'esm', target: 'es2022', write: false, legalComments: 'none', logLevel: 'warning', loader: { '.json': 'json' }, plugins: [lists] })).outputFiles[0].text
+for (const id of held) js = js.replaceAll(`"${id}"`, '""') // drawing code may name one as an exception
+const css = (await build({ stdin: { contents: text('src/style.css'), loader: 'css' }, minify: true, write: false })).outputFiles[0].text.trim()
+const { bytes } = pack({ skip: held })
+const licence = 'three.js (c) 2010-2026 three.js authors, MIT licence. IBM Plex Sans (c) 2017 IBM Corp., SIL Open Font Licence 1.1. Big Shoulders (c) 2019 The Big Shoulders Project Authors, SIL Open Font Licence 1.1. Lamp, plant and books: Poly Haven, CC0. Sources: one-cube/room/ASSETS.md in github.com/peterish8/peterish8\n\n' + ['node_modules/three/LICENSE', 'assets/Plex-LICENSE.txt', 'assets/BigShoulders-OFL.txt'].map(f => text(f).trim()).join('\n\n') + '\n'
+const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="5" fill="#1b1918"/><path fill="#efe5d3" d="M6 13 20 6 34 13 20 20Z"/><path fill="#e0632b" d="M6 15 19 21.500V35L6 28.500Z"/><path fill="#8f8a83" d="M21 21.500 34 15V28.500L21 35Z"/></svg>'
+const put = (s, k, v) => { if (!s.includes(k)) throw new Error('no slot ' + k); return s.replaceAll(k, () => v) }, page = o => Object.entries(o).reduce((s, [k, v]) => put(s, k, v), text('src/index.html'))
+const fonts = (plex, title) => css.replace(/"?FONT_URL"?/, plex).replace(/"?TITLE_URL"?/, title), poster = existsSync(at('assets/poster.webp')) ? read('assets/poster.webp') : null
+
+// ---- One file
+const one = page({
+  '<!--HEAD-->': `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(icon)}">`, '/*STYLE*/': fonts('data:font/woff2;base64,' + b64(read('assets/plex-sans.woff2')), 'data:font/woff2;base64,' + b64(read('assets/big-shoulders.woff2'))),
+  '/*POSTER*/': poster ? `src="data:image/webp;base64,${b64(poster)}"` : 'hidden', '/*AVATAR*/': 'data:image/jpeg;base64,' + b64(read('assets/avatar.jpg')),
+  '<!--PACK-->': `<!-- ${licence.replace(/--+/g, '')}-->\n<script id="pack" type="application/octet-stream">${b64(bytes)}</script>\n<script type="module">${js.replace(/<\/script/g, '<\\/script')}</script>`
+}), out = args[0] ? new URL(args[0], 'file://' + process.cwd() + '/') : at('../preview.html')
+writeFileSync(out, one); console.log(out.pathname, (one.length / 1e6).toFixed(2) + ' MB, script', (js.length / 1e3).toFixed(0) + ' kB' + (held.length ? ', without ' + held.join(' and ') : ''))
+
+// ---- The website. Files in a/ are named after what is in them, so a browser may keep them for a year and still never show an old one
+if (!args[0]) {
+  const dist = at('../dist/'); rmSync(dist, { recursive: true, force: true }); mkdirSync(new URL('a/', dist), { recursive: true })
+  const put = (name, data) => { const [n, x] = name.split('.'), f = `a/${n}.${createHash('sha256').update(data).digest('hex').slice(0, 10)}.${x}`; writeFileSync(new URL(f, dist), data); return '/' + f }
+  const plex = put('plex.woff2', read('assets/plex-sans.woff2')), title = put('title.woff2', read('assets/big-shoulders.woff2')), room = put('room.bin', bytes), app = put('app.js', js), face = put('face.jpg', read('assets/avatar.jpg')), still = poster && put('still.webp', poster), style = fonts(plex, title)
+  const about = [['og:type', 'website'], ['og:site_name', 'One Cube'], ['og:title', 'One Cube, a room by Prathick Dhanes R'], ['og:description', 'Look around, walk about, use nearly everything. A whole room at sunset, in the browser.'], ['og:url', site + '/'], ['og:image', site + '/og.jpg'], ['og:image:width', '1200'], ['og:image:height', '630'], ['og:image:alt', 'A dark bedroom at sunset: an orange headboard under a glowing concrete wall, walnut shelves and a desk by the window']]
+  const head = [
+    `<link rel="canonical" href="${site}/">`, '<link rel="icon" type="image/svg+xml" href="/favicon.svg">', ...about.map(([k, v]) => `<meta property="${k}" content="${v}">`), '<meta name="twitter:card" content="summary_large_image">', ...['title', 'description', 'image'].map(k => `<meta name="twitter:${k}" content="${about.find(a => a[0] === 'og:' + k)[1]}">`),
+    still && `<link rel="preload" as="image" href="${still}" fetchpriority="high">`, ...[title, plex].map(f => `<link rel="preload" as="font" type="font/woff2" href="${f}" crossorigin>`), `<link rel="modulepreload" href="${app}">`, `<link rel="preload" as="fetch" id="pack" href="${room}" data-size="${bytes.length}" crossorigin>`
+  ].filter(Boolean).join('\n')
+  const html = page({ '<!--HEAD-->': head, '/*STYLE*/': style, '/*POSTER*/': still ? `src="${still}" fetchpriority="high"` : 'hidden', '/*AVATAR*/': face, '<!--PACK-->': `<script type="module" src="${app}"></script>` })
+  writeFileSync(new URL('index.html', dist), html); writeFileSync(new URL('favicon.svg', dist), icon); writeFileSync(new URL('licences.txt', dist), licence)
+  if (existsSync(at('assets/og.jpg'))) writeFileSync(new URL('og.jpg', dist), read('assets/og.jpg')); else console.log('No assets/og.jpg yet: link previews will have no picture. node tools/stills.mjs makes it')
+  // The page draws from its own files and shows one picture from GitHub. Nothing else is allowed
+  const policy = ["default-src 'none'", "script-src 'self'", `style-src 'sha256-${createHash('sha256').update(style).digest('base64')}'`, "img-src 'self' blob: https://avatars.githubusercontent.com", "font-src 'self'", "connect-src 'self'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'self'"].join('; ')
+  const h = o => Object.entries(o).map(([key, value]) => ({ key, value })), always = 'public, max-age=31536000, immutable'
+  writeFileSync(new URL('vercel.json', dist), JSON.stringify({ $schema: 'https://openapi.vercel.sh/vercel.json', headers: [
+    { source: '/(.*)', headers: h({ 'Content-Security-Policy': policy, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()', 'Cross-Origin-Opener-Policy': 'same-origin' }) },
+    { source: '/a/(.*)', headers: h({ 'Cache-Control': always }) }, { source: '/a/(.*).bin', headers: h({ 'Content-Type': 'application/octet-stream' }) }, { source: '/(og.jpg|favicon.svg)', headers: h({ 'Cache-Control': 'public, max-age=86400' }) }
+  ] }, null, 2) + '\n')
+  console.log(dist.pathname, `index.html ${(html.length / 1e3).toFixed(0)} kB, room ${(bytes.length / 1e6).toFixed(2)} MB`, site === '__SITE_URL__' ? '(no --url: link previews still hold __SITE_URL__)' : 'for ' + site)
+}

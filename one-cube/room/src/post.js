@@ -17,6 +17,8 @@ vec3 film(vec3 c){
 }
 `
 const TONE_HASH = 'float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }\n'
+// White balance, as blender/light.py has it: a camera set between the lamps and the evening sky
+const WHITE = [.90, 1.02, 1.26]
 export const SHADES = 8 // moved things that can cast a shadow at once
 export function makePost(renderer, tier) {
   const HF = { type: THREE.HalfFloatType, depthBuffer: false }, lin = t => { t.texture.minFilter = t.texture.magFilter = THREE.LinearFilter; return t }, RT = o => lin(new THREE.WebGLRenderTarget(4, 4, o || HF))
@@ -25,8 +27,9 @@ export function makePost(renderer, tier) {
   const N = 6, down = Array.from({ length: N }, () => RT()), up = Array.from({ length: N - 1 }, () => RT()), aux = tier.aux ? [RT(), RT()] : [], soft = tier.aux ? RT() : null
   const flat = RT({ depthBuffer: false }), spot = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false })
   const src = { value: null }, px = { value: new THREE.Vector2() }
+  // Lamps say in alpha (3 and up, src/glow.js) how much stronger they really are than they are painted: the lens scatters that, while the lamp keeps its colour
   const first = quad(`uniform sampler2D t; uniform vec2 px; void main(){ vec3 c = vec3(0.); float w = 0.;
-    for (int i = 0; i < 4; i++) { vec2 d = vec2(float(i & 1), float(i >> 1)) * 2. - 1.; vec3 s = min(texture(t, v + d * px * .5).rgb, vec3(40.)); float k = 1. / (1. + max(s.r, max(s.g, s.b))); c += s * k; w += k; }
+    for (int i = 0; i < 4; i++) { vec2 d = vec2(float(i & 1), float(i >> 1)) * 2. - 1.; vec4 q = texture(t, v + d * px * .5); vec3 s = min(q.rgb * (1. + max(q.a - 3., 0.)), vec3(40.)); float k = 1. / (1. + max(s.r, max(s.g, s.b))); c += s * k; w += k; }
     o = vec4(c / w, 1.); }`, { t: src, px })
   const half = quad('uniform sampler2D t; uniform vec2 px; void main(){ vec3 c = texture(t, v).rgb * 4.; for (int i = 0; i < 4; i++) { vec2 d = vec2(float(i & 1), float(i >> 1)) * 2. - 1.; c += texture(t, v + d * px).rgb; } o = vec4(c / 8., 1.); }', { t: src, px })
   const add = { value: null }
@@ -71,7 +74,8 @@ export function makePost(renderer, tier) {
     for (int i = 0; i < 26; i++) { float r = sqrt((float(i) + .6) / 26.), a = j + float(i) * 2.39996; vec2 u = v + vec2(cos(a) / uAspect, sin(a)) * r * uFocus.z; float q = coc(texture(tDepth, u).r), k = smoothstep(0., .25, abs(q > m ? min(abs(q), abs(m)) : q) / uFocus.z - r * .92 + .125); c += min(texture(t, u).rgb, vec3(12.)) * k; w += k; near += q < 0. ? k : 0.; }
     o = vec4(c / w, clamp(max(abs(m) / uFocus.z * 2.5, near / 13.), 0., 1.)); }`, B)
   const F = { t: { value: null }, b: { value: null }, s: { value: null }, l: { value: null }, uExp: { value: 1 }, uFade: { value: 1 }, uAspect: { value: 1 }, uSeed: { value: 0 }, uLens: { value: 0 } }
-  const D = { LOOK_P: '1.42', LOOK_S: '1.10', ...(tier.aux ? { AUX: 1 } : {}) }
+  // The look: a little less contrast than a day-lit print, so charcoal walls keep their shapes, and enough colour that amber stays amber up to the last stop
+  const D = { WHITE: `vec3(${WHITE.map(x => x.toFixed(3))})`, LOOK_P: '1.40', LOOK_S: '1.26', ...(tier.aux ? { AUX: 1 } : {}) }
   const develop = quad(`${TONE_HASH}${TONE} uniform sampler2D t, b, s, l; uniform float uExp, uFade, uAspect, uSeed, uLens; void main(){
     vec3 c = texture(t, v).rgb;
     #ifdef AUX
@@ -79,11 +83,14 @@ export function makePost(renderer, tier) {
     vec4 x = texture(s, v);
     // Light bounces in small gaps too, more so between pale things
     vec3 a = c / (c + .6); c *= mix(vec3(x.y), vec3(1.), a * .35 * (1. - x.y)) * x.z;
-    c += vec3(1., .69, .40) * x.x * .040;
+    c += vec3(1., .69, .40) * x.x * .020;
     #endif
     c = mix(c, texture(b, v).rgb, .045);
     vec2 p = (v - .5) * vec2(min(uAspect, 1.5), 1.); c *= 1. - .16 * smoothstep(.15, 1.1, dot(p, p) * 2.);
-    c = film(c * uExp * uFade); o = vec4(c + (hash(gl_FragCoord.xy + uSeed) - .5) / 255., dot(c, vec3(.299, .587, .114))); }`, F, D)
+    c = film(c * WHITE * uExp * uFade);
+    // Two hashes make triangular noise one step wide: long dark gradients dissolve instead of showing their steps
+    vec3 n = vec3(hash(gl_FragCoord.xy + uSeed), hash(gl_FragCoord.yx + uSeed + 31.7), hash(gl_FragCoord.xy * 1.31 + uSeed + 57.1)); n += fract(n * 91.7 + .37) - 1.;
+    o = vec4(c + n / 255., dot(c, vec3(.299, .587, .114))); }`, F, D)
   // FXAA, after Timothy Lottes: smooths what multisampling leaves, such as edges against the bright window and leaf cut-outs. Grain goes on last
   const G = { t: src, px, uSeed: F.uSeed }
   const print = quad(`${TONE_HASH} uniform sampler2D t; uniform vec2 px; uniform float uSeed; float L(vec2 u){ return textureLod(t, u, 0.).a; }

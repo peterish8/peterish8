@@ -1,5 +1,6 @@
 // Draws what the page itself would show in each view and window size, without a browser.
 //   node tools/views.mjs OUTDIR cube,room,walk 1440x900,390x844 [closed lamps screen scale program]
+//   A view is cube, room, room@desk (bed, desk, shelves, gallery) or walk:x:z:yaw:pitch
 //   program: cube, or a browser page: new, site, site3, blocked, run
 import { readFileSync } from 'node:fs'
 import { start, pictures } from './shot.mjs'
@@ -12,7 +13,7 @@ for (const z of sizes.split(',')) {
   const [w, h] = z.split('x').map(Number), W = Math.round(w * k), H = Math.round(h * k), s = await start({ w: W, h: H, tier: w < 800 ? 'medium' : 'high' }), e = s.eng, cube = new Cube()
   e.stick(cube); e.screen.draw(cube); e.screen.text(cube, 'Drag to turn', '0 moves'); e.size(W, H); Object.assign(e.S, { closed: +closed, lamps: +lamps, screen: +screen }); e.T.uOn.value = +screen
   // The panel as style.css lays it out: at the right on wide windows, along the bottom on phones
-  const panel = w <= 720 || w < h ? { left: 10, top: h - 96 - (prog === 'cube' ? 296 : 268) } : { left: w - 368, top: 120 }
+  const panel = w <= 720 || w < h ? { left: 0, top: h - 56 - (prog === 'cube' ? 300 : 270) } : { left: w - 348, top: 120 }
   if (prog !== 'cube') {
     const b = e.screen.web; b.pics = await pictures(); e.screen.run('web')
     if (prog.startsWith('site')) { b.visit(); for (let i = 0; i < 40; i++) b.update(.05); b.show(+prog[4] - 1 || 0) } else if (prog !== 'new') b.go('https://example.com')
@@ -21,10 +22,10 @@ for (const z of sizes.split(',')) {
   }
   const walker = new V.Walker(V.ROOM, e.solids, V.SPAWN)
   for (const view of views.split(',')) {
-    const [name, x, zz, yaw, pitch] = view.split(':'); if (x) Object.assign(walker, { p: [+x, 0, +zz], yaw: +yaw, pitch: +pitch || 0 })
-    const o = V.cameraFor(name, { w, h, panel, box: e.live.crt.box, walker, calm: true, near: prog !== 'cube' }, { p: new V.Vector3(), q: new V.Quaternion() }), c = e.cam
+    const [head, x, zz, yaw, pitch] = view.split(':'), [name, spot] = head.split('@'); if (x) Object.assign(walker, { p: [+x, 0, +zz], yaw: +yaw, pitch: +pitch || 0 })
+    const o = V.cameraFor(name, { w, h, panel, box: e.live.crt.box, walker, spot, calm: true, near: prog !== 'cube' }, { p: new V.Vector3(), q: new V.Quaternion() }), c = e.cam
     c.position.copy(o.p); c.quaternion.copy(o.q); c.fov = o.fov; o.ox || o.oy ? c.setViewOffset(W, H, o.ox * k, o.oy * k, W, H) : c.clearViewOffset()
-    const st = e.frame(3.2), out = `${dir}/${name}${x ? '-' + x + '_' + zz + '_' + yaw : ''}-${z}${prog === 'cube' ? '' : '-' + prog}.png`; await s.save(out); console.log(out, st, 'gl error', s.gl.getError())
+    const st = e.frame(3.2), out = `${dir}/${name}${spot ? '-' + spot : ''}${x ? '-' + x + '_' + zz + '_' + yaw : ''}-${z}${prog === 'cube' ? '' : '-' + prog}.png`; await s.save(out); console.log(out, st, 'gl error', s.gl.getError())
   }
 }
 process.exit(0)

@@ -1,59 +1,33 @@
-// Runs the whole page, 3D included, in a simulated browser with a software graphics context.
-// Needs: npm run build first, and NODE_GL pointing at a folder with gl, sharp, @napi-rs/canvas and jsdom.
+// Runs the whole page, 3D included, in a simulated browser with a software graphics context (see page.mjs).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { COUNTED } from '../src/toys.js'
 import { ROOM } from '../src/layout.js'
 import { pick } from '../src/walk.js'
-const html = new URL('../../preview.html', import.meta.url), ready = process.env.NODE_GL && existsSync(html)
-const W = 320, H = 200, wait = ms => new Promise(r => setTimeout(r, ms))
-
-let before = null // The last page: closed, and its graphics memory freed, before the next one opens
-async function open({ gl = true, calm = false, touch = false, hash = '' } = {}) {
-  before?.(); before = null; const need = createRequire(process.env.NODE_GL + '/x.js'), { JSDOM, VirtualConsole } = need('jsdom'), sharp = need('sharp'), { createCanvas, loadImage } = need('@napi-rs/canvas'), createGL = need('gl')
-  const { shim } = await import('../tools/shot.mjs')
-  const vc = new VirtualConsole(), errors = []; vc.on('jsdomError', e => errors.push(e.detail || e)); vc.on('error', (...a) => errors.push(a.join(' '))); vc.on('warn', (...a) => errors.push(a.join(' ')))
-  const src = readFileSync(html, 'utf8'), code = src.slice(src.lastIndexOf('<script type="module">') + 22, src.lastIndexOf('</script>')), page = src.slice(0, src.lastIndexOf('<script type="module">')) + '</body></html>'
-  const dom = new JSDOM(page, { url: 'https://room.test/' + hash, runScripts: 'outside-only', pretendToBeVisual: false, virtualConsole: vc }), w = dom.window, d = w.document
-  Object.defineProperty(d, 'hidden', { value: false, configurable: true }); Object.defineProperty(w, 'innerWidth', { value: W, configurable: true }); Object.defineProperty(w, 'innerHeight', { value: H, configurable: true })
-  const mq = {}; w.matchMedia = q => mq[q] ||= { matches: q.includes('reduced') ? calm : q.includes('coarse') ? touch : false, addEventListener(_, f) { this.f = f } }
-  for (const k of ['DecompressionStream', 'Response', 'Blob', 'TextDecoder', 'structuredClone', 'Uint8Array', 'Uint16Array', 'Uint32Array', 'Int8Array', 'Float32Array', 'ArrayBuffer', 'DataView']) w[k] = globalThis[k]
-  w.URL.createObjectURL = b => { const id = 'blob:' + Math.random(); blobs.set(id, b); return id }; const blobs = new Map()
-  w.createImageBitmap = async b => { const { data, info } = await sharp(Buffer.from(await b.arrayBuffer())).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); return { width: info.width, height: info.height, pixels: data } }
-  w.Image = class { set src(v) { this.u = v } async decode() { this.real = await loadImage(await sharp(Buffer.from(await blobs.get(this.u).arrayBuffer())).png().toBuffer()) } }
-  d.fonts = { load: async () => [] }
-  const P = w.HTMLCanvasElement.prototype, big = new Map()
-  P.getContext = function (t) {
-    if (this.id === 'view') { if (!gl) return null; if (!this.gl) { this.gl = createGL(W, H, { preserveDrawingBuffer: true }, { contextType: 'webgl2' }); shim(this.gl) } return t === 'webgl2' ? this.gl : null }
-    if (!big.has(this)) { const c = createCanvas(this.width, this.height), x = c.getContext('2d'), di = x.drawImage.bind(x); x.drawImage = (i, ...a) => di(i.real || (i.gl ? seen(i.gl) : big.get(i)?.canvas) || i, ...a); big.set(this, x) } return big.get(this)
-  }
-  // The 3D canvas as a picture, for the instant camera
-  const seen = g => { const px = new Uint8Array(W * H * 4), c = createCanvas(W, H), x = c.getContext('2d'), im = x.createImageData(W, H); g.bindFramebuffer(g.FRAMEBUFFER, null); g.readPixels(0, 0, W, H, g.RGBA, g.UNSIGNED_BYTE, px); for (let y = 0; y < H; y++) im.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4); x.putImageData(im, 0, 0); return c }
-  P.toBlob = function (f) { f(new Blob([big.get(this).canvas.toBuffer('image/png')])) }; w.URL.revokeObjectURL = id => blobs.delete(id)
-  P.setPointerCapture = P.releasePointerCapture = () => { }
-  w.HTMLElement.prototype.setPointerCapture = () => { }
-  const D = w.HTMLDialogElement.prototype; D.showModal = function () { this.setAttribute('open', '') }; D.close = function () { if (this.hasAttribute('open')) { this.removeAttribute('open'); this.onclose?.() } }
-  w.Element.prototype.getBoundingClientRect = function () { return this.id === 'panel' ? { left: 200, top: 20, right: 310, bottom: 180, width: 110, height: 160 } : { left: 0, top: 0, right: W, bottom: H, width: W, height: H } }
-  // Time moves only when the test says so
-  let now = 0, q = []; w.requestAnimationFrame = f => q.push(f); w.performance.now = () => now
-  const step = async (secs, fps = 20) => { for (let i = 0; i < Math.round(secs * fps); i++) { now += 1000 / fps; const r = q; q = []; for (const f of r) f(now); await null } }
-  w.eval('(async()=>{' + code + '\n})()')
-  for (let i = 0; i < 600 && d.body.classList.contains('loading'); i++) await wait(50)
-  // The first frame is drawn for real. After that only the camera is kept up to date, or each test second takes minutes
-  if (w.oneCube) { const e = w.oneCube.eng; e.frame = () => { e.cam.updateProjectionMatrix(); e.cam.updateMatrixWorld(); return { calls: 0, tris: 0 } } }
-  const $ = id => d.getElementById(id), view = $('view')
-  const key = (c, up) => { const e = new w.KeyboardEvent(up ? 'keyup' : 'keydown', { code: c, key: c, bubbles: true, cancelable: true }); (d.activeElement || view).dispatchEvent(e); return e }
-  const ptr = (type, x, y, o = {}) => view.dispatchEvent(new w.PointerEvent(type, { clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', bubbles: true, cancelable: true, ...o }))
-  before = () => { q = []; view.gl?.getExtension('STACKGL_destroy_context')?.destroy(); big.clear(); blobs.clear(); delete w.oneCube; w.close() }
-  return { w, d, $, view, key, ptr, step, errors, ink: c => big.get(c), get one() { return w.oneCube } }
-}
+import { open, ready, wait } from './page.mjs'
+const W = 320, H = 200, ALL = JSON.parse(readFileSync(new URL('../projects/projects.json', import.meta.url))), SHOWN = ALL.filter(p => !p.hold)
 
 test('the page: cube, walk, picture, switches', { skip: !ready, timeout: 280000 }, async t => {
   const p = await open(), { $, d, key, ptr, step } = p, o = p.one
   assert.ok(o, p.errors.map(String).join('\n')); await step(1.5)
-  await t.test('starts at the cube with the picture gone', () => { assert.equal(d.body.dataset.view, 'cube'); assert.equal(d.querySelectorAll('#faces button').length, 6) })
+  await t.test('starts in the room with the picture gone, and four places to stand', async () => {
+    assert.equal(d.body.dataset.view, 'room'); assert.equal(d.querySelectorAll('#faces button').length, 6); assert.equal($('load').getAttribute('aria-valuenow'), '9'); const spots = [...d.querySelectorAll('#spots div button')]; assert.equal(spots.length, 4); assert.equal(o.spot, 'bed')
+    const at = () => o.eng.cam.position.toArray(), seen = [at()]; await step(2.5); seen[0] = at(); for (let i = 1; i < 4; i++) { d.querySelector('[data-step="1"]').click(); await step(2.2); assert.equal(spots[i].getAttribute('aria-current'), 'true'); assert.equal(d.querySelectorAll('#spots [aria-current]').length, 1); seen.push(at()) }
+    for (let i = 0; i < 4; i++) for (let j = 0; j < i; j++) assert.ok(Math.hypot(...seen[i].map((x, k) => x - seen[j][k])) > .4, i + ' and ' + j)
+    p.view.focus(); key('PageDown'); await step(2.2); assert.equal(o.spot, 'bed'); key('PageUp'); assert.equal(o.spot, 'gallery'); await step(2.2); $('reset').click(); await step(2.2); assert.equal(o.spot, 'bed'); at().forEach((x, i) => assert.ok(Math.abs(x - seen[0][i]) < .06))
+    const q = o.eng.cam.quaternion.clone(); ptr('pointerdown', 160, 100); ptr('pointermove', 220, 100); await step(.1); ptr('pointerup', 220, 100); assert.ok(o.eng.cam.quaternion.angleTo(q) > .1, 'dragging looks around'); assert.equal(o.spot, 'bed')
+  })
+  await t.test('a flick goes to the next place, a slow drag does not', async () => {
+    const f = (type, x, t) => { const e = new p.w.PointerEvent(type, { clientX: x, clientY: 90, pointerId: 7, pointerType: 'touch', bubbles: true, cancelable: true }); Object.defineProperty(e, 'timeStamp', { value: t }); p.view.dispatchEvent(e) }
+    f('pointerdown', 250, 1000); f('pointermove', 200, 1060); f('pointermove', 150, 1120); f('pointerup', 150, 1130); assert.equal(o.spot, 'desk'); await step(2.2); f('pointerdown', 100, 5000); f('pointermove', 200, 5600); f('pointerup', 200, 5800); assert.equal(o.spot, 'desk'); d.body.classList.remove('touch'); $('reset').click(); await step(2)
+  })
+  await t.test('the pointer resting on a thing shows its name and what it can do; two uses, two buttons, nothing opened by itself', async () => {
+    const opened = []; p.w.open = (...a) => opened.push(a); const lamp = o.eng.things.find(t => t.name === 'lamp:floor'), rec = o.eng.things.find(t => t.name === 'record'); assert.equal(o.options(lamp).map(x => x.key).join(), 'E'); assert.equal(o.options(rec).map(x => x.key + ' ' + x.text).join(), 'E Play,F Look closer')
+    let hit = null; for (let y = 20; y < H && !hit; y += 8) for (let x = 6; x < W && !hit; x += 8) { ptr('pointermove', x, y); if (o.aimed) hit = [x, y] } assert.ok(hit, 'nothing to point at'); await step(.1); assert.ok($('tag').classList.contains('on')); assert.ok($('tag').querySelector('strong').textContent); assert.ok($('tag').querySelectorAll('button').length >= 1); assert.deepEqual(opened, [])
+    ptr('pointermove', 160, 2); await wait(300); assert.equal($('tag').classList.contains('on'), o.aimed !== null)
+  })
   await t.test('a previewed turn survives a trip round the room', async () => {
     $('cw').click(); await step(.8); assert.equal(o.cube.preview, 'F'); const was = o.cube.slots().join()
     d.querySelector('[data-go=room]').click(); await step(1.2); d.querySelector('[data-go=walk]').click(); await step(1.2); d.querySelector('[data-go=cube]').click(); await step(1.2)
@@ -68,10 +42,11 @@ test('the page: cube, walk, picture, switches', { skip: !ready, timeout: 280000 
   })
   await t.test('Projects opens the showcase and gives focus back', () => {
     $('projects').focus(); $('projects').click(); assert.ok($('showcase').hasAttribute('open')); assert.equal(d.activeElement.textContent, 'Close')
-    assert.equal(d.querySelectorAll('.card').length, 14); d.activeElement.click(); assert.equal(d.activeElement.id, 'projects')
+    assert.equal(d.querySelectorAll('.card').length, SHOWN.length); assert.equal(d.querySelectorAll('.card.on').length, 1); const names = [...d.querySelectorAll('#names button')]; names[2].click(); assert.equal(d.querySelector('.card.on').getAttribute('aria-label'), names[2].textContent); assert.equal(names[2].getAttribute('aria-current'), 'true')
+    $('showcase').querySelector('[data-close]').click(); assert.equal(d.activeElement.id, 'projects')
   })
   await t.test('only public projects have links, and Allegra goes to its site', () => {
-    const links = [...d.querySelectorAll('.card a')].map(a => a.href); assert.ok(links.includes('https://allegravibe.vercel.app/')); assert.equal(d.querySelectorAll('#closed a').length, 0); assert.equal(links.length, 11)
+    const links = [...d.querySelectorAll('.card a')].map(a => a.href); assert.ok(links.includes('https://allegravibe.vercel.app/')); assert.equal(links.length, SHOWN.filter(p => p.status !== 'private').length); assert.ok(!links.some(l => !l.startsWith('https://'))); for (const x of ALL.filter(p => p.status === 'private')) assert.equal(d.querySelector(`#card-${x.id} a`), null)
     assert.equal(links.filter(l => l.includes('github.com')).length, 1)
   })
   await t.test('walking: move, let go, blur, refused mouse', async () => {
@@ -85,7 +60,7 @@ test('the page: cube, walk, picture, switches', { skip: !ready, timeout: 280000 
   await t.test('the framed picture opens from close by, not from afar, and stops the walk', async () => {
     const face = (x, z) => { o.walker.p = [x, 0, z]; const dx = .14 - x, dz = -2.09 - z; o.walker.yaw = Math.atan2(-dx, -dz); o.walker.pitch = 0 }
     face(.14, 1.4); await step(.1); key('KeyE'); assert.equal($('showcase').hasAttribute('open'), false)
-    face(.14, -.4); await step(.1); assert.match($('cue').textContent, /selected work/); key('KeyW'); key('KeyE'); assert.ok($('showcase').hasAttribute('open'))
+    face(.14, -.4); await step(.1); assert.match($('tag').textContent, /Selected work.*Open.*Look closer/); key('KeyF'); await step(1.2); assert.equal(o.seat, 'frame'); key('Escape'); await step(1); assert.equal(o.seat, ''); assert.equal(d.body.dataset.view, 'walk'); key('KeyW'); key('KeyE'); assert.ok($('showcase').hasAttribute('open'))
     const at = o.walker.p.join(); await step(.4); assert.equal(o.walker.p.join(), at); $('showcase').close(); assert.equal(d.activeElement.id, 'view'); await step(.3); assert.equal(o.walker.p.join(), at)
   })
   await t.test('C goes back to the cube', async () => { key('KeyC'); await step(1.2); assert.equal(d.body.dataset.view, 'cube') })
@@ -122,7 +97,7 @@ test('the same things answer to a look and the E key', { skip: !ready, timeout: 
     return false
   }
   for (const c of present(o)) await t.test(c.title, async () => {
-    const read = () => c.name === 'screen' ? d.body.dataset.view : o.eng.toys.read(c.name), was = read(); assert.ok(aim(c.name), 'cannot be reached from anywhere you can stand'); p.view.focus(); await step(.15); assert.equal(o.aimed, c.name); assert.ok(p.$('cue').textContent.length > 1); key('KeyE'); await step(c.back === 'time' ? .2 : 1.7)
+    const read = () => c.name === 'screen' ? d.body.dataset.view : o.eng.toys.read(c.name), was = read(); assert.ok(aim(c.name), 'cannot be reached from anywhere you can stand'); p.view.focus(); await step(.15); assert.equal(o.aimed, c.name); assert.ok(p.$('tag').textContent.length > 1); key('KeyE'); await step(c.back === 'time' ? .2 : 1.7)
     assert.notEqual(read(), was, 'nothing changed'); if (c.back === 'again') { if (o.seat) o.stand(); await step(.8); assert.ok(aim(c.name)); p.view.focus(); await step(.15); key('KeyE'); await step(3) } else await undo(p, c, was); assert.equal(read(), was, 'did not go back')
   })
   assert.deepEqual(p.errors.map(String), [])
@@ -142,11 +117,11 @@ test('touch: two thumbs, cancel, tap', { skip: !ready, timeout: 200000 }, async 
 test('touch: a tap picks up, a tap throws, and the button puts it down', { skip: !ready, timeout: 200000 }, async t => {
   const p = await open({ touch: true, hash: '#walk' }), o = p.one, T = id => ({ pointerId: id, pointerType: 'touch' }), tap = async id => { p.ptr('pointerdown', 250, 100, T(id)); await p.step(.1); p.ptr('pointerup', 250, 100, T(id)); await p.step(.4) }; await p.step(.2)
   const b = o.eng.toys.play.bodies.loose; if (!b) return t.skip('no loose cube in this model')
-  o.use(o.eng.things.find(x => x.name === 'loose')); await p.step(.5); assert.equal(o.holding, 'loose'); assert.equal(p.$('leave').textContent, 'Put it down'); assert.match(p.$('ask').textContent, /Tap to throw/); await tap(4); assert.equal(o.holding, null); await p.step(4); assert.equal(o.eng.toys.read('loose'), 'moved')
-  o.use(o.eng.things.find(x => x.name === 'loose')); await p.step(.4); p.$('leave').click(); assert.equal(o.holding, null); assert.equal(p.$('leave').textContent, 'Step back'); assert.deepEqual(p.errors.map(String), [])
+  o.use(o.eng.things.find(x => x.name === 'loose')); await p.step(.5); assert.equal(o.holding, 'loose'); assert.equal(p.$('leave').firstElementChild.textContent, 'Put it down'); assert.match(p.$('ask').textContent, /Tap to throw/); await tap(4); assert.equal(o.holding, null); await p.step(4); assert.equal(o.eng.toys.read('loose'), 'moved')
+  o.use(o.eng.things.find(x => x.name === 'loose')); await p.step(.4); p.$('leave').click(); assert.equal(o.holding, null); assert.equal(p.$('leave').firstElementChild.textContent, 'Step back'); assert.deepEqual(p.errors.map(String), [])
 })
 test('the browser on the computer', { skip: !ready, timeout: 280000 }, async t => {
-  const p = await open(), { $, d, w, key, ptr, step } = p, o = p.one; assert.ok(o, p.errors.map(String).join('\n')); await step(1.5)
+  const p = await open({ hash: '#cube' }), { $, d, w, key, ptr, step } = p, o = p.one; assert.ok(o, p.errors.map(String).join('\n')); await step(1.5)
   const web = o.eng.desk.web, form = () => $('go').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })), type = s => { $('addr').focus(); $('addr').value = s; $('addr').dispatchEvent(new w.Event('input', { bubbles: true })) }
   // Where a point of the tube's picture is in the window
   const spot = (x, y) => { const b = o.eng.live.crt.box, v = b.min.clone().set(b.min.x + (b.max.x - b.min.x) * x / 512, b.max.y - (b.max.y - b.min.y) * y / 386, (b.min.z + b.max.z) / 2).project(o.eng.cam); return [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H] }
@@ -189,6 +164,32 @@ test('reduced motion: views change at once and nothing moves on its own', { skip
 })
 test('without 3D the cube and projects still work', { skip: !ready }, async () => {
   const p = await open({ gl: false }); assert.ok(p.d.body.classList.contains('flat')); assert.equal(p.$('trouble').hidden, false)
-  p.$('cw').click(); assert.equal(p.$('review').hidden, false); p.$('projects').click(); assert.equal(p.d.querySelectorAll('.card').length, 14); p.$('showcase').close()
+  p.$('cw').click(); assert.equal(p.$('review').hidden, false); p.$('projects').click(); assert.equal(p.d.querySelectorAll('.card').length, SHOWN.length); p.$('showcase').close()
   p.$('tabWeb').click(); assert.ok(p.$('tube')); p.$('addr').value = 'evil.com/prathick.pro'; p.$('go').dispatchEvent(new p.w.Event('submit', { cancelable: true })); assert.equal(p.$('webTitle').textContent, 'Blocked'); assert.equal(p.d.activeElement.id, 'tube'); await p.step(.5); p.key('Space'); await p.step(.3); assert.equal(p.$('hop').textContent, 'Hop'); assert.deepEqual(p.errors.map(String).filter(e => !/creating WebGL/.test(e)), [])
+})
+
+// ---------- The wall and the web build. Both need their own files, made here from the same code
+const need = f => new URL('../build/' + f, import.meta.url)
+test('pictures on the wall: each can be looked at, one after another, and an official page opens only when asked', { skip: !ready, timeout: 280000 }, async t => {
+  execFileSync(process.execPath, ['build.mjs', 'build/wall.html', '--gallery', 'test/gallery.json'], { cwd: new URL('..', import.meta.url) })
+  const p = await open({ file: need('wall.html') }), o = p.one, { $, d, w, key, step } = p, opened = []; w.open = (...a) => opened.push([...a]); await step(3.5)
+  const all = o.eng.things.filter(t => t.kind); assert.equal(all.length, 3); $('use').click(); assert.equal(d.querySelectorAll('#list [data-name^="piece:"]').length, 3)
+  await t.test('Look closer stands square in front and shows the wall label', async () => {
+    d.querySelector('#list [data-name="piece:test-moon"]').click(); assert.equal($('things').hasAttribute('open'), false); await step(1.6); assert.equal(o.seat, 'piece:test-moon'); assert.equal($('plate').hidden, false); assert.equal($('plate').querySelector('strong').textContent, 'Moon Over Mews'); assert.equal($('plate').querySelector('a').hidden, true)
+    const c = o.eng.cam.position, g = all.find(t => t.name === o.seat).spot; assert.ok(Math.abs(c.y - g.c[1]) < .02 && Math.abs(c.z - g.c[2]) < .02 && c.x < g.c[0] - .4)
+  })
+  await t.test('the arrow keys go along the wall; the favourite has a link that opens by F or a click, in its own tab', async () => {
+    const seen = new Set([o.seat]); for (let i = 0; i < 3; i++) { key('ArrowRight'); await step(1.2); seen.add(o.seat) } assert.equal(seen.size, 3); while (o.seat !== 'piece:test-favourite') { key('ArrowRight'); await step(1.2) }
+    const a = $('plate').querySelector('a'); assert.equal(a.hidden, false); assert.equal(a.href, 'https://example.com/official'); assert.equal(a.target, '_blank'); assert.equal(a.rel, 'noopener'); assert.deepEqual(opened, []); key('KeyF'); assert.equal(opened.length, 1); assert.equal(opened[0].join(), 'https://example.com/official,_blank,noopener,noreferrer')
+    const f = { pointerId: 9, pointerType: 'touch' }, here = o.seat; p.ptr('pointerdown', 60, 100, f); p.ptr('pointermove', 200, 100, f); p.ptr('pointerup', 200, 100, f); await step(1.2); assert.notEqual(o.seat, here, 'a swipe goes along too'); assert.ok(o.seat); d.body.classList.remove('touch'); p.view.focus()
+    key('Escape'); await step(1.5); assert.equal(o.seat, ''); assert.equal($('plate').hidden, true); assert.equal(d.body.dataset.view, 'room', 'back to where you were')
+  })
+  await t.test('on the wall itself a favourite offers both uses', () => { const f = all.find(t => t.link), l = o.options(f); assert.equal(l.map(x => x.text).join(), 'Look closer,Open official page') })
+  await t.test('a finger sees the two uses first, and the second tap acts; a lamp answers at once', async () => {
+    d.querySelector('[data-go=walk]').click(); await step(1.2); const q = o.walker, tap = async () => { p.ptr('pointerdown', 240, 100, { pointerId: 3, pointerType: 'touch' }); await step(.05); p.ptr('pointerup', 240, 100, { pointerId: 3, pointerType: 'touch' }); await step(.1) }
+    // Turn until the thing is under the finger, a little right of the middle
+    const face = b => { const m = b.min.map((x, i) => (x + b.max[i]) / 2), dx = m[0] - q.p[0], dz = m[2] - q.p[2]; q.yaw = Math.atan2(-dx, -dz) + .46; q.pitch = Math.atan2(m[1] - 1.6, Math.hypot(dx, dz)) * .9 }
+    const f = all.find(t => t.link); q.p = [.72, 0, -.9]; q.halt(); face(f); await step(.1); if (o.aimed === f.name) return t.skip('no room to tell them apart'); await tap(); assert.equal(o.aimed, f.name); assert.equal(o.seat, ''); assert.equal($('tag').querySelectorAll('button, a').length, 2); await tap(); await step(1); assert.equal(o.seat, f.name)
+  })
+  assert.deepEqual(p.errors.map(String), [])
 })

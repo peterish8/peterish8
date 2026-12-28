@@ -1,16 +1,16 @@
-"""The bed and everything soft or growing near it: bedding, bedside things, plants, pouf, lantern, soft toy, basket.
+"""The bed and everything soft or growing near it: bedding, bedside things, plants, pouf, lamps, soft toy, basket.
 
-Bedding comes from bedding.npz, which bed_sim.py makes with Blender's cloth solver.
+Bedding, the headboard's panels and the floor cushion come from bedding.npz, which bed_sim.py makes with Blender's cloth solver.
 """
-import bpy, bmesh, math, random, os
+import bpy, bmesh, json, math, random, os
 import numpy as np
 from mathutils import Vector, Matrix, Euler, noise
 from lib import *
 import lib
 
 W, D, H = 5.0, 4.2, 2.65
-X0, X1, YH, YF, MZ = 1.24, 2.34, 2.06, .06, .50     # bed: sides, head, foot, top of the mattress. bed_sim.py uses the same
 T = Matrix.Translation
+HERE_ = os.path.dirname(os.path.abspath(__file__))
 
 
 def R(a, ax='Z'):
@@ -159,184 +159,250 @@ def blob(name, c, r, mat, M=Matrix(), rot=(0, 0, 0), seg=20, rings=13, lump=.03,
 
 # ---------------------------------------------------------------- the bed
 
+def stock():
+    from room import P
+    return [P['plank0'], P['plank1'], P['plank2']], [P['sawn0'], P['sawn1']]
+
+
+def beam(name, L, w, h, M, art=0, off=0, r=.006, low=None, high=None, step=.085, across=(1, 1), rough=.0012, tint=None, ends=(True, True), seed=0, bake='V', **k):
+    """A sawn timber along local x, w wide (y) and h high (z), centred. Its edges are eased and a little worn, its two ends show
+    the rings. low(x) and high(x) cut the underside and the top; art picks the board, off slides along it."""
+    planks, sawn = stock(); a = planks[art % 3]; e = sawn[seed % 2]; n = max(2, round(L / step)); xs = [-L / 2 + L * i / n for i in range(n + 1)]
+    lo = low or (lambda x: -h / 2); hi = high or (lambda x: h / 2)
+    for f in (low, high):       # stations where a cut turns a corner
+        for x in getattr(f, 'at', ()):
+            xs = [q for q in xs if abs(q - x) > step * .3] + [x]
+    xs = sorted(xs); xs = [xs[0], xs[0] + r] + xs[1:-1] + [xs[-1] - r, xs[-1]]
+    my, mz = across; corner = [(math.cos(q), math.sin(q)) for q in (0, math.pi / 4, math.pi / 2)]
+    bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0'); rings = []; W_, run = [], []
+    for i, x in enumerate(xs):
+        z0, z1 = lo(x), hi(x); H_ = z1 - z0; inset = r if i in (0, len(xs) - 1) else 0; pts = []
+        for sy, sz, q0 in ((1, 1, 0), (-1, 1, 1), (-1, -1, 2), (1, -1, 3)):
+            rr = r * (1 + .5 * max(0, noise.noise(Vector((x * 7 + seed * 3, q0 * 5.1, seed * 1.7)))))
+            cs = corner if q0 % 2 == 0 else [(b, a_) for a_, b in corner]
+            for c, s in cs:
+                pts.append((sy * (w / 2 - rr + rr * c - inset), (z1 if sz > 0 else z0) - sz * (rr - rr * s + inset)))
+            # Points between corners, so light can change across a wide face
+            nxt = {0: (-1, 1), 1: (-1, -1), 2: (1, -1), 3: (1, 1)}[q0]; m = my if q0 % 2 == 0 else mz
+            for t in range(1, m):
+                y0_, z0_ = sy * (w / 2 - (r if q0 % 2 == 0 else 0)), (z1 if sz > 0 else z0) - sz * (0 if q0 % 2 == 0 else r)
+                y1_, z1_ = nxt[0] * (w / 2 - (r if q0 % 2 == 0 else 0)), (z1 if nxt[1] > 0 else z0) - nxt[1] * (0 if q0 % 2 == 0 else r)
+                pts.append((y0_ + (y1_ - y0_) * t / m, z0_ + (z1_ - z0_) * t / m))
+        row = []
+        for y, z in pts:
+            wob = rough * noise.noise(Vector((x * 5 + seed, y * 22, z * 22 + seed * 2)))
+            row.append(bm.verts.new((x, y + wob * (1 if y > 0 else -1), z + wob * (1 if z > (z0 + z1) / 2 else -1))))
+        rings.append(row)
+        if i == 0:
+            d = [0]
+            for p, q in zip(pts, pts[1:] + pts[:1]):
+                d.append(d[-1] + math.dist(p, q))
+    m = len(rings[0]); per = .25         # a board's picture is 2 m by .25 m
+    U = lambda x: a[0] + (a[2] - a[0]) * min(1, max(0, (x + L / 2) / 2.0 + off)); fold = lambda t: abs((t / per + seed * .37) % 2 - 1)
+    for i in range(len(xs) - 1):
+        for j in range(m):
+            q = (j + 1) % m; f = bm.faces.new((rings[i][j], rings[i + 1][j], rings[i + 1][q], rings[i][q])); va, vb = fold(d[j]), fold(d[j + 1])
+            for lp, (x, v) in zip(f.loops, ((xs[i], va), (xs[i + 1], va), (xs[i + 1], vb), (xs[i], vb))):
+                lp[l].uv = (U(x), a[1] + (a[3] - a[1]) * (.01 + .98 * v))
+    for s, i in ((0, 0), (1, len(xs) - 1)):
+        if ends[s]:
+            f = bm.faces.new(rings[i][::-1] if s else rings[i])
+            for lp in f.loops:
+                y, z = lp.vert.co.y, lp.vert.co.z; t = max(w, h) * 1.02
+                lp[l].uv = (e[0] + (e[2] - e[0]) * (y / t + .5), e[1] + (e[3] - e[1]) * (min(1, max(0, (z - (lo(xs[i]) + hi(xs[i])) / 2) / t + .5))))
+    bm.normal_update(); bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return make(name, bm, 'timber', parent=M, uv=None, recalc=False, bake=bake, smooth=40, tint=tint, **k)
+
+
+def sculpted(name):
+    """A hard part cut by sculta/bed.mjs, in metres."""
+    d = json.load(open(HERE_ + '/../sculta/bed.json'))[name]; bm = bmesh.new(); v = [bm.verts.new([q / 1000 for q in p]) for p in d['v']]
+    for f in d['a']:
+        bm.faces.new([v[i] for i in f])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bmesh.ops.dissolve_limit(bm, angle_limit=.01, verts=bm.verts, edges=bm.edges); bm.normal_update()
+    return bm
+
+
+def coach_bolt(at, rot, s=1.0):
+    """A hexagon head on a washer, let slightly into the wood."""
+    at = Vector(at)
+    lathe('bedWasher', [(0, .0024), (.0135 * s, .0024), (.0148 * s, .0018), (.0152 * s, 0)], 'absDark', at, 20, rot, bake='V')
+    bm = sculpted('coachBolt'); bmesh.ops.scale(bm, vec=(s, s, 1), verts=bm.verts); make('bedBolt', bm, 'steel', at + Euler(rot).to_matrix() @ Vector((0, 0, .0058)), rot, bake='V', tint='#4a4744', smooth=25)
+
+
+def cuts(pts):
+    """A straight-sided cut through (x, z) points."""
+    xs, zs = [p[0] for p in pts], [p[1] for p in pts]
+    f = lambda x: float(np.interp(x, xs, zs)); f.at = xs[1:-1]
+    return f
+
+
 def bed(solid):
-    cx, w = (X0 + X1) / 2, X1 - X0
-    r = random.Random(7)
-    def board(name, y, hs, hm, mirror):
-        top = lambda x: hs + (hm - hs) * (math.cos(math.pi * max(-1, min(1, x / (w / 2)))) * .5 + .5)
-        n = 8; a, b = -w / 2 + .029, w / 2 - .029; pw = (b - a) / n
-        # Boards standing in a frame. Each is its own plank, so grain and tone change at every joint
-        for i in range(n):
-            x = a + (i + .5) * pw; bm = cube(pw - .0008, .020, 1, .0022, 1, (0, 0, .5))
-            for v in bm.verts:
-                z1 = top(x + v.co.x) - .016
-                v.co.z = .235 + v.co.z * (z1 - .235)
-            q = r.uniform(.90, 1.0)
-            make(name + 'Plank', bm, 'honey', (cx + x, y + r.uniform(-.0006, .0006), 0), grain='z', tint=(q, q * r.uniform(.96, 1), q * r.uniform(.93, 1)))
-        box(name + 'Low', (w - .058, .034, .082), (cx, y, .205), 'honey', .005, 2)
-        # The curved top rail: a moulded section bent to the arch
-        pr = [(-.017, -.030), (.017, -.030), (.020, -.026), (.020, -.004), (.024, .002), (.024, .012), (.017, .020), (.006, .024), (-.006, .024), (-.017, .020), (-.024, .012), (-.024, .002), (-.020, -.004), (-.020, -.026)]
-        sweep(name + 'Cap', pr, [(cx + x, y, top(x)) for x in [(-w / 2 + .03) + (w - .06) * i / 44 for i in range(45)]], 'honey', smooth=32)
-        for s in (-1, 1):
-            px = cx + s * w / 2
-            box(name + 'Post', (.062, .062, hs + .006), (px, y, .012 + (hs + .006) / 2), 'honey', .006, 3, grain='z')
-            lathe(name + 'Foot', [(0, 0), (.022, 0), (.026, .004), (.028, .014)], 'absDark', (px, y, 0), 20, bake='V')
-            lathe(name + 'Ball', [(.0305, 0), (.034, .003), (.034, .009), (.026, .013), (.019, .018), (.017, .026), (.021, .031), (.024, .034), (.021, .037), (.0195, .040), (.030, .050), (.0355, .064), (.0350, .078), (.028, .092), (.014, .101), (0, .103)], 'honey', (px, y, hs + .016), 30, bake='V')
-            # Bed bolts, under little brass covers
-            for z_, d in ((.30, .0),):
-                lathe('boltCover', [(0, .0052), (.006, .005), (.0125, .0032), (.0140, .0008), (.0140, 0)], 'brass', (px + s * .031, y, z_), 20, (0, s * math.pi / 2, 0), bake='V')
-                lathe('boltCover', [(0, .0052), (.006, .005), (.0125, .0032), (.0140, .0008), (.0140, 0)], 'brass', (px, y - mirror * .031, z_), 20, (mirror * math.pi / 2, 0, 0), bake='V')
-    board('head', YH - .015, .84, 1.06, 1)
-    board('footB', YF, .50, .62, 1)
-    L = YH - YF; cy = (YH + YF) / 2
-    for s in (-1, 1):
-        box('sideRail', (.026, L - .078, .150), (cx + s * (w / 2 - .003), cy - .007, .300), 'honey', .004, 2, grain='y')
-        box('railLedge', (.022, L - .10, .024), (cx + s * (w / 2 - .028), cy, .248), 'honey', .002, 1, grain='y')
-        for y in (YF + .0315, YH - .0465):
-            box('railGap', (.0275, .0016, .152), (cx + s * (w / 2 - .003), y, .300), 'black', 0, 1, bake='V')
-    for i in range(9):
-        box('slat', (w - .09, .068, .016), (cx, YF + .16 + i * .21, .268), 'oak', .002, 1)
+    from bed_sim import X0, X1, YF, YH, ZD, Z, MX0, MX1, MY0, MY1, YB, ZB, COLS, ROWS, PANEL
+    cx, w = (X0 + X1) / 2, X1 - X0; th = .056; TOP = .301; L = YB - YF + .01
+    Y = R(math.pi / 2)          # local x runs towards the headboard
+    # Each side is two thick boards. The lower one is cut away towards the foot, so the end of the bed floats
+    for s, art in ((-1, 0), (1, 1)):
+        x = X0 + th / 2 if s < 0 else X1 - th / 2; mid = YF - .012 + L / 2
+        beam('bedSide', L, th, .150, T((x, mid, TOP - .075)) @ Y, art, 0, .0075, across=(2, 4), seed=1 + art, step=.06 if s < 0 else .2)
+        z0 = TOP - .1525 - .066
+        low = cuts([(-L / 2, -.034), (-L / 2 + .50, -.034), (-L / 2 + .66, -.126), (L / 2, -.126)])
+        beam('bedSideLow', L, th - .006, .132, T((x - s * .003, mid, z0)) @ Y, art + 2, .0, .0075, low=low, high=lambda q: .066, across=(2, 3), seed=4 + art, step=.07 if s < 0 else .2, tint=(.90, .87, .84))
+    for z_, h, art, tn in ((TOP - .075, .150, 1, None), (TOP - .1525 - .050, .100, 0, (.90, .87, .84))):
+        beam('bedFoot', w - 2 * th - .001, th, h, T((cx, YF + th / 2 + .004, z_)), art, .22, .0075, across=(2, 4 if h > .12 else 3), seed=8 + art, step=.06, tint=tn)
+    # Bolts: a pair where side meets foot, one either side of the cut, one by the headboard; two through each corner from the front
+    for y, z_ in ((.052, .252), (.052, .118), (.62, .252), (.72, .075), (1.32, .252), (1.86, .252), (1.86, .075)):
+        coach_bolt((X0 - .0003 + (.003 if z_ < .15 else 0), y, z_), (0, -math.pi / 2, 0))
+    for x in (X0 + th / 2, X1 - th / 2):
+        coach_bolt((x, YF - .0125, .240), (math.pi / 2, 0, 0), .9)
+    # The base stands back in the dark. Deck boards lie across it
+    box('bedPlinth', (w - .34, 1.30, .105), (cx, 1.24, .0525), 'black', .003, 1, bake='V')
+    box('bedPlate', (w - .10, L - .10, .10), (cx, YF + .05 + L / 2, .165), 'black', 0, 1, bake='V')
+    y = YF + th + .006; r = random.Random(9)
+    for i in range(2):
+        d = r.uniform(.118, .136); beam('bedDeck', w - 2 * th - .004, d, .030, T((cx, y + d / 2, ZD - .015 + r.uniform(-.001, .001))), i, r.uniform(0, .25), .003, across=(2, 1), seed=i + 20, step=.10); y += d + .004
+    while y < YB - .08:
+        d = min(YB - .05 - y, r.uniform(.12, .16)); beam('bedDeck', w - 2 * th - .004, d, .030, T((cx, y + d / 2, ZD - .015 + r.uniform(-.001, .001))), r.randrange(3), r.uniform(0, .28), .003, seed=r.randrange(40), step=.7); y += d + .004
     # Mattress in a fitted sheet: tight over the top, drawn into small gathers at the corners
-    mw, ml = w - .07, L - .09
-    bm = cube(mw, ml, .20, .045, 5, (0, 0, .39))
-    bmesh.ops.subdivide_edges(bm, edges=[e for e in bm.edges if e.calc_length() > .5], cuts=15, use_grid_fill=True)
+    mw, ml = MX1 - MX0, MY1 - MY0
+    bm = cube(mw, ml, Z - ZD, .045, 5, (0, 0, (Z + ZD) / 2))
+    bmesh.ops.subdivide_edges(bm, edges=[e for e in bm.edges if e.calc_length() > .5], cuts=17, use_grid_fill=True)
     for v in bm.verts:
-        p = v.co; u, q = abs(p.x) / (mw / 2), abs(p.y) / (ml / 2)
-        e = max(0, u - .55) / .45 * max(0, q - .72) / .28
-        p.z += (p.z > .47) * (.0030 * math.sin(p.x * 31 + 2 * math.sin(p.y * 6)) * (.35 + e) + .004 * math.sin(p.x * 5) * math.sin(p.y * 3.1))
-        if p.z < .47:
-            p.x += math.copysign(.0035, p.x) * math.sin(p.y * 46 + p.z * 9) * (u > .97) * (.3 + max(0, q - .7) * 3)
-    make('mattress', bm, 'cotton', (cx, cy, 0), uv='box')
-    solid('bed', X0 - .03, X1 + .1, YF - .03, YH + .04, 0, .60)
-    solid('bedHead', X0 - .03, X1 + .1, YH - .06, YH + .04, 0, 1.1)
+        p = v.co; u, q = abs(p.x) / (mw / 2), abs(p.y) / (ml / 2); e = max(0, u - .55) / .45 * max(0, q - .72) / .28
+        if p.z > Z - .03:
+            p.z += .0035 * math.sin(p.x * 27 + 2.4 * math.sin(p.y * 6)) * (.35 + e) + .004 * math.sin(p.x * 5) * math.sin(p.y * 3.1) - .003
+        else:
+            p.x += math.copysign(.0040, p.x) * math.sin(p.y * 40 + p.z * 9) * (u > .97) * (.4 + max(0, q - .7) * 3)
+    make('mattress', bm, 'cotton', ((MX0 + MX1) / 2, (MY0 + MY1) / 2, 0), uv='box', tint=SHEET)
+    headboard()
+    solid('bed', X0 - .02, X1 + .08, YF - .02, YH + .06, 0, .60)
+    solid('bedHead', X0 - .02, X1 + .08, YB - .12, YH + .06, 0, ZB)
+
+
+ORANGE, CHAR, CREAM, SHEET = '#b4500e', '#302e30', '#d9cbb4', '#e6d9c4'
+
+
+def headboard():
+    """Six stuffed panels sewn to a padded board. The cloth came from the solver, so it is tight where it is sewn and slack below."""
+    from bed_sim import X0, X1, YH, YB, ZB, COLS, ROWS, PANEL
+    B = np.load(HERE_ + '/bedding.npz'); w = (X1 - X0) / COLS
+    box('headBack', (X1 - X0 + .012, YH - YB + .012, ZB - .02), ((X0 + X1) / 2, (YB + YH) / 2, .02 + (ZB - .02) / 2), 'cloth', .016, 3, tint=ORANGE)
+    for r in range(len(ROWS)):
+        nx, ny = PANEL[r]
+        for c in range(COLS):
+            V, F, U = B[f'panel{r}{c}_v'].astype(float), B[f'panel{r}{c}_f'], B[f'panel{r}{c}_u'].astype(float)
+            # Soft shade in the seams, where dust and shadow live and the nap is crushed
+            i, j = np.arange(len(V)) % (nx + 1), np.arange(len(V)) // (nx + 1); e = np.minimum(np.minimum(i, nx - i), np.minimum(j, ny - j))
+            sh = np.interp(e, [0, 1, 3], [.70, .90, 1.0])[F][..., None].repeat(3, -1)
+            cloth('headPanel', V, F, U, 'cloth', tint=ORANGE, col=sh, smooth=80)
+            if r:       # a row of saddle stitches just inside each seam
+                n = vnormal(V, F); g = V.reshape(ny + 1, nx + 1, 3); m = n.reshape(ny + 1, nx + 1, 3)
+                for a in ((slice(2, -2), 2), (slice(2, -2), nx - 2), (2, slice(2, -2))):
+                    seam('headStitch', g[a], m[a], '#f0b083', every=.0125, long=.0085, wide=.0016, up=.0012)
+    # Piping along the seams and round the outside, dipping a little between the panels
+    dip = lambda x: -.006 * abs(math.sin(math.pi * (x - X0) / w)) ** .7
+    for k in range(1, COLS):
+        x = X0 + k * w; tube('headPipe', [(x, YB - .012, z) for z in np.linspace(ROWS[0][0], ZB, 8)], .0062, 'cloth', 6, bake='V', tint='#93400c')
+    tube('headPipe', [(x, YB - .012, ROWS[1][0]) for x in np.linspace(X0, X1, 25)], .0062, 'cloth', 6, bake='V', tint='#93400c')
+    rim = [(X0 - .001, YB - .006, z) for z in np.linspace(.32, ZB - .03, 9)] + [(X0 + .012, YB - .006, ZB - .008)] + [(x, YB - .006, ZB + .001 + dip(x)) for x in np.linspace(X0 + .035, X1 - .035, 37)] + [(X1 - .012, YB - .006, ZB - .008)] + [(X1 + .001, YB - .006, z) for z in np.linspace(ZB - .03, .32, 9)]
+    tube('headPipe', rim, .0072, 'cloth', 7, bake='V', tint='#93400c')
+
+
+def grid_of(U, F):
+    nx = round(U[..., 0].max() / (U[0, 1, 0] - U[0, 0, 0]))
+    return nx, len(F) // nx
+
+
+def spread(name, V, F, U, tint, fat, trim, uv=1.7, fold=None, inside=None):
+    """A filled cover: the simulated face, a rolled and piped edge, and its underside where that shows.
+    fold: the row (0 or -1) that carries on into another piece, so it has no edge there."""
+    nx, ny = grid_of(U, F); n = vnormal(V, F); G = lambda a: a.reshape(ny + 1, nx + 1, -1)
+    if G(n)[ny // 2:, nx // 4:nx * 3 // 4, 2].mean() < 0:
+        F, U = F[:, ::-1], U[:, ::-1]; n = -n
+    J, I = np.divmod(np.arange(len(V)), nx + 1); up, dn = (J if fold != 0 else J + 9), (ny - J if fold != -1 else ny - J + 9)
+    deep = np.minimum(np.minimum(I, nx - I), np.minimum(up, dn)); hug = np.interp(deep, [0, 1, 2, 4], [0, .55, .85, 1.0]); V = V + n * (fat * hug)[:, None]
+    cloth(name, V, F, U * uv, 'cloth', tint=tint)
+    b = deep[F].min(1) < 7
+    cloth(name + 'Under', V - n * (fat * 1.8 * hug + .0015)[:, None], F[b][:, ::-1], U[b][:, ::-1] * uv, 'cloth', tint=inside or tint)
+    g = G(V); sides = [g[0, :], g[:, nx], g[ny, ::-1], g[::-1, 0]]
+    if fold == -1: path = np.concatenate([g[::-1, 0][:-1], g[0, :-1], g[:, nx]])
+    elif fold == 0: path = np.concatenate([g[:-1, 0], g[ny, :-1], g[::-1, nx]])
+    else: path = np.concatenate(sides)
+    keep = np.r_[True, np.linalg.norm(np.diff(path, axis=0), axis=1) > 1e-6]
+    tube(name + 'Pipe', path[keep], .0045, 'cloth', 5, bake='V', tint=trim, caps=False)
+
+
+def bag_of(B, name, mat, tint, uv, seen, edge, hem=None, **k):
+    """A stuffed cover: faces nobody can see are left out, and a cord runs round its seam."""
+    V, F, U, S = B[name + '_v'], B[name + '_f'], B[name + '_u'], B[name + '_s']
+    nx = round(U[..., 0].max() / abs(U[0, 1, 0] - U[0, 0, 0])); ny = len(F) // 2 // nx; n = vnormal(V, F)
+    fn = n[F].mean(1); on = seen(fn) if seen else np.ones(len(F), bool); u = U
+    if mat == 'printCloth':
+        from room import P
+        p = P['weave']; sz = U.reshape(-1, 2).max(0); u = np.array([p[0], p[1]]) + U / sz * np.array([p[2] - p[0], p[3] - p[1]])
+    else:
+        u = U * uv
+    cloth(name, V, F[on], u[on], mat, tint=tint, **k)
+    at = lambda i, j: V[F[(min(j, ny - 1)) * nx + min(i, nx - 1)][(0, 1, 3, 2)[(i == nx) + 2 * (j == ny)]]]
+    ring = [at(i, 0) for i in range(nx)] + [at(nx, j) for j in range(ny)] + [at(i, ny) for i in range(nx, 0, -1)] + [at(0, j) for j in range(ny, -1, -1)]
+    tube(name + 'Seam', ring, edge[1], 'cloth', 5, bake='V', tint=edge[0], caps=False, **k)
+    if hem:
+        q = [F[j * nx + hem[0]][0] for j in range(1, ny)]; seam(name + 'Hem', V[q], n[q], hem[1])
+    return V
 
 
 def bedding():
-    B = np.load(os.path.dirname(os.path.abspath(__file__)) + '/bedding.npz'); B = {k: B[k].astype(float if B[k].dtype.kind == 'f' else int) for k in B.files}
-    from room import P
-    u0, v0, u1, v1 = P['duvet']; k = (u1 - u0) / 1.78
-    CREAM, WHITE_ = '#f6efe2', '#fbf6ec'
-
-    # Duvet: printed face, plain back where the back can be seen, a piped edge and a dimple of shade along the quilting
-    V, F, S, U = B['duvet_v'], B['duvet_f'], B['duvet_s'], B['duvet_u']
-    nx = round(U[..., 0].max() / (U[0, 1, 0] - U[0, 0, 0])); ny = len(F) // 2 // nx
-    ij = np.round(U / np.array([U[..., 0].max() / nx, U[..., 1].max() / ny])).astype(int)
-    from bed_sim import TIES
-    near = np.min([np.hypot(ij[..., 0] - a, ij[..., 1] - b) for a, b in TIES], 0)       # a little shade in each tied-down dimple
-    shade = np.where(near < .5, .60, np.where(near < 1.6, .82, .94))[..., None].repeat(3, -1)
-    f = S == 0
-    # The print is mirrored left to right, because the sheet was laid from the right-hand side
-    cloth('duvet', V, F[f][:, ::-1], np.stack([u0 + (1.62 - U[f][..., 0]) * k, v0 + U[f][..., 1] * k], -1)[:, ::-1], 'printCloth', col=shade[f][:, ::-1])
-    # Behind it the plain side, following the front at the thickness of the filling and closing on the seam
-    F1 = F[f][:, ::-1]; n = vnormal(V, F1); top = (nx + 1) * (ny + 1); J, I = np.divmod(np.arange(top), nx + 1)
-    deep = np.minimum(np.minimum(I, nx - I), np.minimum(J, ny - J)); V1 = V[:top] - n[:top] * (.030 * np.sqrt(np.clip(deep / 5, 0, 1)))[:, None]
-    c, d_ = V[F1].mean(1), deep[F1].min(1)
-    b = (c[:, 0] < X0 + .02) | (d_ < 4) & (c[:, 1] > YF + .10)
-    cloth('duvetBack', V1, F1[b][:, ::-1], U[f][b] * 1.7, 'cotton', tint='#dfe3d8')
-    at = lambda i, j: V[j * (nx + 1) + i]
-    edge = [at(i, 0) for i in range(6, nx)] + [at(nx, j) for j in range(ny)] + [at(i, ny) for i in range(nx, 20, -1)]
-    tube('duvetPipe', edge, .0042, 'cloth', 5, bake='V', tint='#2f7d80')
-
-    # Flat sheet: its foot corner has come untucked, its top is folded back over the duvet
-    V, F, U = B['under_v'], B['under_f'], B['under_u']
-    keep = V[F].mean(1)[:, 0] < X0 + .06
-    V2, F2, U2, _ = two_sided(V, F[keep][:, ::-1], U[keep][:, ::-1] * 1.9, .0016, np.ones(keep.sum(), bool))
-    cloth('sheetLoose', V2, F2, U2, 'cotton', tint=WHITE_)
-    V, F, U = B['turn_v'], B['turn_f'], B['turn_u']
-    nx = round(U[..., 0].max() / (U[0, 1, 0] - U[0, 0, 0])); ny = len(F) // nx
-    G = V.reshape(ny + 1, nx + 1, 3)
-    row = np.arange(len(F)) // nx
-    vis = (row > ny * .08) & ~((row < ny * .26) & (V[F].mean(1)[:, 0] < X0 + .12))      # the tucked end stays out of sight
-    # Which way the visible side faces: up, on the part that lies on the duvet
-    n = vnormal(V, F); mid = n.reshape(ny + 1, nx + 1, 3)[ny * 3 // 4, nx // 4:nx * 3 // 4, 2].mean(); fl = mid < 0
-    F, U = F[vis], U[vis]; row = row[vis]
-    if fl:
-        F, U = F[:, ::-1], U[:, ::-1]
-    V = V + vnormal(V, F) * .0045        # clear of the duvet under it
-    G = V.reshape(ny + 1, nx + 1, 3)
-    lay = V[F].mean(1)
-    V2, F2, U2, m = two_sided(V, F, U * 1.9, .0016, (V[F][:, :, 0].min(1) < X0 - .075) | (row > ny - 2))
-    stripe = np.ones((len(F2), 3))
-    for a, b_ in ((ny - 8, ny - 7), (ny - 6, ny - 5)):
-        stripe[:len(F)][(row >= a) & (row < b_)] = np.array(lin('#4f8f8d'))
-    cloth('sheetTurn', V2, F2, U2, 'cotton', tint=WHITE_, col=stripe)
-    N = vnormal(V, F).reshape(ny + 1, nx + 1, 3)
-    seam('sheetHem', G[ny - 3, 15:], N[ny - 3, 15:], '#c9bda6')
-
-    # Pillows: the case is sewn along one edge and hemmed at its open end
-    for q in (0, 1):
-        V, F, U = B[f'pillow{q}_v'], B[f'pillow{q}_f'], B[f'pillow{q}_u']
-        n = vnormal(V, F); seen = n[F].mean(1)[:, 2] > -.55       # what lies on the mattress is left out
-        cloth('pillow', V, F[seen], U[seen] * 2.0, 'cotton', tint=(WHITE_, CREAM)[q])
-        nx, ny = 46, 36; at = lambda i, j: V[j * (nx + 1) + i]
-        ring = [at(i, 0) for i in range(nx)] + [at(nx, j) for j in range(ny)] + [at(i, ny) for i in range(nx, 0, -1)] + [at(0, j) for j in range(ny, -1, -1)]
-        tube('pillowSeam', ring, .0020, 'cotton', 5, bake='V', tint='#e2d6bf', caps=False)
-        N = vnormal(V, F); i = (4, nx - 4)[q]
-        P_ = [j * (nx + 1) + i for j in range(1, ny)]
-        seam('pillowHem', V[P_], N[P_], '#b9ab90')
-    V, F, U = B['cushion_v'], B['cushion_f'], B['cushion_u']
-    base = Vector((*V[:, :2].mean(0), V[:, 2].min()))
-    cloth('cushion', V, F, U * .95, 'knitWarm', live='mvPillow')
-    n_ = 32; at = lambda i, j: V[j * (n_ + 1) + i]
-    ring = [at(i, 0) for i in range(n_)] + [at(n_, j) for j in range(n_)] + [at(i, n_) for i in range(n_, 0, -1)] + [at(0, j) for j in range(n_, -1, -1)]
-    tube('cushionPipe', ring, .0040, 'cloth', 6, bake='V', tint='#e0a448', caps=False, live='mvPillow')
-    pivot('mvPillow', base)
-    lib.cushionAt = base
-
-    if 'throw_v' in B:
-        throw(B)
+    B = np.load(HERE_ + '/bedding.npz'); B = {k: B[k].astype(float if B[k].dtype.kind == 'f' else int) for k in B.files}
+    spread('duvetCream', B['cream_v'], B['cream_f'], B['cream_u'], CREAM, .010, '#bfae92')
+    # The charcoal cover has a warm grey reverse, which its folded end shows. Both pieces share the fold
+    spread('duvetDark', B['dark_v'], B['dark_f'], B['dark_u'], CHAR, .009, '#232224', fold=-1, inside='#6e665e')
+    spread('duvetLip', B['lip_v'], B['lip_f'], B['lip_u'], '#6e665e', .009, '#232224', fold=0, inside=CHAR)
+    front = lambda n: (n[:, 1] < .62) & (n[:, 2] > -.80)
+    bag_of(B, 'pillowA', 'cloth', CHAR, 1.8, front, ('#2a282a', .0026), (4, '#6a6668'))
+    bag_of(B, 'pillowB', 'cloth', CHAR, 1.8, front, ('#2a282a', .0026), (39, '#6a6668'))
+    bag_of(B, 'pillowC', 'cloth', SHEET, 1.8, lambda n: n[:, 2] > -.55, ('#cdbfa6', .0024), (4, '#a8987c'))
+    V = bag_of(B, 'cushion', 'cloth', '#c4540c', 1.6, None, ('#93400c', .0042), live='mvPillow')
+    base = Vector((*V[:, :2].mean(0), V[:, 2].min())); pivot('mvPillow', base); lib.cushionAt = base
+    bag_of(B, 'patch', 'printCloth', None, 1, lambda n: n[:, 2] > -.80, ('#262425', .0040))
+    knit(B['throw_v'], B['throw_f'], B['throw_u'])
 
 
-def throw(B):
-    """Chunky wool: cables run the length of it, and stitches show along its bound edge."""
-    V, F, U = B['throw_v'], B['throw_f'], B['throw_u']
-    w, h = U[..., 0].max(), U[..., 1].max(); nx = round(w / (U[0, 1, 0] - U[0, 0, 0])); ny = len(F) // nx
-    G = resample(V.reshape(ny + 1, nx + 1, 3), 76, 140); nx, ny = 140, 76
-    F, U = quads(nx, ny), quad_uv(nx, ny, w, h)
-    if vnormal(G.reshape(-1, 3), F)[:, 2].mean() < 0:
-        F, U = F[:, ::-1], U[:, ::-1]
-    N = vnormal(G.reshape(-1, 3), F).reshape(G.shape)
-    y, x = np.mgrid[0:ny + 1, 0:nx + 1]; s, t = x / nx * w, y / ny * h
-    rel = .0022 * np.cos(2 * math.pi * t / (h / 14))
-    for c in (h * .19, h * .5, h * .81):
-        d = t - c; p = .017 * np.sin(2 * math.pi * s / .15); q = .017 * np.sin(2 * math.pi * s / .15 + math.pi)
-        near = np.abs(d) < .050
-        a, b = np.exp(-((d - p) / .0125) ** 2) * (1 + .35 * np.cos(2 * math.pi * s / .15)), np.exp(-((d - q) / .0125) ** 2) * (1 - .35 * np.cos(2 * math.pi * s / .15))
-        rel = np.where(near, .0165 * np.maximum(a, b) - .0040 * np.exp(-((np.abs(d) - .042) / .007) ** 2), rel)
-    e = np.minimum(np.minimum(x, nx - x) / 3, np.minimum(y, ny - y) / 3).clip(0, 1); rel = rel * e
-    G = G + N * (rel + .003)[..., None]
-    V = G.reshape(-1, 3)
-    lo = V[F].mean(1)
-    V2, F2, U2, m = two_sided(V, F, U[..., ::-1] * .56, .009, (lo[:, 0] < X0 + .02) & (np.arange(len(F)) % nx > nx * .9))
-    sh = (.62 + .38 * np.clip((rel - rel.min()) / (.010 - rel.min()), 0, 1)).ravel()
-    col = np.ones((len(F2), 4, 3)); col[:len(F)] = sh[F][..., None]
-    cloth('throw', V2, F2, U2, 'knit', col=col)
-    # Cast-off edge: a chain of stitches
-    def chain(P_, step=.0049):
-        d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P_, axis=0), axis=1))]; q = np.arange(0, d[-1], step)
-        pts = np.stack([np.interp(q, d, P_[:, i]) for i in range(3)], 1); n = len(pts)
-        tube('throwEdge', pts, lambda t: .0040 + .0034 * abs(math.sin(math.pi * (t * (n - 1) * step) / .0150)), 'knit', 4, bake='V', tint='#e6f0ee')
-    left = nx if G[0, -1, 0] < G[0, 0, 0] else 0
-    k = nx // 7
-    sl = slice(k, None) if left else slice(None, -k)
-    chain(G[0, sl] - N[0, sl] * .004); chain(G[-1, sl] - N[-1, sl] * .004)
-    hem = G[:, left] - N[:, left] * .004; chain(hem)
-    # Tassels of five strands, tied near the top
-    r = random.Random(31); V, F, U = [], [], []
-    dirs = [(math.cos(a), math.sin(a)) for a in (0, 2.094, 4.189)]
-    for i in range(27):
-        a = (i + .5) / 27 * ny; j = int(a); p = Vector(hem[j] + (hem[min(j + 1, ny)] - hem[j]) * (a - j)); ln = r.uniform(.070, .088); lean = r.uniform(-.010, .010)
-        for q in range(5):
-            g = q * 1.257 + i; off = Vector((math.cos(g), math.sin(g), 0)); b0 = len(V)
-            pr = [(.0020, 0, .0026), (.0036, .10, .0030), (.0024, .20, .0026), (.0050, .55, .0030), (.0060 + r.uniform(0, .004), 1, .0016)]
-            for rad, tt, th in pr:
-                c = p + off * rad + Vector((-.002, lean * tt * tt, .004 - ln * tt * (1 if tt < 1 else r.uniform(.94, 1.05))))
-                V += [c + Vector((dx * th, dy * th, 0)) for dx, dy in dirs]
-            for k_ in range(len(pr) - 1):
-                for m in range(3):
-                    n = (m + 1) % 3; F.append((b0 + k_ * 3 + m, b0 + k_ * 3 + 3 + m, b0 + k_ * 3 + 3 + n, b0 + k_ * 3 + n)); U.append(((m * .01, k_ * .03), (m * .01, k_ * .03 + .03), (m * .01 + .01, k_ * .03 + .03), (m * .01 + .01, k_ * .03)))
-    V = np.array([tuple(v) for v in V]); F = np.array(F)
-    cloth('throwFringe', V, F, np.array(U), 'knit', smooth=60, tint='#e6f0ee')
+def knit(V, F, U):
+    """A throw in yarn as thick as a finger. The cloth under it came from the solver; every stitch is laid on it as two soft legs."""
+    nx, ny = grid_of(U, F); w, h = U[..., 0].max(), U[..., 1].max(); G = V.reshape(ny + 1, nx + 1, 3)
+    n = vnormal(V, F)
+    if n[:, 2].mean() < 0:
+        F, n = F[:, ::-1], -n
+    N = n.reshape(G.shape); cols, rows = 21, 31; cw, rh = w / cols, h / rows; r = np.random.default_rng(4)
+    def at(A, s, t):
+        x, y = np.clip(s / w, 0, 1) * nx, np.clip(t / h, 0, 1) * ny; i, j = np.minimum(x.astype(int), nx - 1), np.minimum(y.astype(int), ny - 1); a, b = (x - i)[..., None], (y - j)[..., None]
+        return (A[j, i] * (1 - a) + A[j, i + 1] * a) * (1 - b) + (A[j + 1, i] * (1 - a) + A[j + 1, i + 1] * a) * b
+    nl, nw = 3, 2; q, m = np.arange(nl + 1) / nl, np.arange(nw + 1) / nw * 2 - 1
+    j, i, sd = np.meshgrid(np.arange(rows), np.arange(cols), [-1, 1], indexing='ij'); j, i, sd = j.ravel(), i.ravel(), sd.ravel(); K = len(j)
+    fat = r.uniform(.92, 1.08, K); tone = r.uniform(.84, 1.0, K); ds, dt = r.normal(0, .0011, K), r.normal(0, .0011, K)
+    Q, E = np.meshgrid(q, m, indexing='ij'); rib = np.where(i % 4 == 3, -.0060, 0.0)      # every fourth column sinks: a rib
+    body = np.sin(np.pi * (.12 + .80 * Q)) ** .6
+    mid = sd[:, None, None] * cw * (.43 - .34 * Q ** .8); hw = cw * .285 * body * fat[:, None, None]
+    s = (i[:, None, None] + .5) * cw + ds[:, None, None] + mid + E * hw; t = (j[:, None, None] + 1.20 - 1.62 * Q) * rh + dt[:, None, None] + E * sd[:, None, None] * rh * .16
+    lift = .0175 * body * np.sqrt(np.clip(1 - E ** 2 * .96, 0, 1)) + .0010 + rib[:, None, None]
+    s, t = np.clip(s, -.004, w + .004), np.clip(t, -.004, h + .004)
+    P_ = at(G, s, t) + at(N, s, t) * lift[..., None]; C = tone[:, None, None] * (.60 + .40 * np.sqrt(np.clip(1 - E ** 2, 0, 1))) * (.78 + .22 * np.sin(np.pi * Q)) * np.where(rib < 0, .80, 1)[:, None, None]
+    k = (nl + 1) * (nw + 1); base = np.arange(K)[:, None, None] * k; a, b = np.mgrid[0:nl, 0:nw]; c = a * (nw + 1) + b
+    f = np.stack([c, c + 1, c + nw + 2, c + nw + 1], -1).reshape(-1, 4)[None] + base; f = f.reshape(-1, 4); P_ = P_.reshape(-1, 3); C = C.ravel()
+    uv = np.stack([(E.ravel() + 1) * .024, Q.ravel() * .075], 1); u = uv[f % k] + (f // k % 97)[..., None] * .013
+    # Facing out from the cloth
+    fn = np.cross(P_[f[:, 1]] - P_[f[:, 0]], P_[f[:, 3]] - P_[f[:, 0]]); cn = at(N, s, t).reshape(-1, 3)[f].mean(1); fl = (fn * cn).sum(1) < 0; f[fl] = f[fl][:, ::-1]; u[fl] = u[fl][:, ::-1]
+    cloth('throw', P_, f, u, 'cloth', tint='#c85f18', col=C[f][..., None].repeat(3, -1), smooth=70)
+    # What shows between the stitches, and the back where it hangs
+    g = resample(G, 28, 23); Fb, Ub = quads(23, 28), quad_uv(23, 28, w, h); Vb = g.reshape(-1, 3); nb = vnormal(Vb, Fb)
+    if (nb[:, 2].mean() < 0) != (n[:, 2].mean() < 0):
+        Fb, nb = Fb[:, ::-1], -nb
+    lo = Vb[Fb].mean(1); V2, F2, U2, _ = two_sided(Vb + nb * .001, Fb, Ub * 3, .009, np.ones(len(Fb), bool))
+    cloth('throwIn', V2, F2, U2, 'knitWarm', tint='#a04a22')
+    # Cast-on and cast-off edges, and the slipped stitches down the sides: a fat chain all the way round
+    per = [G[0, a] for a in range(nx)] + [G[b, nx] for b in range(ny)] + [G[ny, a] for a in range(nx, 0, -1)] + [G[b, 0] for b in range(ny, -1, -1)]
+    per = np.array(per); d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(per, axis=0), axis=1))]; z = np.arange(0, d[-1], .0090); pts = np.stack([np.interp(z, d, per[:, a]) for a in range(3)], 1); L = len(pts)
+    tube('throwEdge', pts, lambda t_: .0060 + .0036 * abs(math.sin(math.pi * t_ * (L - 1) * .0090 / .0300)), 'cloth', 5, bake='V', tint='#bd5916', caps=False)
 
 
 # ---------------------------------------------------------------- bedside
@@ -408,7 +474,7 @@ def old_book(M, t, h, d, tint, seed=0, spine=None, plate=None, bake='V', **k):
 def alarm(M):
     """Twin-bell clock. Its dial faces local -y with 12 straight up."""
     A = dict(parent=M, bake='V', live='mvAlarm'); up = (math.pi / 2, 0, 0); c = Vector((0, 0, .058))
-    lathe('alCase', [(0, -.022), (.030, -.0215), (.040, -.017), (.0445, -.008), (.0450, .006), (.0465, .010), (.0480, .0125), (.0480, .0155), (.0465, .0180), (.0425, .0185), (.0405, .0160), (.0400, .0125)], 'red', c, 44, up, **A)
+    lathe('alCase', [(0, -.022), (.030, -.0215), (.040, -.017), (.0445, -.008), (.0450, .006), (.0465, .010), (.0480, .0125), (.0480, .0155), (.0465, .0180), (.0425, .0185), (.0405, .0160), (.0400, .0125)], 'absDark', c, 44, up, **A)
     o = lathe('alDial', [(0, .0128), (.020, .0127), (.0402, .0125)], 'paper', c, 44, up, tint='#f6efdc', **A)
     for i in range(60):
         t = i / 60 * 2 * math.pi; five = i % 5 == 0; L = .0042 if five else .0022
@@ -455,10 +521,10 @@ LAVA = [(0, 0), (.0305, 0), (.0335, .006), (.0362, .022), (.0388, .046), (.0398,
 def lava(c):
     """Lava lamp. The glass is a closed surface of its own: the page fills it with moving wax."""
     c = Vector(c); g = .118
-    lathe('lavaBase', [(0, 0), (.049, 0), (.0515, .0015), (.0520, .005), (.0480, .022), (.0400, .046), (.0335, .068), (.0318, .080), (.0330, .094), (.0365, .110), (.0385, .1185), (.0380, .1205), (.0350, .1195), (0, .116)], 'steel', c, 48, bake='V', tint='#e8b56c')
-    lathe('lavaRing', [(.0322, .0775), (.0338, .079), (.0338, .083), (.0322, .0845)], 'steel', c, 40, bake='V', tint='#8a5a2c')
-    lathe('lavaGlass', LAVA, 'gloss', c + Vector((0, 0, g)), 40, bake='N', live='lava', tint='#e2622a', smooth=70)
-    lathe('lavaCap', [(.0236, 0), (.0240, .001), (.0236, .010), (.0200, .030), (.0168, .044), (.0160, .048), (.0135, .0505), (0, .0512)], 'steel', c + Vector((0, 0, g + .186)), 40, bake='V', tint='#e8b56c', live='mvLavaCap')
+    lathe('lavaBase', [(0, 0), (.049, 0), (.0515, .0015), (.0520, .005), (.0480, .022), (.0400, .046), (.0335, .068), (.0318, .080), (.0330, .094), (.0365, .110), (.0385, .1185), (.0380, .1205), (.0350, .1195), (0, .116)], 'steel', c, 48, bake='V', tint='#3a3735')
+    lathe('lavaRing', [(.0322, .0775), (.0338, .079), (.0338, .083), (.0322, .0845)], 'steel', c, 40, bake='V', tint='#d2561e')
+    lathe('lavaGlass', LAVA, 'gloss', c + Vector((0, 0, g)), 40, bake='N', live='lava', tint='#f06a1c', smooth=70)
+    lathe('lavaCap', [(.0236, 0), (.0240, .001), (.0236, .010), (.0200, .030), (.0168, .044), (.0160, .048), (.0135, .0505), (0, .0512)], 'steel', c + Vector((0, 0, g + .186)), 40, bake='V', tint='#3a3735', live='mvLavaCap')
     lathe('lavaCapIn', [(.0236, 0), (.0222, .0012), (.0190, .030), (.0150, .046), (0, .0475)], 'black', c + Vector((0, 0, g + .186)), 24, bake='V', live='mvLavaCap')
     pivot('mvLavaCap', c + Vector((0, 0, g + .186)))
     lib.lava = (c + Vector((0, 0, g)), LAVA)
@@ -485,99 +551,45 @@ def glasses(M):
 
 
 def bedside(solid):
-    x, y, w, d, h = .90, 1.86, .44, .38, .54
-    # Top with a rounded nosing and two boards glued edge to edge
-    for s, q in ((-1, 1.0), (1, .955)):
-        box('nsTop', (w + .03, (d + .02) / 2 - .0002, .024), (x, y + s * (d + .02) / 4, h - .012), 'honey', .004, 3, tint=(q, q * .99, q * .97))
+    """A walnut block hung on the wall. Its front is one drawer with a finger slot cut in the top edge."""
+    x0, x1, y0, y1, z0, h = .50, .94, 1.665, 2.045, .175, .50; x, y, w, d = (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0; t = .026
+    box('nsTop', (w, d, t), (x, y, h - t / 2), 'walnut', .0035, 3, bake='V' if False else 'A')
+    box('nsBottom', (w, d, t), (x, y, z0 + t / 2), 'walnut', .0035, 3)
     for s in (-1, 1):
-        box('nsBody', (.020, d - .03, .20), (x + s * (w / 2 - .020), y + .005, h - .124), 'honey', .002, grain='y')
-    box('nsBody', (w - .04, .014, .20), (x, y + d / 2 - .012, h - .124), 'honey', .002)
-    for z_ in (h - .220, h - .030):
-        box('nsBody', (w - .04, d - .03, .012), (x, y + .005, z_), 'honey', .002)
+        box('nsSide', (t, d, h - z0 - 2 * t + .001), (x + s * (w - t) / 2, y, (z0 + h) / 2), 'walnut', .0015, 1, grain='z')
+        # Mitred corners show as a fine dark line on the front edge
+        for z_, a in ((h - t / 2, -s), (z0 + t / 2, s)):
+            box('nsMitre', (.0007, .0004, t * 1.38), (x + s * (w - t) / 2, y0 - .0001, z_), 'black', 0, 1, (0, a * math.pi / 4, 0), bake='V')
+    box('nsBack', (w - 2 * t, .010, h - z0 - 2 * t), (x, y1 - .012, (z0 + h) / 2), 'walnut', 0, tint='#8a7a70')
     # The drawer slides out as one piece
-    dz, dy = h - .124, y - d / 2 + .010
+    fh, fw = .267, .382; dz, dy = (z0 + h) / 2, y0 + .012
     V = dict(bake='V', live='mvDrawer')
-    box('nsDrawer', (w - .066, .016, .171), (x, dy, dz), 'honey', .004, 3, **V)
+    bm = sculpted('drawerFront'); bmesh.ops.subdivide_edges(bm, edges=[e for e in bm.edges if e.calc_length() > .09], cuts=3, use_grid_fill=False); bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4]); bm.normal_update()
+    make('nsDrawer', bm, 'walnut', (x, dy, dz), smooth=25, **V)
+    bh = fh - .050; bz = dz - .012; bd = d - .075
     for s in (-1, 1):
-        box('nsDrS', (.010, .27, .095), (x + s * (w / 2 - .042), dy + .143, dz - .014), 'oak', .001, 1, grain='y', **V)
-    box('nsDrB', (w - .084, .010, .095), (x, dy + .275, dz - .014), 'oak', .001, 1, **V)
-    box('nsDrF', (w - .084, .27, .006), (x, dy + .143, dz - .060), 'oak', 0, grain='y', **V)
-    lathe('nsKnob', [(0, .030), (.012, .029), (.018, .022), (.016, .013), (.007, .008), (.008, 0)], 'red', (x, dy - .006, dz), 24, (math.pi / 2, 0, 0), **V)
-    lathe('nsRose', [(0, .0030), (.0125, .0028), (.0145, .0012), (.0145, 0)], 'brass', (x, dy - .0076, dz), 24, (math.pi / 2, 0, 0), **V)
-    pivot('mvDrawer', (x, dy, dz))
-    q = T((x - .075, dy + .12, dz - .0555)) @ R(.12)
-    box('nsNote', (.125, .175, .014), (0, 0, .007), 'cloth', .003, 2, parent=q, tint='#1f5d66', **V)
-    box('nsBand', (.006, .176, .0148), (.046, 0, .007), 'cloth', 0, 1, parent=q, tint='#d8653a', **V)
-    lathe('nsTin', [(0, .030), (.030, .030), (.034, .028), (.034, 0), (0, 0)], 'steel', (x + .10, dy + .19, dz - .057), 32, **V)
-    box('nsShelf', (w - .05, d - .05, .016), (x, y, .13), 'honey', .003)
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            bm = cube(.036, .036, h - .024, .004, 2, (0, 0, (h - .024) / 2))
-            for v in bm.verts:
-                k = 1 - .22 * max(0, 1 - v.co.z / .11)
-                v.co.x *= k; v.co.y *= k
-            make('nsLeg', bm, 'honey', (x + sx * (w / 2 - .022), y + sy * (d / 2 - .022), 0), grain='z')
-    solid('bedside', x - w / 2 - .02, x + w / 2 + .02, y - d / 2 - .02, D / 2, 0, h)
-    # Books on the shelf below, and one being read on top
-    z = .1388; r = random.Random(5)
-    for i, (t, hh, dd, c, sp, a) in enumerate(((.034, .225, .155, '#254b52', 'spine2', 1.50), (.026, .205, .142, '#a5482f', 'spine0', 1.66), (.021, .190, .130, '#c79a45', 'spine1', 1.42), (.016, .175, .118, '#6f8f86', 'spine3', 1.78))):
-        old_book(T((x - .055 + r.uniform(-.008, .008), y - .02, z)) @ R(a), t, hh, dd, c, i + 2, sp, (('#e8dab6', c),) [0] if i == 3 else None); z += t + .0012
-    B = T((x + .088, y - .098, h)) @ R(-.20)
-    old_book(B, .023, .185, .128, '#b6512f', 11, 'spine0', ('#ecdcb4', '#1f5a60'))
-    tube('ribbon', curve([(.010, -.080, .012), (.012, -.096, .0118), (.015, -.106, .006), (.013, -.116, .0012), (.018, -.130, .0010)], 14), .0011, 'cloth', 5, parent=B, bake='V', tint='#2f7d80')
-    glasses(B @ T((.002, -.058, .0246 + .0205)) @ R(.10))
-    # Table lamp: turned ceramic base, pleated linen shade. The light itself stays where the page expects it
-    c = (x + .07, y + .05, h)
-    o = lathe('tlBase', [(0, .0015), (.056, .0015), (.0605, .003), (.0625, .007), (.0605, .013), (.052, .017), (.042, .022), (.034, .034), (.0365, .046), (.045, .066), (.056, .090), (.0615, .113), (.0590, .132), (.050, .152), (.034, .167), (.0185, .177), (.0150, .184), (.0145, .190), (0, .190)], 'ceramic', c, 56, bake='V')
-    # Glaze runs thin over the edges and pools in the hollows
-    dye(o, lambda co, n: mixc('#c9d9cf', '#ffffff', np.clip(.55 + .6 * fuzz(co, 16, 2), 0, 1)) * (1 - .30 * np.exp(-((co[:, 2] - .020) / .010) ** 2))[:, None])
-    lathe('tlCork', [(0, 0), (.055, 0), (.055, .002), (0, .002)], 'black', c, 24, bake='V')
-    lathe('tlNeck', [(.0165, .188), (.0170, .190), (.0170, .1935), (.0130, .1965), (.0085, .1990), (.0085, .207), (.0125, .209), (.0145, .214), (.0145, .246), (.0120, .249), (0, .249)], 'brass', c, 26, bake='V')
-    tube('tlSwitch', [(c[0] + .012, c[1], h + .228), (c[0] + .024, c[1] - .004, h + .228)], .0022, 'brass', 8, bake='V')
-    shade_('tlShade', c, .1215, .0700, .215, .370, 64, .0026)
-    for z_, r_ in ((.2165, .1235), (.3688, .0712)):
-        tube('tlTrim', [(r_ * math.cos(a), r_ * math.sin(a), z_) for a in [2 * math.pi * i / 40 for i in range(41)]], .0024, 'mustard', 5, c, caps=False, bake='V')
-    ring = lambda r_, z_, n_: [(c[0] + r_ * math.cos(a), c[1] + r_ * math.sin(a), h + z_) for a in [2 * math.pi * i / n_ for i in range(n_ + 1)]]
-    tube('tlSpider', ring(.0170, .3560, 16), .0012, 'brass', 6, bake='V', caps=False)
-    for i in range(3):
-        a = i * 2.094 + .4; tube('tlSpider', [(c[0] + .017 * math.cos(a), c[1] + .017 * math.sin(a), h + .356), (c[0] + .0705 * math.cos(a), c[1] + .0705 * math.sin(a), h + .366)], .0011, 'brass', 6, bake='V')
-        tube('tlHarp', [(c[0] + .013 * math.cos(a), c[1] + .013 * math.sin(a), h + .240), (c[0] + .030 * math.cos(a), c[1] + .030 * math.sin(a), h + .290), (c[0] + .017 * math.cos(a), c[1] + .017 * math.sin(a), h + .356)], .0011, 'brass', 6, bake='V')
-    lathe('tlBulb', [(0, .247), (.013, .249), (.0135, .256), (.021, .268), (.0275, .284), (.0265, .300), (.017, .313), (0, .318)], 'shade', c, 22, bake='N', live='bulbBed')
-    lib.lamp2 = Vector((c[0], c[1], h + .285))
-    alarm(T((x - .118, y - .098, h)) @ R(.30))
-    lava((x - .150, y + .110, h))
-    # Phone lead: over the back edge, down the wall to a plug
-    px = x - .32; back = D / 2 - .012
-    box('bsSocket', (.080, .008, .120), (px, back - .004, .300), 'absLight', .003, 3, bake='V')
-    box('bsPlug', (.044, .030, .052), (px, back - .023, .312), 'absLight', .006, 3, bake='V', tint='#f2f0ea')
-    lead = curve([(px, back - .023, .286), (px + .002, back - .025, .262), (px + .030, back - .020, .235), (px + .085, back - .014, .30), (px + .118, back - .013, .43), (px + .128, y + d / 2 + .016, h - .004), (px + .134, y + d / 2 + .004, h + .0030), (px + .155, y + .165, h + .0019), (px + .235, y + .122, h + .0018), (px + .285, y + .030, h + .0018), (px + .262, y - .040, h + .0018), (px + .282, y - .080, h + .0018), (px + .290, y - .140, h + .0019)], 78)
-    tube('bsLead', lead, .0017, 'absLight', 6, bake='V')
-    q = T(lead[-1]) @ R(-.60)
-    box('bsTip', (.019, .0074, .0046), (.0085, 0, .0006), 'absLight', .0015, 2, parent=q, bake='V'); box('bsTipM', (.0070, .0066, .0021), (.0205, 0, .0006), 'steel', .0008, 1, parent=q, bake='V')
-    # The lamp's own flex
-    tube('tlFlex', curve([(c[0], c[1] + .058, h + .006), (c[0] - .01, c[1] + .085, h + .0035), (c[0] - .022, y + d / 2 + .010, h + .0035), (c[0] - .026, y + d / 2 + .022, h - .02), (c[0] - .10, back - .010, .36), (px + .070, back - .010, .20), (px + .03, back - .016, .165)], 40), .0026, 'cloth', 7, bake='V', tint='#c99a48')
-
-
-def shade_(name, c, r0, r1, z0, z1, pleats, deep, live='shade', rows=8):
-    """A lampshade in knife pleats: each fold has a long face and a short one, and no two are quite alike."""
-    seg = pleats * 3; bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0'); r = random.Random(pleats); g = []
-    jit = [r.uniform(-.22, .22) for _ in range(pleats + 1)]; jit[-1] = jit[0]; dep = [r.uniform(.75, 1.2) for _ in range(pleats)]
-    ang = []
-    for p in range(pleats):
-        for q, o in ((0, 0), (.62, 1), (.80, .15)):
-            j = jit[p] * (1 - q) + jit[p + 1] * q
-            ang.append(((p + q + j * .5) / pleats * 2 * math.pi, o * dep[p]))
-    for j in range(rows + 1):
-        t = j / rows; R_ = r0 + (r1 - r0) * t; k = deep * (1 - .35 * t)
-        g.append([bm.verts.new(((R_ + k * (o - .5) - .0010 * math.sin(math.pi * t)) * math.cos(a), (R_ + k * (o - .5) - .0010 * math.sin(math.pi * t)) * math.sin(a), z0 + (z1 - z0) * t)) for a, o in ang])
-    for j in range(rows):
-        for i in range(seg):
-            q = (i + 1) % seg
-            f = bm.faces.new((g[j][i], g[j][q], g[j + 1][q], g[j + 1][i]))
-            for lp, (a, b) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))):
-                lp[l].uv = (a / seg * 6.28 * r0 * 1.3, b / rows * (z1 - z0))
-    bm.normal_update()
-    return make(name, bm, 'shade', c, uv=None, recalc=False, bake='V', smooth=24, live=live)
+        box('nsDrS', (.011, bd, bh), (x + s * (fw / 2 - .010), dy + .009 + bd / 2, bz), 'oak', .001, 1, grain='y', **V)
+    box('nsDrB', (fw - .031, .010, bh), (x, dy + bd, bz), 'oak', .001, 1, **V); box('nsDrFr', (fw - .031, .010, bh), (x, dy + .016, bz), 'oak', .001, 1, **V)
+    box('nsDrF', (fw - .031, bd - .01, .006), (x, dy + .009 + bd / 2, bz - bh / 2 + .010), 'oak', 0, grain='y', **V)
+    pivot('mvDrawer', (x, dy, dz)); fl = bz - bh / 2 + .0132
+    # In it: a notebook, a tin, a pencil and a coil of lead
+    q = T((x - .075, dy + .150, fl)) @ R(.12)
+    box('nsNote', (.125, .175, .014), (0, 0, .007), 'cloth', .003, 2, parent=q, tint=CHAR, **V); box('nsBand', (.006, .176, .0148), (.046, 0, .007), 'cloth', 0, 1, parent=q, tint='#d2561e', **V)
+    lathe('nsTin', [(0, .030), (.030, .030), (.034, .028), (.034, 0), (0, 0)], 'steel', (x + .095, dy + .215, fl), 28, **V)
+    tube('nsPencil', [(x + .03, dy + .05, fl + .004), (x + .135, dy + .105, fl + .004)], .0036, 'gloss', 6, tint='#d2561e', **V)
+    tube('nsCoil', [(x + .085 + (.028 + .002 * math.sin(i)) * math.cos(i * .5), dy + .120 + .026 * math.sin(i * .5), fl + .0025 + .0012 * (i // 12)) for i in range(38)], .0022, 'absLight', 5, **V)
+    solid('bedside', x0 - .01, x1 + .01, y0 - .01, 2.10, 0, h)
+    # A book being read, glasses on it
+    B = T((x + .098, y - .080, h)) @ R(-.24)
+    old_book(B, .024, .190, .130, '#383a3d', 11, 'spine0', ('#e6dac6', '#c8551f'))
+    tube('ribbon', curve([(.010, -.080, .012), (.012, -.096, .0118), (.015, -.106, .006), (.013, -.116, .0012), (.018, -.130, .0010)], 14), .0011, 'cloth', 5, parent=B, bake='V', tint='#c8551f')
+    glasses(B @ T((.002, -.058, .0256 + .0205)) @ R(.10))
+    alarm(T((x - .110, y - .105, h)) @ R(.30))
+    lava((x - .130, y + .098, h))
+    # A phone lead: up behind the top, across it to where the phone will lie
+    lead = curve([(x + .175, y1 - .004, h - .06), (x + .172, y1 - .002, h + .001), (x + .160, y1 - .025, h + .0022), (x + .100, y1 - .075, h + .0019), (x + .020, y1 - .085, h + .0019), (x - .010, y1 - .150, h + .0019), (x + .015, y1 - .215, h + .0019), (x - .005, y1 - .285, h + .0019)], 54)
+    tube('bsLead', lead, .0017, 'black', 6, bake='V'); q = T(lead[-1]) @ R(-1.75)
+    box('bsTip', (.019, .0074, .0046), (.0085, 0, .0006), 'absDark', .0015, 2, parent=q, bake='V'); box('bsTipM', (.0070, .0066, .0021), (.0205, 0, .0006), 'steel', .0008, 1, parent=q, bake='V')
 
 
 # ---------------------------------------------------------------- plants
@@ -614,8 +626,9 @@ def saucer(c, r, z, mat, tint=None):
 def snake_plant(solid):
     """Three crowns grown from one root: in each, stiff leaves rise in opposite pairs, the old ones outside and leaning."""
     c = Vector((-2.13, -1.02, 0)); z0 = .0062
-    saucer(c, .150, 0, 'terracotta')
-    lathe('bigPot', [(0, 0), (.108, 0), (.114, .003), (.117, .010), (.146, .245), (.148, .250), (.1555, .254), (.158, .259), (.158, .288), (.1555, .2925), (.1500, .2940), (.1445, .2925), (.142, .286), (.139, .252), (.136, .235), (0, .230)], 'ceramic', c + Vector((0, 0, z0)), 60, bake='V')
+    saucer(c, .150, 0, 'potStone', '#c9c4bc')
+    pot = lathe('bigPot', [(0, 0), (.108, 0), (.114, .003), (.117, .010), (.146, .245), (.148, .250), (.1555, .254), (.158, .259), (.158, .288), (.1555, .2925), (.1500, .2940), (.1445, .2925), (.142, .286), (.139, .252), (.136, .235), (0, .230)], 'potStone', c + Vector((0, 0, z0)), 60, bake='V', tint='#c9c5be')
+    dye(pot, lambda co, n: np.array(lin('#cfcac2')) * (1 + .30 * fuzz(co, 11, 3) + .16 * fuzz(co, 46, 5) - .22 * np.exp(-(co[:, 2] / .035) ** 2))[:, None])      # cast in a mould: clouds, and damp rising from the saucer
     soil(c, .1385, .262, 4, 64, .010)
     r = random.Random(21); k = 0
     for cx, cy, n, a0, tall in ((-.030, .034, 9, .4, .86), (.052, -.022, 6, 1.5, .68), (-.050, -.056, 4, 2.6, .42)):
@@ -719,9 +732,9 @@ def look(p, fwd, up):
 
 def pothos():
     """Trailing from the wall shelf. Stems kink at every node; leaves alternate, each on its own stalk, blade hung to face the room."""
-    c = Vector((-.815, D / 2 - .105, 1.674)); top = c.z + .1
-    saucer(c, .066, 0, 'terracotta')
-    lathe('hangPot', [(0, .0058), (.046, .0058), (.050, .008), (.0525, .014), (.0625, .092), (.0665, .0945), (.0695, .098), (.0700, .114), (.0680, .1165), (.0635, .1160), (.0610, .104), (.0580, .088), (0, .086)], 'terracotta', c, 44, bake='V')
+    c = Vector((-.62, 1.98, 2.055)); top = c.z + .1
+    saucer(c, .066, 0, 'absDark')
+    lathe('hangPot', [(0, .0058), (.046, .0058), (.050, .008), (.0525, .014), (.0625, .092), (.0665, .0945), (.0695, .098), (.0700, .114), (.0680, .1165), (.0635, .1160), (.0610, .104), (.0580, .088), (0, .086)], 'potStone', c, 44, bake='V')
     soil(c, .0600, .101, 8, 30, .006)
     r = random.Random(17); sw = dict(sway=.004, swayTop=top)
     def stem(pts, n):
@@ -733,7 +746,7 @@ def pothos():
     vines = [(-2.75, .46, -.035), (-2.35, .28, -.02), (-2.0, .52, -.01), (-1.65, .30, .01), (-1.35, .60, .02), (-1.0, .40, .035), (-.55, .29, .03), (-.15, .47, .03), (.5, .12, .02)]
     for v, (a, L, dr) in enumerate(vines):
         dx, dy = math.cos(a), math.sin(a); fr = dy < -.35
-        out = Vector((dx * (.085 if fr else .10), 0, 0)); yo = min(-.120, dy * .13) if fr else dy * .05
+        out = Vector((dx * (.085 if fr else .10), 0, 0)); yo = min(-.142, dy * .15) if fr else dy * .05
         P_ = [c + Vector((dx * .022, dy * .022, .102)), c + Vector((dx * .050, dy * .050, .135 + r.uniform(0, .012))), c + Vector((dx * .084, max(yo, dy * .095), .120)), c + Vector((dx * .100, yo - .004, .058))]
         k = max(2, round(L / .13))
         for q in range(1, k + 1):
@@ -770,7 +783,7 @@ def succulent():
     """An echeveria on the desk: thick leaves in a tight spiral, tips blushed by the sun, two offsets at its foot."""
     from room import DESK
     c = Vector((-1.745, 1.93, DESK))
-    lathe('sucPot', [(0, 0), (.038, 0), (.0405, .002), (.0425, .008), (.0495, .066), (.0500, .070), (.0500, .0755), (.0488, .0770), (.0460, .0768), (.0445, .0740), (.0432, .064), (0, .062)], 'ceramicW', c, 44, bake='V')
+    lathe('sucPot', [(0, 0), (.038, 0), (.0405, .002), (.0425, .008), (.0495, .066), (.0500, .070), (.0500, .0755), (.0488, .0770), (.0460, .0768), (.0445, .0740), (.0432, .064), (0, .062)], 'potStone', c, 44, bake='V')
     soil(c, .0436, .0665, 12, 34, .003)
     r = random.Random(2)
     def rosette(p, n, size, s0):
@@ -793,16 +806,17 @@ def succulent():
 
 def potted(solid=None):
     """What the scanned plant on the record shelf stands in, and a leaf it has dropped."""
-    c = Vector((1.99, -D / 2 + .21, .8155)); r = random.Random(3)
-    M = T(c + Vector((-.115, .085, .0030))) @ R(2.2) @ R(.10, 'X')
+    c = Vector((1.135, -D / 2 + .150, .800)); r = random.Random(3)
+    M = T(c + Vector((.045, .130, .0030))) @ R(2.2) @ R(.10, 'X')
     heart('fallen', .046, .030, M, '#a07a35', '#c9a24e', r, .15, .22, dry=2)
+    solid('plantPot', c.x - .16, c.x + .16, c.y - .16, 2.10, 0, .70)
 
 
-# ---------------------------------------------------------------- pouf, lantern
+# ---------------------------------------------------------------- pouf, pendants, wall lamp
 
 def pouf(solid):
     """Hand-knitted with cord as thick as a finger: every stitch is there, in rows that draw in to the middle."""
-    c = Vector((-1.35, -.75, 0)); r = random.Random(6)
+    c = Vector((-1.74, -.205, 0)); r = random.Random(6)
     prof = curve([(.150, 0, .006), (.205, 0, .020), (.246, 0, .075), (.262, 0, .150), (.250, 0, .228), (.212, 0, .286), (.150, 0, .316), (.080, 0, .326), (.030, 0, .318)], 80)
     d = [0]
     for a, b in zip(prof, prof[1:]):
@@ -820,7 +834,7 @@ def pouf(solid):
         for i in range(40):
             bm.faces.new((g[j][i], g[j][(i + 1) % 40], g[j + 1][(i + 1) % 40], g[j + 1][i]))
     bm.faces.new(g[-1]); bm.normal_update()
-    make('poufIn', bm, 'knitWarm', c, bake='V', smooth=80, tint='#7a4a2c')
+    make('poufIn', bm, 'cloth', c, bake='V', smooth=80, tint='#1c1b1c')
     V, F, U, C = [], [], [], []
     rows, n0 = 19, 40; hgt = d[-1] / rows; nl, nw = 3, 3
     for j in range(1, rows):
@@ -841,94 +855,135 @@ def pouf(solid):
     V = np.array([tuple(v) for v in V]); F = np.array(F); U = np.array(U)
     f = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 3]] - V[F[:, 0]]); m = V[F].mean(1); out = m - np.array([0, 0, .16]); fl = (f * out).sum(1) < 0
     F[fl] = F[fl][:, ::-1]; U[fl] = U[fl][:, ::-1]
-    cloth('poufKnit', V + np.array(c), F, U, 'cloth', tint='#d07a45', col=np.array(C)[F][..., None].repeat(3, -1), smooth=70)
+    cloth('poufKnit', V + np.array(c), F, U, 'cloth', tint='#4b484a', col=np.array(C)[F][..., None].repeat(3, -1), smooth=70)
     # The middle is drawn shut with a knot
     top = P_(0, d[-1]).z
-    lathe('poufEye', [(0, .006), (.016, .005), (.030, .001), (.036, -.006)], 'cloth', c + Vector((0, 0, top - .001)), 22, bake='V', tint='#b9683a')
+    lathe('poufEye', [(0, .006), (.016, .005), (.030, .001), (.036, -.006)], 'cloth', c + Vector((0, 0, top - .001)), 22, bake='V', tint='#3a383a')
     for i in range(3):
-        a = i * 1.05; tube('poufKnot', [Vector((.017 * math.cos(a) * s, .017 * math.sin(a) * s, .005 + .0075 * (1 - s * s) + .002 * i)) for s in (-1, -.6, 0, .6, 1)], .0050, 'cloth', 8, c + Vector((0, 0, top)), bake='V', tint='#d07a45')
+        a = i * 1.05; tube('poufKnot', [Vector((.017 * math.cos(a) * s, .017 * math.sin(a) * s, .005 + .0075 * (1 - s * s) + .002 * i)) for s in (-1, -.6, 0, .6, 1)], .0050, 'cloth', 8, c + Vector((0, 0, top)), bake='V', tint='#4b484a')
     solid('pouf', c.x - .25, c.x + .25, c.y - .25, c.y + .25, 0, .32)
 
 
 def pendant():
-    """Paper lantern over a spiral of wire. export.py finds its paper by distance from light.LANTERN, so it keeps its size."""
-    c = Vector((.55, -.25, H)); z = H - .43
-    lathe('rose', [(0, 0), (.052, 0), (.055, -.002), (.055, -.010), (.050, -.016), (.030, -.024), (.012, -.030), (.0075, -.038), (0, -.038)], 'joinery', c, 40, bake='V')
-    tube('flex', curve([(c.x, c.y, H - .034), (c.x + .0015, c.y, H - .12), (c.x - .001, c.y, H - .20), (c.x, c.y, H - .262)], 12), .0031, 'mustard', 8, bake='V')
-    seg, turns, sub, RR = 56, 15, 3, .188; N = turns * sub; r = random.Random(4)
-    bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0'); g = []
-    crease = [r.uniform(-1, 1) for _ in range(seg)]
-    for j in range(N + 1):
-        a = math.pi * (.070 + .860 * j / N); q = math.sin(math.pi * ((j / sub) % 1)); row = []
-        for i in range(seg):
-            # Paper pulls in between the hoops of wire, and has fine upright creases from being folded flat
-            puff = (-.0034 + .0012 * crease[i]) * q; th = 2 * math.pi * i / seg; rad = (RR + puff) * math.sin(a) ** .94 * (1 + .004 * math.sin(th * 2 + a * 3))
-            row.append(bm.verts.new((rad * math.cos(th), rad * math.sin(th), -(RR + puff) * .97 * math.cos(a))))
-        g.append(row)
-    for j in range(N):
-        for i in range(seg):
-            f = bm.faces.new((g[j][i], g[j][(i + 1) % seg], g[j + 1][(i + 1) % seg], g[j + 1][i]))
-            for lp, (u, v) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))):
-                lp[l].uv = (u / seg * 1.1, v / N * .55)
-    bm.normal_update()
-    make('lantern', bm, 'paper', (c.x, c.y, z), uv=None, recalc=False, bake='V', smooth=26, tint='#f5ecd9')
-    for z_, r_ in ((-RR * .97 * math.cos(math.pi * .070), RR * math.sin(math.pi * .070) ** .94), (-RR * .97 * math.cos(math.pi * .93) , RR * math.sin(math.pi * .93) ** .94)):
-        tube('lanternHoop', [(r_ * math.cos(a), r_ * math.sin(a), z_) for a in [2 * math.pi * i / 28 for i in range(29)]], .0016, 'steel', 6, (c.x, c.y, z), caps=False, bake='V')
-    top = z + RR * .97 * math.cos(math.pi * .07)
-    for s in (-1, 1):
-        tube('lanternWire', [(c.x + s * RR * math.sin(math.pi * .07) ** .94, c.y, top), (c.x + s * .012, c.y, top + .012), (c.x, c.y, top + .012)], .0013, 'steel', 6, bake='V')
-    lathe('lanternHolder', [(0, .060), (.006, .058), (.0105, .050), (.0165, .044), (.0175, .040), (.0175, .004), (.0160, 0), (0, 0)], 'black', (c.x, c.y, top - .028), 20, bake='V')
+    """Two glass globes, one under the other, on a black cord over the bedside. The page draws the globes lit."""
+    x, y, r = .775, 1.835, .064; zs = (1.015, 1.158)
+    lathe('pendRose', [(0, 0), (.050, 0), (.050, -.020), (.047, -.0235), (.010, -.0245), (.0075, -.034), (0, -.034)], 'absDark', (x, y, H), 40, bake='V')
+    cap = zs[1] + r - .006
+    tube('pendCord', curve([(x, y, H - .030), (x + .0020, y, H - .45), (x - .0012, y, H - .95), (x, y, cap + .088)], 16), .0029, 'cloth', 7, bake='V', tint='#1a191a')
+    lathe('pendCap', [(0, .092), (.0060, .092), (.0075, .084), (.0085, .080), (.0310, .079), (.0335, .0765), (.0335, .0050), (.0325, .0020), (.0300, 0), (0, .002)], 'absDark', (x, y, cap), 36, bake='V')
+    for i, z in enumerate(zs):
+        n = 16; pr = [(r * math.sin(math.pi * j / n), -r * math.cos(math.pi * j / n)) for j in range(n + 1)]; pr[0] = (0, -r); pr[-1] = (0, r)
+        lathe('globe', pr, 'gloss', (x, y, z), 32, bake='N', live='globe', tint='#fff1da', smooth=80)
+        lib.globes.append((x, y, z, r))
+    # The collar that joins them
+    mid = (zs[0] + zs[1]) / 2; g = (zs[1] - zs[0]) / 2 - r
+    lathe('pendCollar', [(0, g + .010), (.0150, g + .010), (.0195, g + .006), (.0205, g + .003), (.0205, -g - .003), (.0195, -g - .006), (.0150, -g - .010), (0, -g - .010)], 'absDark', (x, y, mid), 28, bake='V')
+    lib.lamp2 = Vector((x, y, zs[0]))
+
+
+def wall_lamp():
+    """A black arm lamp on the concrete by the headboard: sprung arms, a cone shade, its lead hanging where it likes."""
+    k = dict(bake='V'); base = Vector((2.335, 2.050, 1.225)); X = lambda p: Vector(p)
+    lathe('wlPlate', [(0, .014), (.030, .0135), (.038, .010), (.040, .003), (.040, 0)], 'absDark', base, 30, (math.pi / 2, 0, 0), **k)
+    tube('wlStub', [base - Vector((0, .010, 0)), base - Vector((0, .062, 0))], .0085, 'absDark', 12, **k)
+    a = base - Vector((0, .055, 0)); b = Vector((2.300, 1.925, 1.590)); c = Vector((2.035, 1.700, 1.475)); head = c + Vector((-.028, -.026, -.030))
+    def arm(p, q, sep):
+        d = (q - p).normalized(); side = d.cross(Vector((0, 0, 1))).normalized(); up = side.cross(d).normalized()
+        for s in (-1, 1):
+            tube('wlRod', [p + up * s * sep * .5, q + up * s * sep * .5], .0036, 'absDark', 7, **k)
+        for e in (p, q):         # joint plates either side, with a knurled knob
+            for s in (-1, 1):
+                m = look(e + side * s * .0075, side * s, up)
+                lathe('wlPlateS', [(0, .0025), (.0165, .0022), (.0180, 0), (.0165, -.001)], 'absDark', (0, 0, 0), 18, (-math.pi / 2, 0, 0), parent=m, **k)
+            lathe('wlKnob', [(0, .017), (.0075, .0165), (.0085, .014), (.0085, .004), (.005, .002)], 'steel', (0, 0, 0), 12, (-math.pi / 2, 0, 0), parent=look(e + side * .008, side, up), tint='#55514d', **k)
+        n = 60; L_ = (q - p).length; p0, p1 = .10, .46      # the spring
+        tube('wlSpring', [p + d * (L_ * (p0 + (p1 - p0) * i / n)) + (side * math.cos(i * 1.257) + up * math.sin(i * 1.257)) * .0050 for i in range(n + 1)], .0009, 'steel', 4, **k)
+        tube('wlHook', [p + up * sep * .5, p + d * L_ * p0], .0011, 'steel', 5, **k); tube('wlHook', [p + d * L_ * p1, p + d * L_ * .62, p + d * L_ * .64 - up * sep * .5], .0011, 'steel', 5, **k)
+    arm(a, b, .020); arm(b, c, .020)
+    ax = Vector((-.34, -.30, -.90)).normalized(); m = look(head, ax, Vector((0, 0, 1)))
+    lathe('wlShade', [(.0165, -.052), (.0200, -.050), (.0215, -.030), (.0225, .000), (.0300, .016), (.0480, .052), (.0660, .094), (.0672, .098), (.0655, .0985), (.0465, .053), (.0285, .018), (.0205, .002), (0, .000)], 'absDark', (0, 0, 0), 36, (-math.pi / 2, 0, 0), parent=m, smooth=50, **k)
+    lathe('wlBulb', [(0, .072), (.012, .070), (.0215, .060), (.0240, .048), (.0200, .032), (.0130, .018), (.0120, .002)], 'ceramicW', (0, 0, 0), 18, (-math.pi / 2, 0, 0), parent=m, **k)
+    tube('wlNeck', [c, head - ax * .040], .0050, 'absDark', 8, **k)
+    lathe('wlSwitch', [(0, .010), (.004, .0095), (.0048, .006), (.0040, 0)], 'steel', head - ax * .050, 10, tuple(ax.to_track_quat('-Z', 'Y').to_euler()), **k)
+    y = 2.043
+    tube('wlLead', curve([head - ax * .050, c + Vector((.020, .015, .020)), (c + b) / 2 + Vector((0, 0, -.034)), b + Vector((.012, -.006, -.012)), (a + b) / 2 + Vector((.026, 0, -.02)), a + Vector((.030, .010, -.05)), Vector((2.395, y, 1.10)), Vector((2.415, y, .95)), Vector((2.445, y, .70)), Vector((2.452, y, .45))], 54), .0024, 'black', 6, **k)
 
 
 # ---------------------------------------------------------------- reading corner
 
 def lamp(solid):
-    """Floor lamp between the door and the window."""
+    """Slim black floor lamp between the door and the window, with a linen drum."""
     c = Vector((-2.23, -1.78, 0))
-    lathe('flBase', [(0, .030), (.022, .030), (.060, .0285), (.112, .0225), (.132, .0165), (.141, .0105), (.143, .006), (.141, .002), (.136, 0), (0, 0)], 'walnut', c, 64, bake='V')
-    lathe('flCollar', [(.0088, .062), (.0120, .060), (.0135, .054), (.0125, .046), (.0165, .040), (.0230, .034), (.0245, .0305), (.0245, .0285)], 'brass', c, 30, bake='V')
-    tube('flStem', [(c.x, c.y, .03), (c.x, c.y, .40), (c.x, c.y, .80)], .0082, 'brass', 16, bake='V')
-    lathe('flJoint', [(.0082, 0), (.0105, .001), (.0115, .005), (.0105, .0085), (.0112, .010), (.0112, .018), (.0100, .0195), (.0080, .020)], 'brass', c + Vector((0, 0, .790)), 24, bake='V')
-    tube('flStem', [(c.x, c.y, .80), (c.x, c.y, 1.10), (c.x, c.y, 1.352)], .0074, 'brass', 16, bake='V')
-    lathe('flSocket', [(.0074, 0), (.0135, .002), (.0165, .007), (.0170, .012), (.0150, .015), (.0155, .040), (.0140, .044), (0, .044)], 'brass', c + Vector((0, 0, 1.334)), 24, bake='V')
+    lathe('flBase', [(0, .0165), (.0120, .0165), (.128, .0150), (.1345, .0128), (.1360, .0095), (.1360, .0025), (.1340, 0), (0, 0)], 'absDark', c, 56, bake='V')
+    lathe('flCollar', [(.0062, .046), (.0100, .044), (.0112, .040), (.0112, .0190), (.0140, .0165)], 'absDark', c, 24, bake='V')
+    tube('flStem', [(c.x, c.y, z) for z in (.016, .35, .70, 1.05, 1.352)], .0062, 'absDark', 12, bake='V')
+    lathe('flSocket', [(.0062, 0), (.0120, .002), (.0150, .007), (.0150, .040), (.0135, .044), (0, .044)], 'absDark', c + Vector((0, 0, 1.334)), 20, bake='V')
     lathe('flBulb', [(0, 1.374), (.0135, 1.376), (.0140, 1.384), (.0215, 1.398), (.0300, 1.416), (.0290, 1.436), (.019, 1.454), (0, 1.461)], 'shade', c, 24, bake='N', live='bulbFloor')
-    # Harp and spider carry the shade; the finial screws it down
     for s in (-1, 1):
-        tube('flHarp', curve([(c.x + s * .014, c.y, 1.350), (c.x + s * .046, c.y, 1.385), (c.x + s * .056, c.y, 1.440), (c.x + s * .040, c.y, 1.520), (c.x, c.y, 1.566)], 16), .0017, 'brass', 7, bake='V')
+        tube('flHarp', curve([(c.x + s * .014, c.y, 1.350), (c.x + s * .046, c.y, 1.385), (c.x + s * .056, c.y, 1.440), (c.x + s * .040, c.y, 1.520), (c.x, c.y, 1.566)], 16), .0017, 'steel', 7, bake='V')
+    r0, r1, z0, z1 = .196, .178, 1.325, 1.580
     for k in range(3):
         a = k * 2.094 + .3
-        tube('flArm', [(c.x, c.y, 1.568), (c.x + .06 * math.cos(a), c.y + .06 * math.sin(a), 1.568), (c.x + .1495 * math.cos(a), c.y + .1495 * math.sin(a), 1.580)], .0019, 'brass', 7, bake='V')
-    lathe('flFinial', [(0, .030), (.0040, .0285), (.0068, .0235), (.0060, .0180), (.0030, .0145), (.0062, .0120), (.0090, .0080), (.0082, .0040), (.0110, .0015), (.0110, 0)], 'brass', c + Vector((0, 0, 1.567)), 22, bake='V')
-    shade_('flShade', c, .2135, .1490, 1.320, 1.585, 78, .0036, rows=10)
-    for z0, r_ in ((1.3215, .2165), (1.5838, .1512)):
-        tube('flTrim', [(r_ * math.cos(a), r_ * math.sin(a), z0) for a in [2 * math.pi * i / 44 for i in range(45)]], .0030, 'mustard', 5, c, caps=False, bake='V')
-    # Pull chain: beads, then a turned drop
-    p = c + Vector((.050, .060, 0)); n = 26; bm = bmesh.new()
+        tube('flArm', [(c.x, c.y, 1.568), (c.x + .06 * math.cos(a), c.y + .06 * math.sin(a), 1.568), (c.x + (r1 - .001) * math.cos(a), c.y + (r1 - .001) * math.sin(a), 1.577)], .0019, 'steel', 7, bake='V')
+    lathe('flFinial', [(0, .016), (.0060, .015), (.0072, .010), (.0060, .003), (.0100, .0015), (.0100, 0)], 'absDark', c + Vector((0, 0, 1.567)), 18, bake='V')
+    # The drum: linen on a stiff lining, with the lap where it was glued
+    n = 60; bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0'); g = []
+    for j in range(8):
+        t = j / 7; row = []
+        for i in range(n):
+            a = 2 * math.pi * i / n; rr = r0 + (r1 - r0) * t + (.0012 if i in (0, 1, 2) else 0) + .0008 * math.sin(a * 3 + 1); row.append(bm.verts.new((rr * math.cos(a), rr * math.sin(a), z0 + (z1 - z0) * t)))
+        g.append(row)
+    for j in range(7):
+        for i in range(n):
+            q = (i + 1) % n; f = bm.faces.new((g[j][i], g[j][q], g[j + 1][q], g[j + 1][i]))
+            for lp, (u, v) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))):
+                lp[l].uv = (u / n * 6.28 * r0, v / 7 * (z1 - z0))
+    bm.normal_update(); make('flShade', bm, 'shade', c, uv=None, recalc=False, bake='V', smooth=60, live='shade')
+    for z_, r_ in ((z0 + .001, r0), (z1 - .001, r1)):
+        tube('flTrim', [(r_ * math.cos(a), r_ * math.sin(a), z_) for a in [2 * math.pi * i / 44 for i in range(45)]], .0024, 'cloth', 5, c, caps=False, bake='V', tint='#2b2a2b')
+    # Pull chain: beads, then a small drop
+    p = c + Vector((.050, .060, 0)); n = 20; bm = bmesh.new()
     for i in range(n):
         bmesh.ops.create_icosphere(bm, subdivisions=1, radius=.0021, matrix=T(p + Vector((0, 0, 1.392 - i * .0072))))
-    make('flChain', bm, 'brass', bake='V', smooth=80)
-    tube('flChainW', [(c.x + .013, c.y + .013, 1.378), (p.x, p.y, 1.392), (p.x, p.y, 1.202)], .0006, 'brass', 4, bake='V')
-    lathe('flPull', [(0, .026), (.0028, .025), (.0032, .021), (.0055, .016), (.0066, .009), (.0050, .002), (0, 0)], 'walnut', p + Vector((0, 0, 1.180)), 16, bake='V')
-    # Flex along the skirting, with a foot switch
-    tube('flFlex', curve([(c.x - .02, c.y + .135, .010), (c.x - .06, c.y + .19, .0035), (c.x - .10, c.y + .30, .0035), (c.x - .165, c.y + .48, .0035), (c.x - .20, c.y + .62, .0035), (c.x - .215, c.y + .74, .0035)], 30), .0030, 'cloth', 7, bake='V', tint='#6b4a33')
+    make('flChain', bm, 'steel', bake='V', smooth=80)
+    tube('flChainW', [(c.x + .013, c.y + .013, 1.378), (p.x, p.y, 1.392), (p.x, p.y, 1.245)], .0006, 'steel', 4, bake='V')
+    lathe('flPull', [(0, .026), (.0036, .025), (.0040, .021), (.0040, .004), (.0030, 0), (0, 0)], 'timber', p + Vector((0, 0, 1.224)), 12, bake='V')
+    # Flex along the skirting
+    tube('flFlex', curve([(c.x - .02, c.y + .130, .010), (c.x - .06, c.y + .19, .0035), (c.x - .10, c.y + .30, .0035), (c.x - .165, c.y + .48, .0035), (c.x - .20, c.y + .62, .0035), (c.x - .215, c.y + .74, .0035)], 30), .0030, 'black', 7, bake='V')
     lib.floorLamp = c + Vector((0, 0, 1.43))
     solid('floorLamp', c.x - .14, c.x + .14, c.y - .14, c.y + .14, 0, 1.6)
 
 
 def side_table(solid):
-    """Round table with a deck of cards, a book and a mug."""
+    """A slice of trunk on three bent rods, with a deck of cards, a book and a mug."""
     from room import P
-    t, h = Vector((-1.98, -1.36, 0)), .50
-    lathe('rtTop', [(0, h - .0235), (.140, h - .0235), (.158, h - .0215), (.172, h - .0165), (.1790, h - .0095), (.1800, h - .0055), (.1785, h - .0018), (.1750, h), (0, h)], 'honey', t, 72, bake='V')
-    lathe('rtBoss', [(0, 0), (.108, 0), (.112, .003), (.112, .018), (0, .018)], 'honey', t + Vector((0, 0, h - .0412)), 40, bake='V')
+    t, h = Vector((-1.98, -1.36, 0)), .50; q = P['stump']; r = random.Random(12)
+    n = 48; rad = [.176 + .007 * math.sin(2 * math.pi * i / n * 2 + .7) + .005 * math.sin(2 * math.pi * i / n * 5 + 2) + r.uniform(-.0012, .0012) for i in range(n)]
+    bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0'); prof = [(.86, -.062), (.965, -.062), (.995, -.056), (1.004, -.040), (1.0, -.018), (.994, -.005), (.975, 0), (.62, 0), (.28, 0)]; g = []
+    for k, z in prof:
+        g.append([bm.verts.new((rad[i] * k * math.cos(2 * math.pi * i / n), rad[i] * k * math.sin(2 * math.pi * i / n), h + z + (.0012 * noise.noise(Vector((i * .4, k * 9, 1))) if z < -.01 else 0))) for i in range(n)])
+    mid = bm.verts.new((0, 0, h)); per = [2 * math.pi * i / n for i in range(n + 1)]
+    pol = lambda k, i: (q[0] + (q[2] - q[0]) * (.5 + .49 * k * math.cos(per[i])), q[1] + (q[3] - q[1]) * (.5 + .49 * k * math.sin(per[i]))); pk = P['plank2']
+    for j in range(len(prof) - 1):
+        for i in range(n):
+            m = (i + 1) % n; f = bm.faces.new((g[j][i], g[j][m], g[j + 1][m], g[j + 1][i])); side = 0 < j < 5
+            for lp, (a, b) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))):
+                lp[l].uv = (pk[0] + (pk[2] - pk[0]) * (.10 + .5 * a / n), pk[1] + (pk[3] - pk[1]) * (.5 + 3 * prof[b][1])) if side else pol(min(1, prof[b][0]), a)
+    for i in range(n):
+        f = bm.faces.new((g[-1][i], g[-1][(i + 1) % n], mid))
+        for lp, uv in zip(f.loops, (pol(.28, i), pol(.28, i + 1), pol(0, 0))):
+            lp[l].uv = uv
+    f = bm.faces.new(g[0][::-1])
+    for lp in f.loops:
+        lp[l].uv = (q[0] + .001, q[1] + .001)
+    bm.normal_update(); o = make('rtTop', bm, 'timber', t, uv=None, recalc=False, bake='V', smooth=40)
+    dye(o, lambda co, n_: np.where((np.hypot(co[:, 0], co[:, 1]) > .160) & (co[:, 2] < h - .004), .62, 1.0)[:, None].repeat(3, 1))      # the darker skin under the bark
     for k in range(3):
-        a = k * 2.094 + .5; d = Vector((math.cos(a), math.sin(a), 0))
-        tube('rtLeg', [t + d * q[0] + Vector((0, 0, q[1])) for q in ((.082, h - .025), (.088, h - .08), (.103, .33), (.124, .16), (.146, .012), (.1475, 0))], lambda q: .0128 + .0028 * math.sin(math.pi * min(1, q * 1.5)) - .0052 * q, 'honey', 14, bake='V')
-        # The leg comes right through the top and is wedged
-        lathe('rtTenon', [(0, .0005), (.0098, .0004), (.0100, 0)], 'honey', t + d * .080 + Vector((0, 0, h)), 18, bake='V', tint='#c79a74')
-        box('rtWedge', (.0185, .0028, .0004), t + d * .080 + Vector((0, 0, h + .0006)), 'walnut', 0, 1, (0, 0, a + 1.57), bake='V')
+        a = k * 2.094 + .5; d = Vector((math.cos(a), math.sin(a), 0)); s = Vector((-d.y, d.x, 0)); top = h - .064
+        foot = d * .165; tube('rtLeg', [t + p for p in curve([d * .095 + s * .045 + Vector((0, 0, top)), d * .118 + s * .034 + Vector((0, 0, top * .60)), foot * .985 + s * .014 + Vector((0, 0, .030)), foot + Vector((0, 0, .0052)), foot * .985 - s * .014 + Vector((0, 0, .030)), d * .118 - s * .034 + Vector((0, 0, top * .60)), d * .095 - s * .045 + Vector((0, 0, top))], 26)], .0052, 'absDark', 8, bake='V')
+        box('rtPlate', (.030, .118, .004), t + d * .095 + Vector((0, 0, top)), 'absDark', .001, 1, (0, 0, a), bake='V')
     solid('sideTable', t.x - .17, t.x + .17, t.y - .17, t.y + .17, 0, h)
-    old_book(T(t + Vector((-.055, .050, h + .0004))) @ R(1.05), .024, .200, .138, '#5b7467', 21, 'spine6', ('#e8dab6', '#a5482f'))
+    old_book(T(t + Vector((-.055, .050, h + .0004))) @ R(1.05), .024, .200, .138, '#2f5d7c', 21, 'spine6', ('#e8dab6', '#c8551f'))
     m = T(t + Vector((.075, -.045, h))) @ R(-.35)
     box('deck', (.0630, .0880, .0150), (0, 0, .0076), 'paper', .0008, 1, parent=m, bake='V', tint='#efe6d4')
     for i, a in enumerate((.95, .70, .42)):
@@ -992,7 +1047,7 @@ def yarn(c, r, tint, seed):
 
 def basket(solid):
     """Lidded wicker basket for wool. The lid lifts; there is a half-finished ball or two inside."""
-    c = Vector((-2.02, -.545, 0)); STRAW = '#c99a5e'
+    c = Vector((-2.02, -.545, 0)); STRAW = '#a47c4e'
     pr = [(.128 + .034 * math.sin(math.pi * min(1, (j / 23) * .86 + .06)), .012 + j * .0108) for j in range(24)]
     weave('basket', pr, 'cloth', c, 28, STRAW, 2)
     bm = bmesh.new(); g = [[bm.verts.new(((q[0] - .005) * math.cos(a), (q[0] - .005) * math.sin(a), q[1])) for a in [2 * math.pi * i / 36 for i in range(36)]] for q in pr[::3] + pr[-1:]]
@@ -1001,9 +1056,9 @@ def basket(solid):
             bm.faces.new((g[j + 1][i], g[j + 1][(i + 1) % 36], g[j][(i + 1) % 36], g[j][i]))
     bm.faces.new(g[0]); bm.normal_update()
     make('basketIn', bm, 'cotton', c, recalc=False, bake='V', smooth=70, tint='#e6d8bc')
-    braid('basketRim', pr[-1][0], pr[-1][1] + .006, c, 'cloth', STRAW); braid('basketFoot', pr[0][0] + .002, .0072, c, 'cloth', '#a87a46')
+    braid('basketRim', pr[-1][0], pr[-1][1] + .006, c, 'cloth', STRAW); braid('basketFoot', pr[0][0] + .002, .0072, c, 'cloth', '#7d5a36')
     z = pr[-1][1]
-    for a, tone in ((.6, '#d9a441'), (2.7, '#2f7d80'), (4.6, '#c2603a')):
+    for a, tone in ((.6, '#d2561e'), (2.7, '#4b484a'), (4.6, '#d9cbb4')):
         yarn(c + Vector((.066 * math.cos(a), .066 * math.sin(a), z - .090)), .055, tone, int(a * 10))
     for s in (0, 1):
         tube('needle', [c + Vector((-.095 + .02 * s, .02 - .05 * s, z - .13)), c + Vector((.09, -.03 + .07 * s, z - .022))], .0022, 'oak', 7, bake='V'); lathe('needleEnd', [(0, .005), (.004, .004), (.005, 0), (0, -.004)], 'red', c + Vector((.09, -.03 + .07 * s, z - .022)), 12, bake='V')
@@ -1017,102 +1072,60 @@ def basket(solid):
     for i in range(36):
         bm.faces.new((a[(i + 1) % 36], a[i], b))
     bm.normal_update(); make('basketLidIn', bm, 'cloth', lc, recalc=False, bake='V', smooth=80, tint='#a67c48', **L)
-    tube('basketLoop', curve([(-.020, 0, .022), (-.017, 0, .044), (0, 0, .054), (.017, 0, .044), (.020, 0, .022)], 16), .0052, 'cloth', 8, lc, bake='V', tint='#8a5a34', **L)
+    tube('basketLoop', curve([(-.020, 0, .022), (-.017, 0, .044), (0, 0, .054), (.017, 0, .044), (.020, 0, .022)], 16), .0052, 'cloth', 8, lc, bake='V', tint='#2b2a2b', **L)
     pivot('mvBasketLid', lc)
     solid('basket', c.x - .16, c.x + .16, c.y - .16, c.y + .16, 0, z + .04)
 
 
 def floor_cushion(solid):
-    """A tufted floor cushion under the window end of the rug, with a wool blanket folded in four on top."""
-    c = Vector((-1.67, -.235, 0)); M = T(c) @ R(.30); w, h = .46, .118; n = 26; r = random.Random(8)
-    tuft = [(sx * .150, sy * .150) for sx in (-1, 0, 1) for sy in (-1, 0, 1) if abs(sx) + abs(sy) != 1]
-    bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0'); G = {}
-    def surf(u, v, s):
-        e = (max(0, 1 - abs(u) ** 3.6) * max(0, 1 - abs(v) ** 3.6)) ** .46; x, y = u * w / 2, v * w / 2
-        pull = 1 - .035 * (1 - e); d = sum(math.exp(-((x - a) ** 2 + (y - b) ** 2) / .0011) for a, b in tuft)
-        wr = .004 * noise.noise(Vector((x * 26, y * 26, s))) * e + .0035 * math.sin(40 * (abs(u) - abs(v)) + 3 * u) * max(0, abs(u) + abs(v) - 1.2)
-        side = .012 * (1 - e)
-        z = h / 2 + s * (h / 2 * (.38 + .62 * e) + wr - (.024 * d if s > 0 else 0)) - (.006 if s < 0 else 0) * e * 0
-        return Vector((x * pull * (1 + side), y * pull * (1 + side), max(.0015, z)))
-    for s in (1, -1):
-        g = [[bm.verts.new(surf(i / n * 2 - 1, j / n * 2 - 1, s)) for i in range(n + 1)] for j in range(n + 1)]; G[s] = g
-        if s > 0:
-            for j in range(n):
-                for i in range(n):
-                    f = bm.faces.new((g[j][i], g[j][i + 1], g[j + 1][i + 1], g[j + 1][i]))
-                    for lp in f.loops:
-                        lp[l].uv = (lp.vert.co.x * 1.2, lp.vert.co.y * 1.2)
-    edge = [(i, 0) for i in range(n)] + [(n, j) for j in range(n)] + [(i, n) for i in range(n, 0, -1)] + [(0, j) for j in range(n, 0, -1)]
-    # The side band bulges between two piped seams
-    m = len(edge); mids = []
-    for q in (.33, .67):
-        row = []
-        for i, j in edge:
-            a, b = G[1][j][i].co, G[-1][j][i].co; p = a.lerp(b, q); o = Vector((p.x, p.y, 0)).normalized() * (.013 + .003 * math.sin(i * 1.1 + j * .9)); row.append(bm.verts.new(p + o))
-        mids.append(row)
-    cols = [[G[1][j][i] for i, j in edge], *mids, [G[-1][j][i] for i, j in edge]]
-    for A, B in zip(cols, cols[1:]):
-        for i in range(m):
-            f = bm.faces.new((A[(i + 1) % m], A[i], B[i], B[(i + 1) % m]))
+    """A big cream floor cushion at the rug's near corner: two sides tied together at four points, blown up by the cloth solver."""
+    from bed_sim import NS, TUFT
+    B = np.load(HERE_ + '/bedding.npz'); c = Vector((-1.27, -.80, 0)); M = T(c + Vector((0, 0, .0215))) @ R(.34)
+    V, F, S, U = B['seat_v'].astype(float), B['seat_f'], B['seat_s'], B['seat_u'].astype(float); V = V.copy(); V[:, 2] -= V[:, 2].min() - .001
+    n = vnormal(V, F); fn = n[F].mean(1); on = fn[:, 2] > -.62; ij = np.round(U / U.max() * NS); near = np.min([np.hypot(ij[..., 0] - a, ij[..., 1] - b) for a in TUFT for b in TUFT], 0)
+    sh = np.interp(near, [0, 1, 3], [.62, .86, 1.0])[..., None].repeat(3, -1)
+    W = np.array(M); V2 = V @ W[:3, :3].T + W[:3, 3]
+    cloth('floorCushion', V2, F[on], U[on] * 1.5, 'cloth', tint=CREAM, col=sh[on])
+    at = {(int(a), int(b)): k for f, u in zip(F[S == 0], ij[S == 0]) for k, (a, b) in zip(f, u)}; m = NS
+    ring = [(i, 0) for i in range(m)] + [(m, j) for j in range(m)] + [(i, m) for i in range(m, 0, -1)] + [(0, j) for j in range(m, -1, -1)]
+    tube('floorCushionPipe', V2[[at[q] for q in ring]], .0048, 'cloth', 6, bake='V', tint='#a9977b', caps=False)
+    for a in TUFT:
+        for b in TUFT:
+            p = Vector(V[at[a, b]]); top = V[[k for q, k in at.items() if math.hypot(q[0] - a, q[1] - b) < 1.6], 2].max()
+            lathe('tuftBtn', [(0, .0060), (.0070, .0050), (.0105, .0016), (.0110, -.002)], 'cloth', (p.x, p.y, top - .001), 14, parent=M, bake='V', tint='#c8551f')
+    # A paperback left open, face down, to keep the page
+    q = M @ T((-.055, .02, float(np.percentile(V[np.hypot(V[:, 0] + .055, V[:, 1] - .02) < .13][:, 2], 93)))) @ R(.5); n = 7; hh, dd = .180, .112
+    for name, off, half, tint in (('paperCover', .0, 0, '#c8551f'), ('paperLeaves', -.0024, .0045, '#e9dcbd')):
+        bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0'); g = []
+        for i in range(-n, n + 1):
+            t = i / n; x = (dd - half) * t; z = .030 * (1 - abs(t) ** 1.25) + .0035 * math.sin(abs(t) * math.pi) + .0065 + off
+            g.append([bm.verts.new((x, y * (hh / 2 - half), z + (.004 * abs(t) ** 3 if y > 0 and t > 0 else 0))) for y in (-1, 0, 1)])
+        lay = [g] if not half else [g, [[bm.verts.new(v.co + Vector((0, 0, -.0070 * abs(i - n) / n - .0004))) for v in row] for i, row in enumerate(g)]]
+        for k, a in enumerate(lay):
+            for i in range(2 * n):
+                for j in range(2):
+                    f = bm.faces.new((a[i][j], a[i + 1][j], a[i + 1][j + 1], a[i][j + 1]) if not k else (a[i][j + 1], a[i + 1][j + 1], a[i + 1][j], a[i][j]))
+        if half:
+            for i in range(2 * n):
+                for j in (0, 2):
+                    bm.faces.new((lay[0][i][j], lay[0][i + 1][j], lay[1][i + 1][j], lay[1][i][j]))
+            for i in (0, 2 * n):
+                for j in range(2):
+                    bm.faces.new((lay[0][i][j], lay[0][i][j + 1], lay[1][i][j + 1], lay[1][i][j]))
+        for f in bm.faces:
             for lp in f.loops:
-                lp[l].uv = ((lp.vert.co.x + lp.vert.co.y) * 1.2, lp.vert.co.z * 1.2)
-    bm.normal_update(); ring = {s: [tuple(G[s][j][i].co) for i, j in edge] + [tuple(G[s][0][0].co)] for s in (1, -1)}
-    make('floorCushion', bm, 'cloth', parent=M, uv=None, recalc=False, bake='V', smooth=60, tint='#2e7476')
-    for s in (1, -1):
-        tube('floorCushionPipe', [Vector(p) + Vector((0, 0, .002 if s > 0 else .0030)) for p in ring[s]], .0042, 'cloth', 6, parent=M, bake='V', tint='#d9a441', caps=False)
-    for a, b in tuft:
-        lathe('tuftBtn', [(0, .0045), (.0055, .0038), (.0085, .0010), (.0088, -.002)], 'cloth', (a * .985, b * .985, surf(a / w * 2, b / w * 2, 1).z + .0005), 14, parent=M, bake='V', tint='#d9a441')
-    solid('floorCushion', c.x - .25, c.x + .25, c.y - .25, c.y + .25, 0, .22)
-    # Blanket: one length of cloth folded back and forth, seen as a stack of soft bends
-    B = M @ T((.012, -.006, surf(.3, .3, 1).z - .004)) @ R(-.13); th, ln, dp = .0135, .30, .245; path = []; lay = 5
-    for q in range(lay):
-        z = .005 + q * th * 1.10; d = 1 if q % 2 == 0 else -1; e = r.uniform(-.010, .010); L2 = ln / 2 + e
-        xs = [-d * (L2 - .012), -d * L2 * .5, 0, d * L2 * .5, d * (L2 - .012)] if q else [-d * (L2 - .03), 0, d * L2 * .5, d * (L2 - .012)]
-        path += [(x, z + .0022 * math.sin(x * 21 + q * 2)) for x in xs]
-        if q < lay - 1:
-            for a in (-.5, 0, .5):
-                path.append((d * (L2 - .012 + .012 * math.cos(a * math.pi)), z + th * .55 + th * .62 * math.sin(a * math.pi)))
-    cv = curve([(x, 0, z) for x, z in path], 84); m = 10; bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0'); run = [0]
-    for a, b in zip(cv, cv[1:]):
-        run.append(run[-1] + (b - a).length)
-    A_, B_ = [], []
-    for i, p in enumerate(cv):
-        t = (cv[min(i + 1, len(cv) - 1)] - cv[max(0, i - 1)]).normalized(); nn = Vector((-t.z, 0, t.x)); ra, rb = [], []
-        for j in range(m + 1):
-            v = j / m * 2 - 1; y = v * dp / 2 * (1 + .012 * math.sin(run[i] * 9)) + .004 * math.sin(run[i] * 13); dz = .0030 * noise.noise(Vector((p.x * 14, y * 14, 3))) + .0016 * math.sin(y * 34 + 2) - .0065 * abs(v) ** 6 * (p.z / .07); hw = th * .43 * (1 - .22 * abs(v) ** 10)
-            ra.append(bm.verts.new(p + nn * hw + Vector((0, y, dz)))); rb.append(bm.verts.new(p - nn * hw + Vector((0, y, dz))))
-        A_.append(ra); B_.append(rb)
-    band = []
-    def q4(vs, uv, k):
-        f = bm.faces.new(vs)
-        for lp, u in zip(f.loops, uv):
-            lp[l].uv = u
-        band.append(k)
-    for i in range(len(cv) - 1):
-        s = run[i] / run[-1]; k = 1 if s > .86 and s < .885 or .90 < s < .955 or .97 < s < .985 else 0
-        for j in range(m):
-            uv = [(run[i], j / m * dp), (run[i + 1], j / m * dp), (run[i + 1], (j + 1) / m * dp), (run[i], (j + 1) / m * dp)]
-            q4((A_[i][j], A_[i + 1][j], A_[i + 1][j + 1], A_[i][j + 1]), uv, k); q4((B_[i][j + 1], B_[i + 1][j + 1], B_[i + 1][j], B_[i][j]), uv[::-1], k)
-        for j, fl in ((0, 0), (m, 1)):
-            vs = (B_[i][j], B_[i + 1][j], A_[i + 1][j], A_[i][j]); uv = [(run[i], 0), (run[i + 1], 0), (run[i + 1], th), (run[i], th)]
-            q4(vs[::-1] if fl else vs, uv[::-1] if fl else uv, k)
-    for i in (0, len(cv) - 1):
-        for j in range(m):
-            vs = (A_[i][j], A_[i][j + 1], B_[i][j + 1], B_[i][j]); q4(vs if i == 0 else vs[::-1], [(0, 0), (.01, 0), (.01, .01), (0, .01)], 0)
-    bm.normal_update(); o = make('blanket', bm, 'rug', parent=B, uv=None, recalc=False, bake='V', smooth=55)
-    c0, c1 = np.array(lin('#dcc7a0')), np.array(lin('#b9552f')); C = np.ones((len(band) * 4, 4), np.float32); C[:, :3] = np.repeat(np.where(np.array(band)[:, None] > 0, c1, c0), 4, 0); o.data.color_attributes['col'].data.foreach_set('color', C.ravel())
-    # Twisted fringe on the loose end
-    e = cv[-1]; d = 1 if lay % 2 else -1
-    for i in range(20):
-        y = (i + .5) / 20 * dp - dp / 2; a = r.uniform(-.25, .25); g_ = r.uniform(.026, .036)
-        tube('blanketFringe', [e + Vector((0, y, 0)), e + Vector((d * .014, y + a * .008, -.001)), e + Vector((d * g_, y + a * g_, -.0125 - r.uniform(0, .004)))], lambda q: .0024 - .0008 * q, 'rug', 4, parent=B, bake='V', tint='#dcc7a0')
+                lp[l].uv = (lp.vert.co.x, lp.vert.co.y)
+        bm.normal_update(); make(name, bm, 'paper', parent=q, uv=None, recalc=bool(half), bake='V', smooth=50, tint=tint)
+    for sx, w_, d_ in ((-.056, .060, .034), (-.056, .036, .004)):
+        box('paperMark', (w_, d_, .0004), (sx, .030 if d_ > .01 else -.020, .0305), 'paper', 0, 1, (0, -.235, 0), parent=q, bake='V', tint='#e9dfcf')
+    solid('floorCushion', c.x - .38, c.x + .38, c.y - .38, c.y + .38, 0, .17)
 
 
 # ---------------------------------------------------------------- soft toy
 
 def bear(M):
-    """An old bear with a darned side and one ear from another coat. Sits facing local -y; its seat is the origin."""
-    FUR, PALE, k = '#b27a45', '#e6cfa6', dict(live='mvTeddy')
+    """An old bear with a darned side and one ear from another coat, in a hand-knitted scarf. Sits facing local -y; its seat is the origin."""
+    FUR, PALE, k = '#a98f6c', '#e3d4b8', dict(live='mvTeddy')
     parts = []
     def fur(name, c, r, tint=FUR, **q):
         o = blob(name, c, r, 'rug', M, tint=tint, **{**k, **q}); parts.append((o, tint)); return o
@@ -1120,7 +1133,7 @@ def bear(M):
     fur('bearHead', (0, -.004, .200), (.062, .056, .054), seg=24, rings=15, lump=.035, seed=2, shape=lambda p: (p.x * (1 - .06 * p.z), p.y, p.z))
     fur('bearMuz', (0, -.050, .188), (.0275, .021, .0210), PALE, seg=16, rings=10, lump=.02, seed=3)
     for s in (-1, 1):
-        fur('bearEar', (s * .0465, .004, .2425), (.0215, .0100, .0205), FUR if s < 0 else '#6f8f86', rot=(0, s * .45, 0), seg=16, rings=9, seed=4, shape=lambda p: (p.x, p.y + .5 * (p.x ** 2 + p.z ** 2) * -1 + .4, p.z))
+        fur('bearEar', (s * .0465, .004, .2425), (.0215, .0100, .0205), FUR if s < 0 else '#4b484a', rot=(0, s * .45, 0), seg=16, rings=9, seed=4, shape=lambda p: (p.x, p.y + .5 * (p.x ** 2 + p.z ** 2) * -1 + .4, p.z))
         fur('bearEarIn', (s * .0470, -.0035, .2420), (.0135, .0040, .0125), PALE, rot=(0, s * .45, 0), seg=12, rings=7, seed=5)
         fur('bearArm', (s * .0690, -.020, .108), (.0205, .0215, .0480), rot=((.55, s * -.50, 0)) if s < 0 else (.75, -.42, 0), seg=14, rings=12, lump=.05, seed=6 + s, shape=lambda p: (p.x * (1.02 - .12 * p.z), p.y * (1.02 - .12 * p.z), p.z))
         fur('bearLeg', (s * .0500, -.070, .0280), (.0270, .0600, .0265), rot=(0, 0, s * .30), seg=16, rings=12, lump=.05, seed=9 + s, shape=lambda p: (p.x * (1 - .10 * p.y), p.y, p.z * (1 - .16 * p.y) + .02))
@@ -1137,7 +1150,7 @@ def bear(M):
     P_ = [(0, front(z) - .0002, z) for z in np.linspace(.020, .140, 16)]; mt = np.array(M)
     seam('bearSeam', (np.c_[np.array(P_), np.ones(16)] @ mt.T)[:, :3], np.tile(mt[:3, :3] @ np.array([0, -1, 0]), (16, 1)), '#6b4526', every=.0070, long=.0042, wide=.0012, up=.0016, **k)
     q = M @ T((.030, front(.066) + .0050, .066)) @ R(.62) @ R(.25, 'Y')
-    box('bearPatch', (.030, .0024, .030), (0, 0, 0), 'cloth', .0010, 2, parent=q, bake='V', tint='#b9402c', **k)
+    box('bearPatch', (.030, .0024, .030), (0, 0, 0), 'cloth', .0010, 2, parent=q, bake='V', tint='#d2561e', **k)
     for i in range(4):
         for s in (-1, 1):
             box('bearDarn', (.0009, .0008, .0052), (s * .0150, -.0016, -.0105 + i * .007), 'cloth', 0, 1, (0, 1.57 + s * .2, 0), parent=q, bake='V', tint='#f1dfb8', **k); box('bearDarn', (.0009, .0008, .0052), (-.0105 + i * .007, -.0016, s * .0150), 'cloth', 0, 1, (0, s * .2, 0), parent=q, bake='V', tint='#f1dfb8', **k)
@@ -1151,8 +1164,8 @@ def bear(M):
             f = bm.faces.new((g[i][j], g[(i + 1) % n][j], g[(i + 1) % n][(j + 1) % m], g[i][(j + 1) % m]))
             for lp, (u, v) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))):
                 lp[l].uv = (v * .012, u * .008)
-    bm.normal_update(); make('bearScarf', bm, 'knit', parent=M, uv=None, bake='V', smooth=80, **k)
-    blob('bearKnot', (-.022, -.0470, .1420), (.0120, .0095, .0125), 'knit', M, seg=12, rings=8, lump=.1, **k)
+    bm.normal_update(); make('bearScarf', bm, 'knitWarm', parent=M, uv=None, bake='V', smooth=80, tint='#ff9a5c', **k)
+    blob('bearKnot', (-.022, -.0470, .1420), (.0120, .0095, .0125), 'knitWarm', M, seg=12, rings=8, lump=.1, **k)
     for s, ln, dx in ((0, .060, -.004), (1, .046, .012)):
         bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0'); pts = [((-.022 + dx * t * 1.4), -.0500 - .0085 * math.sin(math.pi * min(1, t * 1.1)) - s * .003 - .004 * t, .1400 - ln * t) for t in [i / 7 for i in range(8)]]
         rr = [[bm.verts.new((p[0] + sx * (.0085 + .003 * i / 7), p[1] + sy * .0022 + .0016 * abs(sx), p[2])) for sx, sy in ((-1, -1), (0, -1.25), (1, -1), (1, 1), (0, 1), (-1, 1))] for i, p in enumerate(pts)]
@@ -1161,9 +1174,9 @@ def bear(M):
                 f = bm.faces.new((rr[i][j], rr[i][(j + 1) % 6], rr[i + 1][(j + 1) % 6], rr[i + 1][j]))
                 for lp, (u, v) in zip(f.loops, ((j, i), (j + 1, i), (j + 1, i + 1), (j, i + 1))):
                     lp[l].uv = (u * .010, v * ln / 7)
-        bm.faces.new(rr[-1]); bm.normal_update(); make('bearTail', bm, 'knit', parent=M, uv=None, bake='V', smooth=60, **k)
+        bm.faces.new(rr[-1]); bm.normal_update(); make('bearTail', bm, 'knitWarm', parent=M, uv=None, bake='V', smooth=60, **k)
         for i in range(5):
-            p = Vector((pts[-1][0] + (i - 2) * .0046, pts[-1][1], pts[-1][2])); tube('bearFringe', [p, p + Vector((0, -.001, -.010))], .0012, 'knit', 4, parent=M, bake='V', tint='#e6f0ee', **k)
+            p = Vector((pts[-1][0] + (i - 2) * .0046, pts[-1][1], pts[-1][2])); tube('bearFringe', [p, p + Vector((0, -.001, -.010))], .0012, 'knitWarm', 4, parent=M, bake='V', **k)
     # Nap: short tufts that break up the outline
     r = random.Random(5); V, F, C, Nn = [], [], [], []
     for o, tint in parts:
@@ -1186,6 +1199,7 @@ def bear(M):
 
 def build(solid):
     # The bear sits on whatever the bedding came to under it, leaning back on the far pillow
-    B = np.load(os.path.dirname(os.path.abspath(__file__)) + '/bedding.npz'); x, y = 2.035, 1.455
-    z = max(np.percentile(q[:, 2], 85) for q in (v[(np.hypot(v[:, 0] - x, v[:, 1] - y) < .07)] for v in (B['duvet_v'], B['turn_v'])) if len(q))
-    bear(T((x, y, float(z) - .004)) @ R(-.42) @ R(-.20, 'X'))
+    B = np.load(os.path.dirname(os.path.abspath(__file__)) + '/bedding.npz'); x, y = 2.13, 1.02
+    z = max(np.percentile(q[:, 2], 85) for q in (v[(np.hypot(v[:, 0] - x, v[:, 1] - y) < .07)] for v in (B['dark_v'], B['cream_v'])) if len(q))
+    bear(T((x, y, float(z) + .006)) @ R(-.55) @ R(-.12, 'X'))
+    wall_lamp()

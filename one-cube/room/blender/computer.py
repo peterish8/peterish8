@@ -32,7 +32,7 @@ def carved(name, bm, cuts, mat, M, seed=0, amount=1.0, bake='B', axis=(0, 1, 0),
 
 def case(M):
     # Lower tray, a dark body that shows only in the seams, the cover, then the front moulding
-    o = make('caseTray', skin(along_y([(y, .372, .0125, .003, .01825) for y in (-.1865, -.09, 0, .1, .196)], 3, 2)), 'abs', parent=M, bake='V'); tone(o, aged(1, '#f3e8d2', '#dcc592'))
+    o = make('caseTray', skin(along_y([(y, .372, .0125, .003, .01825) for y in (-.1865, -.09, 0, .1, .196)], 3, 2)), 'abs', parent=M, bake='V'); tone(o, aged(1, '#f3e8d2', '#e6d6b2'))
     make('caseDark', cube(.366, .378, .088, 0, off=(0, .002, .064)), 'black', parent=M, bake='V')
     secs = [(y, .376, .0865, .0045, .0690) for y in (-.1850, -.11, -.03, .05, .13, .195)]
     cuts = []
@@ -205,7 +205,7 @@ def keyboard(M):
             top = inv @ Vector((0, 0, 0)); nn = -(inv.to_3x3() @ Z)
             carved(name, skin(R), cuts, mat, K, seed, .9, at=top, axis=lambda c, n: mix(lin('#cdbf9f'), lin('#4b4338') if n.z > .5 else lin('#2a251f'), max(0, min(1, (c - top).dot(nn) / .0085))), hide=lambda c, n: n.z < -.8, smooth=30)
         else:
-            tone(make(name, skin(R), mat, parent=K, bake='V', smooth=30), aged(seed, '#efe4cd', '#d9c290'))
+            tone(make(name, skin(R), mat, parent=K, bake='V', smooth=30), aged(seed, '#efe4cd', '#e3d3ae'))
     ta = math.tan(a); zt = lambda y: .0135 + (y + .0680) * ta
     x0 = -19.4 * U / 2; y1 = .0085
     row = lambda r: y1 + (5 - r) * U + (.0055 if r == 0 else 0) + U / 2
@@ -300,7 +300,7 @@ def leads(M):
         make('plugBody', cube(.030 - i * .004, .030, .018 - i * .002, .004, 2, (.150 - i * .022, y + .004, z)), 'black', parent=M, bake='V')
     # Velcro tie round the bundle under the desk, and a power strip on the floor
     t = g + Vector((-.002, -.002, -.150))
-    tube('tie', [t + Vector((.0105 * math.cos(q), .0085 * math.sin(q), .002 * math.sin(q * .5))) for q in [6.2832 * i / 12 for i in range(13)]], .0034, 'cloth', 5, bake='V', tint='#d0582c', caps=False)
+    tube('tie', [t + Vector((.0105 * math.cos(q), .0085 * math.sin(q), .002 * math.sin(q * .5))) for q in [6.2832 * i / 12 for i in range(13)]], .0034, 'cloth', 5, bake='V', tint='#d2561e', caps=False)
     s = Matrix.Translation((-1.30, 2.02, 0)) @ Matrix.Rotation(.03, 4, 'Z')
     make('strip', cube(.27, .052, .036, .006, 2, (0, 0, .019)), 'ceramicW', parent=s, bake='V')
     for i in range(4):
@@ -311,10 +311,10 @@ def leads(M):
 
 
 def build():
-    from room import DESK, P, solid
+    from room import DESK, solid
     M = Matrix.Translation((-1.33, 1.755, DESK)) @ Matrix.Rotation(math.radians(9), 4, 'Z')
     lib.comp = M
     case(M); monitor(M); keyboard(M); mouse(M); leads(M)
-    for i, (nx_, nz_, a, k) in enumerate(((-.222, .100, .10, 2), (.222, .045, -.12, 3))):
-        panel('sticky', .062, .062, 'print', (nx_, f - .003, nz_), (0.04, a, a * 1.2), uv=P[f'note{k}'], nx=6, ny=6, bend=lambda u, v: -.012 * (1 - v) ** 2, parent=lib.tubeM, bake='V')
+    for i, (nx_, nz_, a, k) in enumerate(((-.222, .100, .10, 0), (.222, .045, -.12, 2))):
+        panel('sticky', .062, .062, 'printDesk', (nx_, f - .003, nz_), (0.04, a, a * 1.2), uv=Q[f'pin{k}'], nx=6, ny=6, bend=lambda u, v: -.012 * (1 - v) ** 2, parent=lib.tubeM, bake='V')
     solid('computer', -1.56, -1.10, 1.50, 2.0, DESK, 1.25)

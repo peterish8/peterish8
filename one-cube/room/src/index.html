@@ -4,98 +4,111 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>One Cube, by Prathick Dhanes R</title>
+<meta name="theme-color" content="#1b1918">
+<title>One Cube, a room by Prathick Dhanes R</title>
+<meta name="description" content="A bedroom and workspace at sunset that you can look around and walk through in the browser. Nearly everything in it works, and the frames on the shelves open real projects.">
+<!--HEAD-->
 <style>/*STYLE*/</style>
 </head>
-<body class="loading" data-view="cube">
-<img id="poster" alt="" src="/*POSTER*/">
+<body class="loading" data-view="room">
+<img id="poster" alt="" /*POSTER*/>
 <canvas id="view" tabindex="0" role="application" aria-label="One Cube room" aria-describedby="help"></canvas>
-<p id="help" class="sr">In Cube view, arrow keys rotate the cube. In Room view, arrow keys look around the room. In Walk view, W A S D or the up and down arrows move, left and right arrows turn, Space jumps, Shift walks faster, E uses what you are facing, or picks it up and then throws it, Q puts it down, Escape steps back, R returns to the start and C returns to the cube. The Things button lists everything you can use.</p>
+<p id="help" class="sr">In Room view, arrow keys look around, and Page Up and Page Down change where you stand. In Walk view, W A S D or the up and down arrows move, left and right arrows turn, Space jumps, Shift walks faster, E uses what you are facing and F looks at it closely or does its second thing, Q puts down what you carry, Escape steps back, R returns to the start and C returns to the cube. In Cube view, arrow keys turn the cube on the computer. The Things button lists everything you can use.</p>
 
 <header>
-  <h1><svg viewBox="0 0 36 40" aria-hidden="true"><path fill="#ffe6b8" d="M1 10 18 1 35 10 18 19Z"/><path fill="#e8773c" d="M1 12 17 21V39L1 30Z"/><path fill="#309d9f" d="M19 21 35 12V30L19 39Z"/></svg><span>One Cube</span></h1>
-  <button id="sound" class="quiet" aria-pressed="true" title="Music and small sounds. Nothing plays until you use something"><i class="switch"></i>Sound</button>
-  <button id="motion" class="quiet" aria-pressed="false"><i class="switch"></i>Motion</button>
-  <a id="me" href="https://github.com/peterish8" target="_blank" rel="noopener" aria-label="Prathick Dhanes R on GitHub"><span>Prathick Dhanes R</span><img alt="" width="30" height="30" src="https://avatars.githubusercontent.com/u/181628466?v=4&amp;s=96" data-copy="/*AVATAR*/"></a>
+  <h1><svg viewBox="0 0 36 40" aria-hidden="true"><path fill="#efe5d3" d="M1 10 18 1 35 10 18 19Z"/><path fill="#e0632b" d="M1 12 17 21V39L1 30Z"/><path fill="#8f8a83" d="M19 21 35 12V30L19 39Z"/></svg><span>One Cube</span></h1>
+  <button id="sound" class="plain" aria-pressed="true" aria-label="Sound" title="Music and small sounds. Nothing plays until you use something"><svg viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18.200 6.500a8 8 0 0 1 0 11"/><path class="off" d="M4 4l16 16"/></svg><span>Sound</span></button>
+  <button id="motion" class="plain" aria-pressed="true" aria-label="Motion" title="Camera moves, swaying leaves and everything else that moves by itself"><svg viewBox="0 0 24 24"><path d="M3 9c3-3 6-3 9 0s6 3 9 0M3 15c3-3 6-3 9 0s6 3 9 0"/><path class="off" d="M4 4l16 16"/></svg><span>Motion</span></button>
+  <a id="me" href="https://github.com/peterish8" target="_blank" rel="noopener" aria-label="Prathick Dhanes R on GitHub"><span>Prathick Dhanes R</span><img alt="" width="32" height="32" src="https://avatars.githubusercontent.com/u/181628466?v=4&amp;s=96" data-copy="/*AVATAR*/"></a>
 </header>
 
 <main>
 <section id="panel" class="glass" aria-label="Computer">
   <div id="progs" role="tablist" aria-label="Program on the computer"><button id="tabCube" role="tab" aria-controls="cubePane" aria-selected="true">Cube</button><button id="tabWeb" role="tab" aria-controls="webPane" aria-selected="false" tabindex="-1">Browser</button></div>
   <div id="cubePane" role="tabpanel" aria-labelledby="tabCube">
-  <div class="head"><h2 id="face">Front face</h2></div>
-  <div id="faces" role="group" aria-label="Six sides. Choose one to look at it and turn it."></div>
-  <div class="turns"><button id="cw" class="solid"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>Clockwise</button><button id="ccw"><svg viewBox="0 0 24 24" class="flip"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>Reverse</button></div>
-  <div id="review" hidden>
-    <div class="turns"><button id="keep" class="solid"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg>Keep turn</button><button id="drop"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>Undo preview</button></div>
-    <button id="propose" class="wide">Propose this turn on GitHub</button>
-  </div>
-  <p id="note" role="status"></p>
-  <div class="moves"><span class="tag">Your moves</span><div id="trail"></div></div>
-  <div class="small"><button id="undo" class="quiet">Undo</button><button id="scramble" class="quiet">Scramble</button><button id="restart" class="quiet">Restart</button><button id="flat" class="quiet" aria-pressed="false">All sides</button></div>
+    <h2 id="face">Front face</h2>
+    <div id="faces" role="group" aria-label="Six sides. Choose one to look at it and turn it."></div>
+    <div class="pair"><button id="cw" class="go"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>Clockwise</button><button id="ccw"><svg viewBox="0 0 24 24" class="flip"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>Reverse</button></div>
+    <div id="review" hidden>
+      <div class="pair"><button id="keep"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg>Keep turn</button><button id="drop"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>Undo preview</button></div>
+      <button id="propose" class="wide">Propose this turn on GitHub</button>
+    </div>
+    <p id="note" role="status"></p>
+    <div class="moves"><span>Your moves</span><div id="trail"></div></div>
+    <div class="small"><button id="undo" class="plain">Undo</button><button id="scramble" class="plain">Scramble</button><button id="restart" class="plain">Restart</button><button id="flat" class="plain" aria-pressed="false">All sides</button></div>
   </div>
   <div id="webPane" role="tabpanel" aria-labelledby="tabWeb" hidden>
-    <div class="head"><h2 id="webTitle">New tab</h2></div>
-    <form id="go" autocomplete="off" novalidate><label for="addr" class="sr">Address</label><input id="addr" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="300" placeholder="Type an address"><button class="solid">Go</button><button id="newTab" type="button" aria-label="New tab" title="New tab" hidden><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></form>
-    <button id="tile"><svg viewBox="0 0 36 40" aria-hidden="true"><path fill="#ffe6b8" d="M1 10 18 1 35 10 18 19Z"/><path fill="#e8773c" d="M1 12 17 21V39L1 30Z"/><path fill="#309d9f" d="M19 21 35 12V30L19 39Z"/></svg>prathick.pro</button>
+    <h2 id="webTitle">New tab</h2>
+    <form id="go" autocomplete="off" novalidate><label for="addr" class="sr">Address</label><input id="addr" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="300" placeholder="Type an address"><button id="fetch">Go</button><button id="newTab" type="button" aria-label="New tab" title="New tab" hidden><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></form>
+    <button id="tile"><svg viewBox="0 0 36 40" aria-hidden="true"><path fill="#efe5d3" d="M1 10 18 1 35 10 18 19Z"/><path fill="#e0632b" d="M1 12 17 21V39L1 30Z"/><path fill="#8f8a83" d="M19 21 35 12V30L19 39Z"/></svg><span>prathick.pro</span><svg viewBox="0 0 24 24" class="to"><path d="M9 5l7 7-7 7"/></svg></button>
     <div id="parts" role="group" aria-label="Parts of the site" hidden></div>
-    <div id="play" class="turns" hidden><button id="hop" class="solid">Play</button><button id="tuck">Tuck</button><button id="quit" class="quiet" hidden>Stop</button></div>
+    <div id="play" class="pair" hidden><button id="hop" class="go">Play</button><button id="tuck">Tuck</button><button id="quit" class="plain" hidden>Stop</button></div>
     <p id="webNote" role="status"></p>
-    <a id="real" class="button" href="https://www.prathick.pro/" target="_blank" rel="noopener">Open prathick.pro in a new tab</a>
-    <p class="tag fine">The screen shows a picture of the site. The real one opens in a new tab.</p>
+    <a id="real" class="button" href="https://www.prathick.pro/" target="_blank" rel="noopener">Open prathick.pro in a new tab<svg viewBox="0 0 24 24"><path d="M8 5h11v11M19 5 6 18"/></svg></a>
+    <p class="fine">The screen shows a picture of the site. The real one opens in a new tab.</p>
     <p id="webHelp" class="sr">When the browser is on the computer, arrow keys scroll the page and typing goes to the address field. On a blocked page Space or the up arrow hops and the down arrow tucks. Escape leaves the game, then the browser.</p>
   </div>
 </section>
 
-<div id="hud" aria-hidden="true"><i id="brim"></i><i id="specs"><b></b><b></b></i><i id="cross"></i><div id="cue"></div><div id="ask"></div><div id="stick"><i></i></div></div>
+<div id="hud" aria-hidden="true"><i id="brim"></i><i id="specs"><b></b><b></b></i><i id="cross"></i><div id="stick"><i></i></div></div>
+<div id="tag" class="glass" role="group" aria-label="What you are looking at"><strong></strong><div></div></div>
+<figure id="plate" hidden><figcaption><strong></strong><p></p><small></small></figcaption><a class="button" target="_blank" rel="noopener"></a><div class="turn"><button data-by="-1" aria-label="Previous on the wall"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><button data-by="1" aria-label="Next on the wall"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div></figure>
 <button id="jump" class="glass" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M12 19V6M6 11l6-6 6 6"/></svg></button>
-<button id="leave" class="glass">Step back</button>
 <p id="say" class="sr" role="status"></p>
 
-<nav id="dock" class="glass" aria-label="Room controls">
-  <div class="seg" role="group" aria-label="View"><button data-go="cube" aria-pressed="true">Cube</button><button data-go="room" aria-pressed="false">Room</button><button data-go="walk" aria-pressed="false">Walk</button></div>
-  <div class="tools">
-    <button id="blinds" aria-pressed="false" title="Blinds"><svg viewBox="0 0 24 24"><path d="M4 4h16M4 8.500h16M4 13h16M4 17.500h16M16 17.500V21"/></svg><span>Blinds</span></button>
-    <button id="lamps" aria-pressed="true" title="Lamps"><svg viewBox="0 0 24 24"><path d="M8 4h8l3 9H5zM12 13v7M8 20h8"/></svg><span>Lamps</span></button>
-    <button id="power" aria-pressed="true" title="Computer screen"><svg viewBox="0 0 24 24"><path d="M12 3v8M6.500 6a8.500 8.500 0 1 0 11 0"/></svg><span>Screen</span></button>
+<div id="foot">
+  <p id="ask"></p>
+  <button id="leave" class="glass"><span>Step back</span><kbd>Esc</kbd></button>
+  <nav id="spots" class="glass" aria-label="Where to stand"><button data-step="-1" aria-label="Previous place"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><div></div><button data-step="1" aria-label="Next place"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></nav>
+</div>
+
+<nav id="bar" aria-label="Room controls">
+  <div class="seg glass" role="group" aria-label="View"><button data-go="cube" aria-pressed="false">Cube</button><button data-go="room" aria-pressed="true">Room</button><button data-go="walk" aria-pressed="false">Walk</button><i></i></div>
+  <div class="tools glass">
+    <button id="blinds" class="sw" aria-pressed="false" title="Blinds"><svg viewBox="0 0 24 24"><path d="M4 4h16M4 8.500h16M4 13h16M4 17.500h16M16 17.500V21"/></svg><span>Blinds</span></button>
+    <button id="lamps" class="sw" aria-pressed="true" title="Every lamp"><svg viewBox="0 0 24 24"><path d="M8 4h8l3 9H5zM12 13v7M8 20h8"/></svg><span>Lamps</span></button>
+    <button id="power" class="sw" aria-pressed="true" title="Computer screen"><svg viewBox="0 0 24 24"><path d="M12 3v8M6.500 6a8.500 8.500 0 1 0 11 0"/></svg><span>Screen</span></button>
     <button id="reset" title="Back to the starting position"><svg viewBox="0 0 24 24"><path d="M5 8a8 8 0 1 1-1 7M5 3v5h5"/></svg><span>Reset</span></button>
-    <button id="use" title="Things to use"><svg viewBox="0 0 24 24"><path d="M9 11V5a1.700 1.700 0 0 1 3.400 0v5M12.400 10V8.500a1.600 1.600 0 0 1 3.200 0V11M15.600 11v-1a1.600 1.600 0 0 1 3.200 0v5c0 3.500-2 6-5.600 6-3 0-4.200-1.400-5.600-3.800L5 13.500c-.8-1.400 1-2.600 2.200-1.400L9 14"/></svg><span>Things</span></button>
-    <button id="projects" title="Selected work"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8v8H8z"/></svg><span>Projects</span></button>
+    <button id="use" title="Everything you can use"><svg viewBox="0 0 24 24"><path d="M4 6h2M4 12h2M4 18h2M10 6h10M10 12h10M10 18h10"/></svg><span>Things</span></button>
+    <button id="projects" class="go" title="Selected work"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8v8H8z"/></svg><span>Projects</span></button>
   </div>
 </nav>
 </main>
 
-<div id="load" role="status"><div class="bar"><i></i></div><span>Opening the room</span></div>
+<div id="load" role="progressbar" aria-label="Opening the room" aria-valuemin="0" aria-valuemax="9" aria-valuenow="0">
+  <div class="side" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div><strong>One Cube</strong><span>Finding the door</span></div>
+</div>
 <div id="trouble" class="glass" role="alert" hidden><p></p><button id="again">Reload</button></div>
 
-<dialog id="showcase" class="glass" aria-labelledby="showTitle">
-  <div class="top"><div><h2 id="showTitle">Selected work</h2><p>By Prathick Dhanes R. Links open public pages only.</p></div><button data-close aria-label="Close selected work">Close</button></div>
-  <div id="cards"></div>
-  <h3>Private for now</h3>
-  <div id="closed"></div>
+<dialog id="showcase" aria-labelledby="showTitle">
+  <div class="top"><div><h2 id="showTitle">Selected work</h2><p>Links open public pages only.</p></div><button data-close aria-label="Close selected work">Close</button></div>
+  <div id="work"><nav id="names" aria-label="Projects"></nav><div id="cards"></div></div>
 </dialog>
 
-<dialog id="things" class="glass" aria-labelledby="thingsTitle">
-  <div class="top"><div><h2 id="thingsTitle">Things to use</h2><p id="many">Everything here also works by clicking or tapping it in the room.</p></div><button data-close aria-label="Close things to use">Close</button></div>
+<dialog id="things" aria-labelledby="thingsTitle">
+  <div class="top"><div><h2 id="thingsTitle">Things to use</h2><p id="many"></p></div><button data-close aria-label="Close things to use">Close</button></div>
+  <label class="find"><svg viewBox="0 0 24 24"><path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13M15.500 15.500 20 20"/></svg><span class="sr">Find a thing</span><input id="find" type="search" autocomplete="off" spellcheck="false" enterkeyhint="search" placeholder="Find a thing"></label>
   <div id="list"></div>
-  <div class="ends"><button id="tidy">Tidy the room</button><button id="home" class="quiet">Back to the start</button></div>
+  <p id="none" hidden>Nothing by that name in this room.</p>
+  <div class="ends"><button id="tidy">Tidy the room</button><button id="home" class="plain">Back to the start</button></div>
 </dialog>
 
-<dialog id="photo" class="glass" aria-labelledby="photoTitle">
+<dialog id="photo" aria-labelledby="photoTitle">
   <div class="top"><div><h2 id="photoTitle">Your photo</h2><p>It lives only in this window. Save it if you want to keep it.</p></div><button data-close aria-label="Close your photo">Close</button></div>
   <canvas id="print" width="720" height="860" role="img" aria-label="An instant photo of the room as you saw it"></canvas>
-  <a id="save" class="button solid" download="one-cube-room.png">Save photo</a>
+  <a id="save" class="button go" download="one-cube-room.png">Save photo</a>
 </dialog>
 <div id="flash" aria-hidden="true"></div>
 
-<dialog id="proposal" class="glass" aria-labelledby="propTitle">
+<dialog id="proposal" aria-labelledby="propTitle">
   <div class="top"><h2 id="propTitle">Propose a turn</h2><button data-close aria-label="Close proposal">Close</button></div>
+  <p id="propName"></p>
   <p>This cube lives only in your browser. Posting opens a public proposal on GitHub for a person to read. Nothing is sent until you submit it there, and no shared cube is updated yet.</p>
-  <p id="propName" class="name"></p>
-  <a id="issue" class="button solid" target="_blank" rel="noopener">Open a prefilled issue</a>
-  <details><summary>Use a pull request instead</summary><p>Copy the move, open GitHub's editor, check the file name and paste it if the box is empty.</p><pre id="json" tabindex="0"></pre><div class="turns"><button id="copy">Copy the move</button><a id="pr" class="button" target="_blank" rel="noopener">Open GitHub's editor</a></div></details>
+  <a id="issue" class="button go" target="_blank" rel="noopener">Open a prefilled issue</a>
+  <details><summary>Use a pull request instead</summary><p>Copy the move, open GitHub's editor, check the file name and paste it if the box is empty.</p><pre id="json" tabindex="0"></pre><div class="pair"><button id="copy">Copy the move</button><a id="pr" class="button" target="_blank" rel="noopener">Open GitHub's editor</a></div></details>
 </dialog>
-<script id="pack" type="application/octet-stream">/*PACK*/</script>
-<script type="module">/*SCRIPT*/</script>
+<noscript><p class="nojs">This room is drawn by a script, and scripts are switched off here. Prathick's projects are at <a href="https://github.com/peterish8">github.com/peterish8</a>.</p></noscript>
+<!--PACK-->
 </body>
 </html>

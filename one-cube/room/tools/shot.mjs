@@ -19,7 +19,7 @@ export async function start({ w = 960, h = 540, tier = 'high' } = {}) {
   const cv = { width: w, height: h, style: {}, addEventListener() {}, removeEventListener() {}, getContext: () => gl, clientWidth: w, clientHeight: h }
   const renderer = new E.WebGLRenderer({ canvas: cv, context: gl, antialias: false }); renderer.setSize(w, h, false)
   renderer.debug.onShaderError = (g, p, v, f) => { const bad = [v, f].find(s => !g.getShaderParameter(s, g.COMPILE_STATUS)); console.log('SHADER', bad ? g.getShaderInfoLog(bad) : g.getProgramInfoLog(p)); if (bad) console.log(g.getShaderSource(bad).split('\n').map((l, i) => i + 1 + ' ' + l).filter((_, i) => { const m = /0:(\d+)/.exec(g.getShaderInfoLog(bad)); return m && Math.abs(i + 1 - m[1]) < 3 }).join('\n')) }
-  const projects = JSON.parse(readFileSync(new URL('projects/projects.json', root)))
+  const projects = JSON.parse(readFileSync(new URL('projects/projects.json', root))).filter(p => !p.hold)
   const logos = {}; for (const p of projects) if (p.logo !== false) logos[p.id] = await loadImage(await sharp(readFileSync(new URL(`projects/${p.id}-logo.webp`, root))).png().toBuffer())
   const eng = await E.makeEngine({ renderer, bytes: new Uint8Array(readFileSync(new URL('build/room.pack', root))), tier: { ...E.TIERS[tier] }, projects, logos, canvas: (a, b) => createCanvas(a, b),
     decode: async b => { const { data, info } = await sharp(Buffer.from(b)).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); const t = new E.Texture({ width: info.width, height: info.height, pixels: data }); return t } })

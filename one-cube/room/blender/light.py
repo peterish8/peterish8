@@ -33,13 +33,22 @@ def add(kind, name, loc, energy, colour, **k):
     return o
 
 
-LANTERN = (.55, -.25, 2.22)
-# Every practical has its own switch, so each is baked alone
-LAMPS = ('desk', 'bed', 'ceiling', 'floor', 'strip', 'fairy')
-WARM, TEAL = (1, .62, .32), (.10, .78, .80)
+# Every lamp has its own switch, so each is baked alone. They are as bright here as the page shows them
+LAMPS = ('desk', 'bed', 'ceiling', 'floor', 'strip', 'halo')
+# How a camera set for this room sees 2400 K tape, 2700 K globes and bulbs, and spots
+LED, GLOBE, BULB, SPOT = (1, .50, .17), (1, .66, .36), (1, .62, .32), (1, .70, .42)
+TAPE, HALO, PIC = 10, 11, (.14, 1.943, 2.044)   # watts per metre, watts per metre, the bulb of the picture light
 
 
-def setup(day=1, lamps=LAMPS, crt=1, arcade=1, sky=None):
+def line(name, p, q, n, watts, colour):
+    """LED tape between two points, facing n, behind a milky cover: most of its light goes straight ahead."""
+    p, q, n = Vector(p), Vector(q), Vector(n).normalized(); x = q - p; long = x.length; x.normalize()
+    n = (n - x * n.dot(x)).normalized()
+    o = add('AREA', name, (p + q) / 2 + n * .004, watts * long, colour, shape='RECTANGLE', size=long, size_y=.010, spread=math.radians(150))
+    o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = Matrix((x, -n.cross(x), -n)).transposed().to_quaternion()
+
+
+def setup(day=1, lamps=LAMPS, crt=1, arcade=1, sky=None, shut=0):
     sc = bpy.context.scene
     for o in [o for o in bpy.data.objects if o.type == 'LIGHT']:
         bpy.data.objects.remove(o)
@@ -54,7 +63,7 @@ def setup(day=1, lamps=LAMPS, crt=1, arcade=1, sky=None):
         bg.inputs[0].default_value = (1, .62, .38, 1)
     bg.inputs[1].default_value = 1.0 * day
     if day:
-        s = add('SUN', 'sun', (0, 0, 5), 17.0 * day, (1, .66, .36), angle=math.radians(1.1))
+        s = add('SUN', 'sun', (0, 0, 5), 12.5 * day, (1, .66, .36), angle=math.radians(1.1))
         s.rotation_mode = 'QUATERNION'; s.rotation_quaternion = SUN_DIR.to_track_quat('-Z', 'Y')
         # Portal, so sky light through the window converges quickly
         p = add('AREA', 'portal', (-2.62, .65, 1.59), 1, (1, 1, 1), shape='RECTANGLE', size=1.42, size_y=2.0)
@@ -62,31 +71,39 @@ def setup(day=1, lamps=LAMPS, crt=1, arcade=1, sky=None):
         p.rotation_euler = (0, -math.pi / 2, 0)
         # Extra sky fill through the opening. A camera sees a brighter room than the
         # sky alone would give; this is the one lighting cheat in the bake.
-        q = add('AREA', 'skyFill', (-2.56, .65, 1.60), 62 * day, (.74, .88, 1.0), shape='RECTANGLE', size=1.36, size_y=1.94)
+        # It starts just inside the wall: any nearer the glass it would burn the edges of the window's own frame.
+        # With the blind down (shut) it has to come from behind the slats
+        q = add('AREA', 'skyFill', (-2.56 if shut else -2.485, .65, 1.60), 32 * day, (.74, .88, 1.0), shape='RECTANGLE', size=1.36, size_y=1.94)
         q.rotation_euler = (0, -math.pi / 2, 0)
-    warm = WARM
     if 'desk' in lamps:
         # A spot from the shade of the arm lamp
-        head = lib.lampHead if hasattr(lib, 'lampHead') else Vector((-1.80, 1.76, 1.16))
-        a = add('SPOT', 'deskLamp', head, 13, warm, spot_size=math.radians(118), spot_blend=.55, shadow_soft_size=.025)
-        a.rotation_euler = lib.lampAim if hasattr(lib, 'lampAim') else (0, 0, 0)
+        a = add('SPOT', 'deskLamp', getattr(lib, 'lampHead', Vector((-1.80, 1.76, 1.16))), 55, BULB, spot_size=math.radians(118), spot_blend=.55, shadow_soft_size=.025)
+        a.rotation_euler = getattr(lib, 'lampAim', (0, 0, 0))
     if 'bed' in lamps:
-        add('POINT', 'tableLamp', lib.lamp2, 7.5, warm, shadow_soft_size=.028)
+        for x, y, z, r in lib.globes:
+            add('POINT', 'globe', (x, y, z), 13, GLOBE, shadow_soft_size=r)
     if 'ceiling' in lamps:
-        # The paper lantern, turned low, and the light over the picture. The light is just larger than the paper,
-        # so the paper throws no shadow; export.py gives the lantern itself its glow
-        add('POINT', 'lantern', LANTERN, 7.0, (1, .66, .38), shadow_soft_size=.20)
-        add('AREA', 'picLight', (.14, 2.1 - .157, 1.60 + .42 + .024), 1.5, (1, .74, .46), shape='RECTANGLE', size=.27, size_y=.012).rotation_euler = (math.radians(28), 0, 0)
+        # Each spot is a tight beam inside a wide faint one, as the lens of a real one gives
+        for at, d in lib.spots:
+            d = Vector(d).normalized()
+            for deg, watts in ((44, 60), (110, 24)):
+                o = add('SPOT', 'spot', Vector(at) + d * .012, watts, SPOT, spot_size=math.radians(deg), spot_blend=1, shadow_soft_size=.018)
+                o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = d.to_track_quat('-Z', 'Y')
+        add('AREA', 'picLight', PIC, 8, SPOT, shape='RECTANGLE', size=.27, size_y=.012).rotation_euler = (math.radians(28), 0, 0)
     if 'floor' in lamps:
-        add('POINT', 'floorLamp', lib.floorLamp, 11, warm, shadow_soft_size=.032)
+        add('POINT', 'floorLamp', getattr(lib, 'floorLamp', Vector((-2.23, -1.78, 1.43))), 30, BULB, shadow_soft_size=.032)
     if 'strip' in lamps:
-        # Teal strip under the wall shelf
-        add('AREA', 'strip', (-1.33, 2.1 - .045, 1.640), 5.2, TEAL, shape='RECTANGLE', size=1.22, size_y=.014).rotation_euler = (math.radians(-12), 0, 0)
-    if 'fairy' in lamps:
-        for q in lib.fairyAt:
-            add('POINT', 'fairy', q, .13, (1, .60, .28), shadow_soft_size=.009)
-    for tag, k, w in (('bulbBed', 'bed', 14), ('bulbPic', 'ceiling', 14), ('bulbFloor', 'floor', 14), ('fairy', 'fairy', 0)):
-        swap(tag, emit('e' + tag, warm, w * (k in lamps)))
+        for q in lib.strips:
+            line('strip', *q, TAPE, LED)
+    if 'halo' in lamps:
+        for q in lib.halo:
+            line('halo', *q, HALO, LED)
+    # What glows is seen and mirrored; the light itself comes from the lamps above, which it must not block
+    for tag, k, w, c in (('globe', 'bed', 5, GLOBE), ('bulbPic', 'ceiling', 30, SPOT), ('spotGlow', 'ceiling', 30, SPOT), ('bulbFloor', 'floor', 30, BULB), ('ledStrip', 'strip', 12, LED), ('ledHalo', 'halo', 12, LED)):
+        swap(tag, emit('e' + tag, c, w * (k in lamps)))
+    for o in bpy.data.objects:
+        if o.get('live') in GLOW:
+            o.visible_shadow = o.visible_diffuse = False
     swap('crt', emit('eCrt', (.10, .22, .95), 2.6 * crt))
     swap('led', emit('eLed', (.2, 1, .7), 3 * crt))
     swap('clock', emit('eClock', (.2, .75, .72), .5 * max(len(lamps) > 0, crt)))
@@ -94,10 +111,13 @@ def setup(day=1, lamps=LAMPS, crt=1, arcade=1, sky=None):
     swap('arcade', emit('eArcade', (1, 1, 1), 2.2 * arcade)); swap('marquee', emit('eMarquee', (1, 1, 1), 1.6 * arcade))
     for tag in ('timer', 'rec', 'ttled'):
         swap(tag, emit('eOff', (0, 0, 0), 0))
-    for tag in ('glass',):
-        for o in bpy.data.objects:
-            if o.get('live') == tag:
-                o.hide_render = True
+    for o in bpy.data.objects:
+        if o.get('live') == 'glass':
+            o.hide_render = True
+
+
+PICTURES = ('art', 'logos', 'gallery')     # painted by the page, lit like everything else
+GLOW = ('globe', 'bulbPic', 'spotGlow', 'bulbFloor', 'bulbBed', 'ledStrip', 'ledHalo')
 
 
 def camera(name, loc, target, fov):
@@ -153,7 +173,26 @@ CAMS = {
     'pothos': ((-.75, 1.1, 1.55), (-.82, 2.0, 1.45), 46),
     'glass': ((-2.24, .45, 1.6), (-21, 1.5, -2.6), 62),
     'outside': ((-1.2, .1, 1.6), (-21, 6.5, -.6), 48),
+    'deskWall': ((-1.42, -.35, 1.45), (-1.40, 2.1, 1.42), 50),
+    'deskChair': ((.25, .15, 1.15), (-.70, 1.0, .45), 44),
+    'deskShelf': ((-1.35, .75, 1.62), (-1.35, 2.1, 1.80), 52),
+    'wall': ((.42, .405, 1.80), (2.5, .405, 1.80), 44),
+    'wallA': ((1.62, 1.12, 1.72), (2.5, .78, 1.62), 44),
+    'wallB': ((1.72, .10, 2.02), (2.5, .30, 1.96), 44),
+    'wallC': ((1.60, -.75, 1.80), (2.5, -.34, 1.88), 46),
+    'unit': ((1.42, .55, 1.42), (1.42, -2.1, 1.24), 52),
+    'unitDoor': ((.95, -.85, 1.72), (.80, -2.0, 1.50), 50),
+    'unitEnd': ((1.75, -.80, 1.66), (2.10, -2.0, 1.45), 56),
+    'unitDeck': ((1.75, -1.15, 1.30), (2.05, -1.95, .88), 48),
+    'unitCubes': ((.80, -1.25, 1.12), (.72, -1.95, .88), 42),
+    'unitBase': ((1.9, -.75, 1.05), (1.85, -1.75, .45), 60),
+    'loft': ((.02, -1.30, 1.42), (1.62, 1.40, .72), 54),
+    'bedCorner': ((.42, -.62, .78), (1.22, .55, .30), 44),
+    'readNook': ((-.35, -.35, 1.30), (-1.95, -1.25, .55), 54),
 }
+
+
+WHITE = (.90, 1.02, 1.26)   # a camera set between the lamps and the evening sky: whites stay warm, orange does not turn red
 
 
 def film(a, exposure=None):
@@ -161,13 +200,13 @@ def film(a, exposure=None):
     import numpy as np
     lum = np.array([.2126, .7152, .0722])
     if exposure is None:
-        exposure = np.clip((.23 / 2 ** np.log2(np.maximum(a @ lum, 1e-4)).mean()) ** .62, .62, 2.6)
+        exposure = np.clip((.21 / 2 ** np.log2(np.maximum(a @ lum, 1e-4)).mean()) ** .62, .62, 3.2)
     m1 = np.array([[.842479062253094, .0784335999999992, .0792237451477643], [.0423282422610123, .878468636469772, .0791661274605434], [.0423756549057051, .0784336, .879142973793104]])
     m2 = np.array([[1.19687900512017, -.0980208811401368, -.0990297440797205], [-.0528968517574562, 1.15190312990417, -.0989611768448433], [-.0529716355144438, -.0980434501171241, 1.15107367264116]])
-    x = np.clip((np.log2(np.maximum(a * exposure @ m1.T, 1e-10)) + 12.47393) / 16.5, 0, 1)
-    x = np.maximum(15.5 * x ** 6 - 40.14 * x ** 5 + 31.96 * x ** 4 - 6.868 * x ** 3 + .4298 * x ** 2 + .1191 * x - .00232, 0) ** 1.42
+    x = np.clip((np.log2(np.maximum(a * np.array(WHITE) * exposure @ m1.T, 1e-10)) + 12.47393) / 16.5, 0, 1)
+    x = np.maximum(15.5 * x ** 6 - 40.14 * x ** 5 + 31.96 * x ** 4 - 6.868 * x ** 3 + .4298 * x ** 2 + .1191 * x - .00232, 0) ** 1.40
     m = (x @ lum)[..., None]
-    return np.clip((m + (x - m) * 1.10) @ m2.T, 0, 1)
+    return np.clip((m + (x - m) * 1.26) @ m2.T, 0, 1)
 
 
 def render(name, path, spp=48, w=960, h=540, exposure=None):
