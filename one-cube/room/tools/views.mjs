@@ -1,0 +1,23 @@
+// Draws what the page itself would show in each view and window size, without a browser.
+//   node tools/views.mjs OUTDIR cube,room,walk 1440x900,390x844 [closed lamps screen]
+import { readFileSync } from 'node:fs'
+import { start } from './shot.mjs'
+import { build } from 'esbuild'
+const [dir = '.', views = 'cube,room,walk', sizes = '1440x900,390x844', closed = 0, lamps = 1, screen = 1, scale = .5] = process.argv.slice(2), root = new URL('..', import.meta.url)
+const f = new URL('build/views.node.mjs', root).pathname
+await build({ stdin: { contents: "export { cameraFor } from './src/views.js'; export { Walker } from './src/walk.js'; export { ROOM, SPAWN } from './src/layout.js'; export { Vector3, Quaternion } from 'three'", resolveDir: root.pathname }, bundle: true, format: 'esm', outfile: f, platform: 'node', logLevel: 'error' })
+const V = await import(f), { Cube } = await import(new URL('src/cube.js', root)), k = +scale
+for (const z of sizes.split(',')) {
+  const [w, h] = z.split('x').map(Number), W = Math.round(w * k), H = Math.round(h * k), s = await start({ w: W, h: H, tier: w < 800 ? 'medium' : 'high' }), e = s.eng, cube = new Cube()
+  e.stick(cube); e.screen.draw(cube); e.screen.text(cube, 'Drag to turn', '0 moves'); e.size(W, H); Object.assign(e.S, { closed: +closed, lamps: +lamps, screen: +screen })
+  // The panel as style.css lays it out: at the right on wide windows, along the bottom on phones
+  const panel = w <= 720 || w < h ? { left: 10, top: h - 96 - 268 } : { left: w - 368, top: 120 }
+  const walker = new V.Walker(V.ROOM, e.solids, V.SPAWN)
+  for (const view of views.split(',')) {
+    const [name, x, zz, yaw, pitch] = view.split(':'); if (x) Object.assign(walker, { p: [+x, 0, +zz], yaw: +yaw, pitch: +pitch || 0 })
+    const o = V.cameraFor(name, { w, h, panel, box: e.live.crt.box, walker, calm: true }, { p: new V.Vector3(), q: new V.Quaternion() }), c = e.cam
+    c.position.copy(o.p); c.quaternion.copy(o.q); c.fov = o.fov; o.ox || o.oy ? c.setViewOffset(W, H, o.ox * k, o.oy * k, W, H) : c.clearViewOffset()
+    const st = e.frame(3.2), out = `${dir}/${name}${x ? '-' + x + '_' + zz + '_' + yaw : ''}-${z}.png`; await s.save(out); console.log(out, st, 'gl error', s.gl.getError())
+  }
+}
+process.exit(0)

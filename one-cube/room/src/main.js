@@ -1,3 +1,4 @@
+import { cameraFor, HOME } from './views.js'
 import * as THREE from 'three'
 import { makeEngine, unpack, TIERS } from './engine.js'
 import { Cube, FACES, KEYS, COLORS, COLOR_NAMES, axisOf, angleOf, inverse } from './cube.js'
@@ -93,32 +94,9 @@ $('reset').onclick = () => { if (view === 'walk') { walker.reset(); input.releas
 
 // ---------- Cameras ----------
 const pose = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 45, ox: 0, oy: 0 }, from = { p: new THREE.Vector3(), q: new THREE.Quaternion() }, to = { p: new THREE.Vector3(), q: new THREE.Quaternion() }
-const HOME = { yaw: 0, pitch: 0, fov: 1 }; let orbit = { ...HOME }, zoom = 1, par = { x: 0, y: 0, tx: 0, ty: 0 }, moving = 0
-const look = new THREE.Matrix4(), UPV = new THREE.Vector3(0, 1, 0), rad = Math.PI / 180, size = { w: 1, h: 1 }
-const euler = new THREE.Euler(0, 0, 0, 'YXZ')
-function wanted(o) {
-  const { w, h } = size, a = w / h
-  o.ox = o.oy = 0
-  if (view === 'cube') {
-    const b = eng.live.crt.box, c = b.getCenter(new THREE.Vector3()), tall = a < 1 || w <= 720, r = $('panel').getBoundingClientRect()
-    // The part of the window the panel leaves free
-    const free = tall ? { x: 0, y: 52, w, h: Math.max(160, r.top - 60) } : { x: 0, y: 40, w: Math.max(260, r.left - 6), h: h - 100 }
-    const d = .92, need = Math.min(free.w / (tall ? .47 : .80), free.h / (tall ? .49 : .60)) * zoom, tan = h / need / 2 / d
-    o.fov = Math.min(74, 2 * Math.atan(tan) / rad)
-    const dir = new THREE.Vector3(.115 + par.x * .035, .10 - par.y * .02, .985).normalize(); c.y -= tall ? .005 : .03
-    o.p.copy(c).addScaledVector(dir, d); look.lookAt(o.p, c, UPV); o.q.setFromRotationMatrix(look)
-    o.ox = w / 2 - (free.x + free.w / 2); o.oy = h / 2 - (free.y + free.h / 2)
-  } else if (view === 'room') {
-    const t = new THREE.Vector3(-.85, .90, -1.05), base = new THREE.Vector3(2.05, 1.62, 1.80).sub(t), s = new THREE.Spherical().setFromVector3(base)
-    s.theta += orbit.yaw; s.phi = Math.max(.72, Math.min(1.52, s.phi + orbit.pitch)); o.p.setFromSpherical(s).add(t)
-    // Stay inside the walls and above the furniture
-    o.p.x = Math.max(-2.1, Math.min(2.2, o.p.x)); o.p.z = Math.max(-1.0, Math.min(1.86, o.p.z)); o.p.y = Math.max(1.0, Math.min(2.35, o.p.y))
-    look.lookAt(o.p, t, UPV); o.q.setFromRotationMatrix(look)
-    o.fov = Math.min(80, 2 * Math.atan(Math.tan(26 * rad) * Math.max(1, Math.min(1.75, 1.6 / a))) / rad) * orbit.fov
-  } else {
-    const e = walker.eye(calm); o.p.set(e.x, e.y, e.z); euler.set(walker.pitch, walker.yaw, 0); o.q.setFromEuler(euler); o.fov = a < 1 ? 76 : 66
-  }
-}
+let orbit = { ...HOME }, zoom = 1, par = { x: 0, y: 0, tx: 0, ty: 0 }, moving = 0
+const size = { w: 1, h: 1 }
+const wanted = o => cameraFor(view, { ...size, panel: view === 'cube' ? $('panel').getBoundingClientRect() : null, box: eng.live.crt.box, par, zoom, orbit, walker, calm }, o)
 function aimView() { touch() }
 function go(v) {
   if (v === view && v !== 'walk') return

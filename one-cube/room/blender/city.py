@@ -230,9 +230,11 @@ def layout():
                 continue
             hgt = R.uniform(lo, hi) * (1 if ring < 2 else R.choice([.6, .8, 1, 1.3]))
             z1 = GROUND + hgt
-            # Keep the sun clear and leave sky in the upper half of the window
+            # Keep the sun clear
             away = abs(az - sun)
-            lim = math.tan(math.radians(6.5 if away < .30 else 8.0 + 5 * min(1, max(0, az)))) * D + 1.6
+            # Low enough that the sky shows from the back of the room, with a few towers to break the line
+            tall_ = ring >= 2 and away > .22 and R.random() < .09
+            lim = math.tan(math.radians(8.5 if tall_ else 3.6 if away < .30 else 4.2 + 3 * min(1, max(0, az)))) * D + 1.6
             z1 = min(z1, lim)
             if z1 < GROUND + 5:
                 continue

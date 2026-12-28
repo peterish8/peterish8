@@ -84,15 +84,15 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
   for (let i = 0; i < nq; i++) ci.set([0, 1, 2, 0, 2, 3].map(k => i * 4 + k), i * 6)
   cg.setAttribute('position', new THREE.BufferAttribute(buf(meta.city.p, Float32Array, meta.city.nv * 3), 3))
   cg.setAttribute('uv', new THREE.BufferAttribute(buf(meta.city.u, Uint16Array, meta.city.nv * 2), 2, true)); cg.setIndex(new THREE.BufferAttribute(ci, 1))
-  const out = { uK: shared.uK, uRange: shared.uRange }
+  const out = { uK: shared.uK, uRange: shared.uRange, uOut: { value: .7 } } // The eye settles between the room and the street; so does this
   const city = new THREE.Mesh(cg, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, side: THREE.DoubleSide, uniforms: { ...out, t: { value: tex.city } },
     vertexShader: 'precision highp float; in vec3 position; in vec2 uv; uniform mat4 viewMatrix, projectionMatrix; out vec2 v; void main(){ v = vec2(uv.x, 1. - uv.y); gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }',
-    fragmentShader: `precision highp float; in vec2 v; uniform sampler2D t; out vec4 o; ${LIGHT} void main(){ o = vec4(dec(texture(t, v).rgb), 1.); }` }))
+    fragmentShader: `precision highp float; in vec2 v; uniform sampler2D t; uniform float uOut; out vec4 o; ${LIGHT} void main(){ o = vec4(dec(texture(t, v).rgb) * uOut, 1.); }` }))
   city.name = 'city'; city.frustumCulled = false; city.renderOrder = 1; scene.add(city)
   const sky = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, depthWrite: false, uniforms: { ...out, t: { value: tex.sky }, uInv: { value: new THREE.Matrix4() } },
     vertexShader: 'precision highp float; in vec3 position; uniform mat4 uInv; out vec3 d; void main(){ gl_Position = vec4(position.xy, 1., 1.); vec4 q = uInv * vec4(position.xy, 1., 1.); d = q.xyz / q.w; }',
     // Azimuth is measured from straight out of the window
-    fragmentShader: `precision highp float; in vec3 d; uniform sampler2D t; out vec4 o; ${LIGHT} void main(){ vec3 n = normalize(d); vec2 u = vec2(atan(-n.z, -n.x) / 3.14159265 + .5, .5 - asin(n.y) / 3.14159265); o = vec4(dec(texture(t, clamp(u, .001, .999)).rgb), 1.); }` }))
+    fragmentShader: `precision highp float; in vec3 d; uniform sampler2D t; uniform float uOut; out vec4 o; ${LIGHT} void main(){ vec3 n = normalize(d); vec2 u = vec2(atan(-n.z, -n.x) / 3.14159265 + .5, .5 - asin(n.y) / 3.14159265); o = vec4(dec(texture(t, clamp(u, .001, .999)).rgb) * uOut, 1.); }` }))
   sky.name = 'sky'; sky.frustumCulled = false; sky.renderOrder = 2; scene.add(sky)
   sky.onBeforeRender = (r, s, cam) => { sky.material.uniforms.uInv.value.copy(cam.matrixWorld).setPosition(0, 0, 0).multiply(cam.projectionMatrixInverse) }
 
@@ -102,9 +102,9 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
     { ...out, a: { value: tex.probe_a }, b: { value: tex.probe_b }, c: { value: tex.probe_c }, e: { value: tex.probe_d }, m: shared.uMix })
   const pmrem = new THREE.PMREMGenerator(renderer); let env = null, envAt = [NaN, NaN, NaN], seen = '', skip = 0
   // Typical light level in each group, used to judge how sheltered a point is
-  const REF = [.42, .16, .10, .03]
+  const REF = [.42, .16, .16, .03], LAMPS = 4.2 // The lamps are baked gently and turned up here to hold their own against the sun
   function relight(force) {
-    const m = shared.uMix.value; m.set(S.closed, S.lamps, S.screen); shared.uClosed.value = S.closed
+    const m = shared.uMix.value; m.set(S.closed, S.lamps * LAMPS, S.screen); shared.uClosed.value = S.closed
     const r = (REF[0] + (REF[1] - REF[0]) * S.closed + REF[2] * S.lamps + REF[3] * S.screen); shared.uRef.value.setScalar(r)
     if (!force && envAt.every((x, i) => Math.abs(x - m.getComponent(i)) < .004)) return
     // Filtering reflections is the dearest step, so while a switch is moving it runs every fifth frame, then once it settles
