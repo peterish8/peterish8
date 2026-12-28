@@ -157,9 +157,9 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
     { ...out, a: { value: tex.probe_a }, b: { value: tex.probe_b }, c: { value: tex.probe_c }, e: { value: tex.probe_d }, m: shared.uMix, uAt: shared.uProbe })
   const pmrem = new THREE.PMREMGenerator(renderer); let env = null, envAt = [NaN, NaN, NaN], seen = '', skip = 0
   // Typical light level in each group, used to judge how sheltered a point is
-  const REF = [.42, .16, .16, .03], SHARE = [.18, .14, .30, .22, .06, .10], POWER = 4.2 // The lamps are baked gently and turned up here to hold their own against the sun
+  const REF = [.42, .16, .16, .03], SHARE = [.18, .14, .30, .22, .06, .10], TRIM = [1, 1.25, 1.1, 1.3, .55, 1.4], POWER = 4.2 // The lamps are baked gently and turned up here to hold their own against the sun
   function relight(force) {
-    const m = shared.uMix.value; const gain = S.lamps * POWER * (1 + .7 * S.closed), w = LAMPS.map(k => gain * S.on[k]); let part = 0; LAMPS.forEach((k, i) => { part += SHARE[i] * S.on[k] })
+    const m = shared.uMix.value; const gain = S.lamps * POWER * (1 + .7 * S.closed), w = LAMPS.map((k, i) => gain * S.on[k] * TRIM[i]); let part = 0; LAMPS.forEach((k, i) => { part += SHARE[i] * S.on[k] })
     m.set(S.closed, gain * part, S.screen * (1 + S.closed)); shared.uClosed.value = S.closed; shared.uOnP.value.set(w[0], w[1], w[2]); shared.uOnQ.value.set(w[3], w[4], w[5])
     const r = (REF[0] + (REF[1] - REF[0]) * S.closed + REF[2] * S.lamps * part + REF[3] * S.screen); shared.uRef.value.setScalar(r)
     if (!force && envAt.every((x, i) => Math.abs(x - m.getComponent(i)) < .004)) return
