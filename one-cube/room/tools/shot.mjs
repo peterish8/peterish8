@@ -10,7 +10,7 @@ export async function start({ w = 960, h = 540, tier = 'high' } = {}) {
   const out = new URL('build/engine.node.mjs', root).pathname
   await build({ entryPoints: [new URL('src/engine.js', root).pathname], bundle: true, format: 'esm', outfile: out, platform: 'node', loader: { '.json': 'json' }, logLevel: 'error' })
   // DEBUG='E' shows one term of the surface shader on its own
-  if (process.env.DEBUG) writeFileSync(out, readFileSync(out, 'utf8').replaceAll('outColor = vec4(c, 1.);', `outColor = vec4(vec3(${process.env.DEBUG}), 1.);`))
+  if (process.env.DEBUG) writeFileSync(out, readFileSync(out, 'utf8').replaceAll('outColor = vec4(c, cover);', `outColor = vec4(vec3(${process.env.DEBUG}), 1.);`))
   const E = await import(out + '?' + Date.now())
   const font = new URL('assets/plex.ttf', root).pathname; try { GlobalFonts.registerFromPath(font, 'ibm-plex-sans') } catch {}
   const gl = createGL(w, h, { antialias: false, preserveDrawingBuffer: true }, { contextType: 'webgl2' })
