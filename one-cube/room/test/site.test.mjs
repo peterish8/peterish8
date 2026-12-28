@@ -2,18 +2,30 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { pack } from '../pack.mjs'
 import { open, ready } from './page.mjs'
 const at = p => new URL(p, import.meta.url), dist = at('../../dist/'), built = existsSync(new URL('index.html', dist)), text = p => readFileSync(new URL(p, dist), 'utf8'), files = built ? readdirSync(new URL('a/', dist)) : [], file = n => 'a/' + files.find(f => f.startsWith(n + '.'))
 const ALL = JSON.parse(readFileSync(at('../projects/projects.json'))), HELD = ALL.filter(p => p.hold)
 
 test('projects on hold are in no build: not in the script, the page or the packed pictures', { skip: !built }, () => {
-  assert.ok(HELD.length); const one = readFileSync(at('../../preview.html'), 'utf8'), i = one.indexOf('<script id="pack"'), rest = one.slice(0, i) + one.slice(one.indexOf('</script>', i)), app = text(file('app')), page = text('index.html'), names = Object.keys(pack({ skip: HELD.map(p => p.id) }).files)
+  const one = readFileSync(at('../../preview.html'), 'utf8'), i = one.indexOf('<script id="pack"'), rest = one.slice(0, i) + one.slice(one.indexOf('</script>', i)), app = text(file('app')), page = text('index.html'), names = Object.keys(pack({ skip: HELD.map(p => p.id) }).files)
   for (const p of HELD) { const word = new RegExp(p.name + '|\\b' + p.id + '\\b', 'i'); for (const [n, s] of [['script', app], ['page', page], ['single file', rest]]) assert.ok(!word.test(s), p.name + ' in the ' + n); assert.ok(!names.some(f => f.includes(p.id))) }
   assert.ok(!app.includes('hold:!0') && !app.includes('"hold"'))
   // The packed files' own list, as it is served
   const b = readFileSync(new URL(file('room'), dist)), head = JSON.parse(b.subarray(4, 4 + b.readUInt32LE(0)).toString()); for (const p of HELD) assert.ok(!Object.keys(head.files).some(f => f.includes(p.id))); for (const p of ALL.filter(p => !p.hold && p.logo !== false)) assert.ok(head.files[`p/${p.id}-logo.webp`], p.id)
+})
+test('a made-up project on hold leaves no trace, and --all brings it back', { timeout: 120000 }, () => {
+  const dir = at('../build/held/'), made = [{ id: 'openone', name: 'Open One', kind: 'Test', status: 'public', text: 'Shown.', link: 'https://example.com', linkText: 'Open' }, { id: 'heldback', hold: true, name: 'Held Back', kind: 'Test', status: 'private', text: 'Not yet.' }]
+  mkdirSync(dir, { recursive: true }); writeFileSync(new URL('projects.json', dir), JSON.stringify(made)); for (const p of made) for (const n of ['', '-logo']) copyFileSync(at('../projects/cubify-logo.webp'), new URL(p.id + n + '.webp', dir))
+  const make = (...more) => { execFileSync(process.execPath, ['build.mjs', 'build/held.html', '--projects', 'build/held', ...more], { cwd: at('..') }); return readFileSync(at('../build/held.html'), 'utf8') }, files = h => { const b = Buffer.from(h.match(/<script id="pack"[^>]*>([^<]*)</)[1], 'base64'); return Object.keys(JSON.parse(b.subarray(4, 4 + b.readUInt32LE(0)).toString()).files) }, rest = h => h.replace(/<script id="pack"[^>]*>[^<]*</, '')
+  const without = make(); assert.match(rest(without), /Open One/); assert.doesNotMatch(rest(without), /held ?back/i); assert.ok(files(without).includes('p/openone.webp')); assert.ok(!files(without).some(f => /heldback/.test(f)))
+  const withAll = make('--all'); assert.match(rest(withAll), /Held Back/); assert.ok(files(withAll).includes('p/heldback-logo.webp'))
+})
+test('the single file has a policy too: it names its one script and one style, and asks nobody for anything', { skip: !existsSync(at('../../preview.html')) }, () => {
+  const h = readFileSync(at('../../preview.html'), 'utf8'), csp = h.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1], sum = s => createHash('sha256').update(s).digest('base64')
+  assert.ok(csp.includes(sum(h.match(/<style>([\s\S]*?)<\/style>/)[1]))); const own = h.lastIndexOf('<script type="module">'); assert.ok(csp.includes(sum(h.slice(own + 22, h.indexOf('</script>', own))))); assert.doesNotMatch(csp, /unsafe|\*|https?:/); assert.ok(!h.includes('githubusercontent')); assert.ok(h.indexOf('http-equiv') < h.indexOf('<style>'))
 })
 test('the web page is small and says what it is', { skip: !built }, () => {
   const h = text('index.html'); assert.ok(h.length < 60000, h.length + ' bytes'); for (const k of ['og:title', 'og:description', 'og:image', 'og:url', 'twitter:card', 'theme-color', 'name="description"', 'rel="canonical"', 'rel="icon"']) assert.ok(h.includes(k), k)
@@ -21,8 +33,9 @@ test('the web page is small and says what it is', { skip: !built }, () => {
   for (const f of files) { const [, hash] = f.split('.'); assert.equal(createHash('sha256').update(readFileSync(new URL('a/' + f, dist))).digest('hex').slice(0, 10), hash) } assert.equal(+h.match(/data-size="(\d+)"/)[1], statSync(new URL(file('room'), dist)).size)
 })
 test('the policy lets the page do what it needs and nothing else', { skip: !built }, () => {
-  const rules = JSON.parse(text('vercel.json')).headers, csp = rules[0].headers.find(x => x.key === 'Content-Security-Policy').value, h = text('index.html'), style = h.match(/<style>([\s\S]*?)<\/style>/)[1]
-  assert.ok(csp.includes(createHash('sha256').update(style).digest('base64')), 'the style on the page is the one allowed'); assert.doesNotMatch(csp, /unsafe|\*|http:/); assert.doesNotMatch(h, /<script(?![^>]*src=)|\son\w+=|\sstyle=/, 'nothing inline that the policy would stop')
+  const rules = JSON.parse(text('vercel.json')).headers, csp = rules[0].headers.find(x => x.key === 'Content-Security-Policy').value, h = text('index.html'), mine = JSON.parse(readFileSync(at('../vercel.json'), 'utf8'))
+  assert.deepEqual(rules, mine.headers, 'the folder and the project say the same')
+  assert.match(h, /<link rel="stylesheet" href="\/a\/style\./); assert.doesNotMatch(csp, /unsafe|\*|https?:/); assert.doesNotMatch(h, /<style|<script(?![^>]*src=)|\son\w+=|\sstyle=/, 'nothing inline that the policy would stop')
   const app = text(file('app')); assert.doesNotMatch(app, /innerHTML=[^;]{0,200}style=/); assert.equal(rules[1].source, '/a/(.*)'); assert.match(rules[1].headers[0].value, /immutable/)
 })
 test('the web version loads its room as a file, shows how far it is, and survives a dropped connection once', { skip: !built || !ready, timeout: 200000 }, async () => {

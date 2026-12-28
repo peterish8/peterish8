@@ -1,0 +1,11 @@
+# What the web build does not need
+blender
+sculta
+sculta-shell.mjs
+test
+tools/*
+!tools/gallery.mjs
+build
+public-web
+node_modules
+*.md

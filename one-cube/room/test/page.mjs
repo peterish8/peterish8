@@ -11,7 +11,7 @@ export async function open({ gl = true, calm = false, touch = false, hash = '', 
   const { shim } = await import('../tools/shot.mjs')
   const vc = new VirtualConsole(), errors = []; vc.on('jsdomError', e => errors.push(e.detail || e)); vc.on('error', (...a) => errors.push(a.join(' '))); vc.on('warn', (...a) => errors.push(a.join(' ')))
   const src = readFileSync(file, 'utf8'), own = src.lastIndexOf('<script type="module"'), code = script || src.slice(own + 22, src.lastIndexOf('</script>')), page = src.slice(0, own) + '</body></html>'
-  const dom = new JSDOM(page, { url: 'https://room.test/' + hash, runScripts: 'outside-only', pretendToBeVisual: false, virtualConsole: vc }), w = dom.window, d = w.document
+  const dom = new JSDOM(page, { url: 'https://room.test/?debug' + hash.replace('?', '&'), runScripts: 'outside-only', pretendToBeVisual: false, virtualConsole: vc }), w = dom.window, d = w.document
   Object.defineProperty(d, 'hidden', { value: false, configurable: true }); Object.defineProperty(w, 'innerWidth', { value: W, configurable: true }); Object.defineProperty(w, 'innerHeight', { value: H, configurable: true })
   const mq = {}; w.matchMedia = q => mq[q] ||= { matches: q.includes('reduced') ? calm : q.includes('coarse') ? touch : false, addEventListener(_, f) { this.f = f } }
   for (const k of ['DecompressionStream', 'Response', 'Blob', 'TextDecoder', 'structuredClone', 'Uint8Array', 'Uint16Array', 'Uint32Array', 'Int8Array', 'Float32Array', 'ArrayBuffer', 'DataView']) w[k] = globalThis[k]

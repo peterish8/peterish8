@@ -4,13 +4,13 @@ const look = new Matrix4(), UP = new Vector3(0, 1, 0), rad = Math.PI / 180, eule
 export const HOME = { yaw: 0, pitch: 0, fov: 1 }
 const V = new Vector3(), K = new Vector3()
 // Four places to stand in Room view: eye, what it looks at, how wide, and how far the picture slides down as in a
-// shift lens, so that upright things stay upright. `tall` is for upright phones, where less fits side by side
+// shift lens, so that upright things stay upright. `tall` slides further, or its top would be all ceiling. `tall` is for upright phones, where less fits side by side
 export const VIEWS = [
-  { id: 'bed', name: 'Bed', p: [-1.34, 1.36, 1.80], t: [.36, 0, -2.1], fov: 56, slide: .085, tall: { p: [-.56, 1.40, 1.74], t: [.98, 0, -2.1], fov: 56, slide: .085 } },
-  { id: 'desk', name: 'Desk', p: [.05, 1.42, .72], t: [-1.62, 0, -2.0], fov: 54, slide: .08, tall: { p: [-.62, 1.42, .95], t: [-1.40, 0, -2.1], fov: 54, slide: .06 } },
-  { id: 'shelves', name: 'Shelves', p: [.38, 1.45, -1.5], t: [1.13, 0, 2.1], fov: 47, slide: .095, tall: { p: [.98, 1.42, -1.5], t: [1.42, 0, 2.1], fov: 52, slide: .05 } },
+  { id: 'bed', name: 'Bed', p: [-1.34, 1.36, 1.80], t: [.36, 0, -2.1], fov: 56, slide: .085, tall: { p: [-.56, 1.40, 1.74], t: [.98, 0, -2.1], fov: 56, slide: .175 } },
+  { id: 'desk', name: 'Desk', p: [.05, 1.42, .72], t: [-1.62, 0, -2.0], fov: 54, slide: .08, tall: { p: [-.62, 1.42, .95], t: [-1.40, 0, -2.1], fov: 54, slide: .185 } },
+  { id: 'shelves', name: 'Shelves', p: [.38, 1.45, -1.5], t: [1.13, 0, 2.1], fov: 47, slide: .095, tall: { p: [.98, 1.42, -1.5], t: [1.42, 0, 2.1], fov: 52, slide: .17 } },
   // Square to the wall and from well back, so the pictures keep their shape
-  { id: 'gallery', name: 'Posters', p: [-.75, 1.64, -.18], t: [2.5, 0, -.42], fov: 34, slide: -.065, tall: { p: [-1.35, 1.56, -.05], t: [2.5, 0, -.47], fov: 43, slide: -.05 } }
+  { id: 'gallery', name: 'Posters', p: [-.75, 1.64, -.18], t: [2.5, 0, -.42], fov: 34, slide: -.065, tall: { p: [-1.35, 1.56, -.05], t: [2.5, 0, -.47], fov: 43, slide: .115 } }
 ]
 export function cameraFor(view, { w, h, panel, box, par = { x: 0, y: 0 }, zoom = 1, orbit = HOME, walker, calm, seat, turn, near, spot }, o) {
   const a = w / h
@@ -40,6 +40,8 @@ export function cameraFor(view, { w, h, panel, box, par = { x: 0, y: 0 }, zoom =
   }
   else {
     const e = walker.eye(calm); o.p.set(e.x, e.y, e.z); euler.set(walker.pitch, walker.yaw, 0); o.q.setFromEuler(euler); o.fov = a < 1 ? 76 : 66
+    // Upright, a level look would fill the top of the picture with ceiling: slide it down, as the places in Room view do
+    if (a < 1) o.oy = h * .13 * clamp((1 - a) / .35, 0, 1)
   }
   return o
 }

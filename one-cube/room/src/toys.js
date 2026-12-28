@@ -17,11 +17,14 @@ export const COUNTED = [
   ['lamp:desk', 'Desk lamp', 'turns on and off', 'again'], ['lamp:bed', 'Globe lamps', 'turn on and off', 'again'], ['lamp:floor', 'Reading lamp', 'turns on and off', 'again'], ['lamp:ceiling', 'Ceiling spots', 'turn on and off', 'again'], ['lamp:halo', 'Wall glow', 'turns on and off', 'again'], ['lamp:strip', 'Shelf lights', 'turn on and off', 'again'],
   ['switch', 'Light switch', 'flips every lamp at once', 'again'], ['blinds', 'Blinds', 'lower and rise', 'again'], ['screen', 'Computer', 'opens the cube on its screen', 'leave'],
   ['record', 'Record player', 'the arm swings over and music plays', 'again'], ['arcade', 'Arcade cabinet', 'plays a full game, Claim', 'leave'], ['cards', 'Deck of cards', 'turns over a random card', 'tidy'], ['timer', 'Solve timer', 'starts and stops', 'tidy'], ['drawer', 'Bedside drawer', 'slides open', 'again'], ['camera', 'Instant camera', 'takes a photo of the view', 'leave'],
+  ['lamp:wall', 'Arm lamp over the bed', 'turns on and off, and nods', 'again'], ['keys', 'Keyboard', 'its keys go down, and the cube on the screen turns', 'time'],
   ['clock', 'Desk clock', 'switches between 24 and 12 hours', 'again'], ['plant', 'Snake plant', 'its leaves shake and rustle', 'time'], ['door', 'Door', 'the handle turns, and it is locked', 'time'], ['sit:chair', 'Desk chair', 'you sit down', 'leave'], ['sit:pouf', 'Pouf', 'you sit by the window', 'leave'], ['sit:bed', 'Bed', 'you lie down', 'leave'],
   ['sash', 'Window', 'opens, lets in the street and stirs the curtains', 'again', ['mvSash']], ['valve', 'Radiator valve', 'turns, and the metal ticks as it warms', 'again', ['mvValve']], ['wand', 'Blinds wand', 'twists the blinds half shut', 'again', ['mvWand']], ['deskDrawer', 'Desk drawer', 'slides open', 'again', ['mvDeskDrawer']], ['fan', 'Desk fan', 'spins, turns its head and stirs the leaves', 'again', ['mvFanBlade']],
   ['cradle', "Newton's cradle", 'balls swing and click', 'again', ['mvBall0', 'mvBall1', 'mvBall2', 'mvBall3', 'mvBall4']], ['mug', 'Mug', 'a sip', 'time', ['mvMug']], ['book', 'Loose book', 'slides out of the row', 'again', ['mvBookOut']], ['phones', 'Headphones', 'quieten the room and bring the music close', 'again', ['mvPhones']], ['disk', 'Floppy disk', 'goes in and the drive reads it, then pops out', 'again', ['mvDisk']], ['pen', 'Pen', 'spins', 'time', ['mvPen']],
   ['alarm', 'Alarm clock', 'keeps real time, rings and hops', 'again', ['mvAlarm']], ['glasses', 'Reading glasses', 'soften the edges of the view', 'again', ['mvGlasses']], ['cap', 'Cap', 'you wear it and see its brim', 'again', ['mvCap']], ['teddy', 'Teddy bear', 'squeaks', 'time', ['mvTeddy']], ['hat', 'Top hat', 'a rabbit looks out', 'time', ['mvBunny']], ['magic', 'Magic wand', 'waves the lamps out in a shower of sparks', 'again', ['mvWandM']],
   ['bin', 'Storage bin', 'slides out', 'again', ['mvBin']], ['lp', 'Other record', 'changes the music', 'again', ['mvLp']], ['lens', 'Camera lens ring', 'turns, and photos come out closer', 'again', ['mvLens']], ['basket', 'Wool basket', 'its lid lifts and leans back', 'again', ['mvBasketLid']], ['lava', 'Lava lamp', 'the wax rises and glows', 'again', ['lava']],
+  ['phone', 'Phone', 'buzzes, with light round its edges', 'time', ['mvPhone']], ['speakers', 'Speakers', 'play louder or softer, and their cones move with the drum', 'again', ['mvConeL', 'mvConeR']], ['coat', 'Work jacket', 'swings on its hook', 'time', ['mvCoat']], ['tote', 'Tote bag', 'swings on its hook', 'time', ['mvTote']],
+  ['waste', 'Paper ball', 'pick up and throw; it knows when it lands in the basket', 'tidy', ['mvWaste']],
   ['loose', 'Loose speedcube', 'pick up, carry, throw; it scrambles', 'tidy', ['mvLoose']], ['ball', 'Football', 'kick it by walking or pressing; it rolls and bounces', 'tidy', ['mvBallKick']], ['pillow', 'Pillow', 'pick up, carry, throw; it squashes', 'tidy', ['mvPillow']], ['plane', 'Paper plane', 'pick up and throw; it glides and lands', 'tidy', ['mvPlane']], ['skate', 'Skateboard', 'set down, then push; it rolls across the floor', 'tidy', ['mvSkate']]
 ].map(([name, title, does, back, needs = []]) => ({ name, title, does, back, needs }))
 
@@ -99,7 +102,10 @@ export function makeToys({ canvas, room, live, liveMat, art, meta, S, T }) {
   const bulb = first(tag('globe'), tag('bulbBed')), floor = tag('bulbFloor'), spot = parts('spotGlow'), hang = lampAt('ceiling')
   lamp('bed', 'Globe lamps', [bulb && grow(bulb, .07, .09, .07)]); lamp('floor', 'Reading lamp', [floor && { min: [mid(floor)[0] - .22, mid(floor)[1] - .85, mid(floor)[2] - .22], max: [mid(floor)[0] + .22, mid(floor)[1] + .2, mid(floor)[2] + .22] }])
   lamp('ceiling', 'Ceiling spots', spot.length ? spot.map(b => grow(b, .05, .05, .05)) : [hang && about(hang, .2, .22, .2)])
-  lamp('strip', 'Shelf lights', live.ledStrip ? parts('ledStrip').map(b => grow(b, .01, .035, .05)) : [lampAt('strip') && about(lampAt('strip'), .6, .07, .12)])
+  lamp('wall', 'Arm lamp over the bed', [tag('mvWallHead') && grow(tag('mvWallHead'), .03)])
+  // Every strip has a thin box of its own, just under the board it sits in, so nothing on the shelves is covered
+  const under = ([a, b]) => { const out = -Math.sign(a[2]), z = [a[2] - out * .02, a[2] + out * .13]; return { min: [Math.min(a[0], b[0]), a[1] - .032, Math.min(...z)], max: [Math.max(a[0], b[0]), a[1] + .008, Math.max(...z)] } }
+  lamp('strip', 'Shelf lights', meta.lamps?.lines?.length ? meta.lamps.lines.map(under) : live.ledStrip ? parts('ledStrip').map(b => grow(b, .01, .035, .05)) : [lampAt('strip') && about(lampAt('strip'), .6, .07, .12)])
   { const h = tag('ledHalo'), t = h && add('lamp:halo', { min: [h.min[0], Math.max(h.min[1], 1.2), h.min[2] - .02], max: [h.max[0], h.max[1], h.max[2] + .06] }, { title: 'Wall glow', label: () => S.on.halo && S.lamps > .5 ? 'Turn off' : 'Turn on', group: 'Lights', state: () => S.on.halo > .5 && S.lamps > .5, lamp: 'halo' }); if (t && !('halo' in S.on)) things.pop(); else if (t) { t.near = 'wall'; const c = mid(t); places.wall = square([c[0], c[1], t.max[2]], outward(c, ROOM), t.max[0] - t.min[0], 1.3, 3.2) } }
   const sw = tag('mvSwitch'), disc = tag('mvPlatter'), lens = tag('mvLens'), red = tag('rec'), knob = tag('mvKnob'), pot = solid('plant'), cardBox = tag('card'), time = tag('timer'), tray = tag('mvDrawer'), dial = tag('clock')
   add('switch', sw && grow(sw, .05), { title: 'Light switch', label: () => S.lamps > .5 ? 'All lights off' : 'All lights on', group: 'Lights', state: () => S.lamps > .5 })
@@ -116,6 +122,7 @@ export function makeToys({ canvas, room, live, liveMat, art, meta, S, T }) {
   add('sit:pouf', solid('pouf'), { title: 'Seat by the window', label: 'Sit down', group: 'Rest', place: 'pouf' })
   { const b = solid('bed'); add('sit:bed', b && { min: [b.min[0], .2, b.min[2]], max: [b.max[0], b.max[1] + .12, b.max[2]] }, { title: 'Bed', label: 'Lie down', group: 'Rest', place: 'bed' }, ['bedHead']) }
   // Close-ups
+  { const g = room.scene.children.find(m => m.name === 'A:printUnit')?.geometry?.boundingBox, b = g && box(g.min.toArray(), g.max.toArray()); if (b) { add('solved', grow(b, .012), { title: 'SOLVED poster', label: 'Look closer', group: 'On the wall', place: 'solved', plain: true, about: 'A cube has 43 252 003 274 489 856 000 arrangements. Only one of them is this.' }); places.solved = square(mid(b), outward(mid(b), ROOM), b.max[0] - b.min[0], b.max[1] - b.min[1]) } }
   if (live.arcade) { const c = mid(tag('arcade')); places.arcade = { ...square(c, [0, .30, -.954], .50, .56, .74) } }
   if (time) { const o = outward(mid(time), ROOM); places.timer = square(mid(time), [o[0], 1.05, o[2]], .30, .20) }
   if (cardBox) { const c = mid(cardBox), o = outward(c, ROOM); places.cards = square([c[0], c[1], c[2]], [o[0] * .5, .84, o[2] * .5], .34, .28) }
@@ -155,7 +162,7 @@ export function makeToys({ canvas, room, live, liveMat, art, meta, S, T }) {
     things, act, lampToggle, s, game, play, places, read, tidy, get playing() { return playing },
     // Something is still moving, so the page must keep drawing even when motion is off
     get busy() { return playing || s.timer.on || s.flip < 1 || Math.abs(s.wantDrawer - s.drawer) > .001 || s.knob > 0 || (s.play ? s.arm < 1 : s.arm > 0 || s.speed > .01) || s.leaf > .01 || s.blink > 0 || play.busy },
-    update(dt, { calm, dir, now, seen, cam = still, walker, view, px }) {
+    update(dt, { calm, dir, now, seen, cam = still, walker, view, px, thump = 0 }) {
       const k = r => calm ? 1 : 1 - Math.exp(-r * dt)
       s.drawer = near(s.drawer, s.wantDrawer, k(6)); pose('mvDrawer', P.mvDrawer, X, 0, 0, 0, .185 * s.drawer)
       // Arm over, then down the side of the record in about four minutes
@@ -178,12 +185,14 @@ export function makeToys({ canvas, room, live, liveMat, art, meta, S, T }) {
       const want = playing && dir ? { l: [0, .28], r: [0, -.28], u: [.28, 0], d: [-.28, 0] }[dir] : [0, 0]; s.stick = s.stick.map((x, i) => near(x, want[i], k(24)))
       const st = moves.mvStick; if (st) st.value.makeTranslation(P.mvStick.x, P.mvStick.y, P.mvStick.z).multiply(m4.makeRotationFromEuler(new THREE.Euler(s.stick[0], 0, -s.stick[1]))).multiply(new THREE.Matrix4().makeTranslation(-P.mvStick.x, -P.mvStick.y, -P.mvStick.z))
       acc += dt; if ((playing || !calm && seen) && acc > (playing ? 1 / 40 : 1 / 14)) { acc = 0; paint() }
-      play.update(dt, { calm, cam, walker, view, px })
+      play.update(dt, { calm, cam, walker, view, px, thump })
       return ev
     }
   }
 }
-const BACK = [738.75 / 1024, 1 - 419.25 / 1024, 863.25 / 1024, 1 - 244.75 / 1024] // The card back in the prints sheet
+// Where the back of a card is in the prints sheet, which blender/prints.py lays out on 1024 points: left, bottom, right, top.
+// The model draws the deck from the side only, so the place is in no mesh and has to be written down here
+const BACK = [738.75, 1024 - 419.25, 863.25, 1024 - 244.75].map(x => x / 1024)
 
 function pip(c, suit, x, y, r, down) {
   c.save(); c.translate(x, y); if (down) c.rotate(Math.PI); c.scale(r, r); c.beginPath()

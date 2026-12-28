@@ -24,8 +24,8 @@ float sunAt(vec3 p, float e, float closed){
 }
 `
 // For a live piece whose geometry carries baked light (attribute ls): baked() is all the light on this corner, as the switches are now
-export const BAKED = /* glsl */`in vec4 la, lb, lc, ls, lt; uniform vec3 uOnP, uOnQ, uTube, uArc, uMix; ${LIGHT}
-vec3 baked(){ return mix(dec(la.rgb), dec(lb.rgb) * uFaint.y, uMix.x) + uFaint.x * (lc.rgb * lc.rgb * 4. * (dot(dec(ls.rgb), uOnP) + dot(dec(lt.rgb), uOnQ)) + uTube * dec1(lb.a) * uMix.z + uArc * dec1(lc.a)); }
+export const BAKED = /* glsl */`in vec4 la, lb, lc, ls, lt; uniform vec3 uOnP, uOnQ, uTube, uArc, uMix, uDusk; ${LIGHT}
+vec3 baked(){ return mix(dec(la.rgb), dec(lb.rgb) * uFaint.y, uMix.x) + uFaint.x * (lc.rgb * lc.rgb * 4. * (dot(dec(ls.rgb), uOnP) + dot(dec(lt.rgb), uOnQ) + (dot(dec(ls.rgb), vec3(.3, .9, 1.6)) + dot(dec(lt.rgb), vec3(1., .30, .15))) * uDusk) + uTube * dec1(lb.a) * uMix.z + uArc * dec1(lc.a)); }
 `
 const VERT = /* glsl */`
 precision highp float; precision highp int;
@@ -101,6 +101,8 @@ uniform float uDetail, uEnvLod;
 uniform vec4 uDesk, uFloorL, uGlobe[3], uSpot[NSPOT]; uniform vec3 uAim[NSPOT], uLampI[4], uLineA[NLINE + NHALO], uLineB[NLINE + NHALO]; // where the lamps are and how large; strength as baked of desk, bed, ceiling, floor
 uniform vec2 uGloss; // roughness of the coat, sheen of cloth
 uniform vec3 uPickLo, uPickHi, uPick; uniform float uMine; // the thing being looked at
+uniform vec3 uDusk; // what still comes in with the blinds down and the lamps off
+uniform vec4 uWall; uniform vec3 uWallAim; // the arm lamp over the bed: where, how bright, which way
 uniform vec3 uSunE, uSky; // the sun square on; one half of the window
 #ifdef FLOOR
 uniform sampler2D tMirror; uniform mat4 uMirrorVP; uniform vec2 uMirror; // strength, pixels per unit of angle
@@ -171,7 +173,7 @@ void main(){
   vec3 A = vA, Bk = vB, P = vPq, Q = vQq, H = vH; vec2 D = vD;
 #endif
   // Every lamp keeps its own brightness and shares one colour of bounced light
-  vec3 day = mix(A, Bk, uMix.x), lamp = H * (dot(P, uOnP) + dot(Q, uOnQ)), scr = uTube * D.x * uMix.z + uArc * D.y;
+  vec3 day = mix(A, Bk, uMix.x), lamp = H * (dot(P, uOnP) + dot(Q, uOnQ) + (dot(P, vec3(.3, .9, 1.6)) + dot(Q, vec3(1., .30, .15))) * uDusk) /* mostly by way of the ceiling: the hidden strips would look as if they were on */, scr = uTube * D.x * uMix.z + uArc * D.y;
 #ifdef CHEAP
   // What the floor mirrors: colour and light only, and how high it is, so the reflection can blur with distance
   outColor = vec4(alb * (day + lamp + scr) * (1. - .45 * uMat.w) + uGlow * alb, vP.y);
@@ -221,6 +223,11 @@ void main(){
   vec3 nn = N * N, now = nn.x * (N.x > 0. ? uAmb[0] : uAmb[1]) + nn.y * (N.y > 0. ? uAmb[2] : uAmb[3]) + nn.z * (N.z > 0. ? uAmb[4] : uAmb[5]);
   float beam = sunAt(vP, .03, uMix.x); E = mix(E, now * vSelf + uSunE * .3183 * max(dot(N, -SUNDIR), 0.) * beam, uAway); sunny = mix(sunny, beam, uAway);
 #endif
+  // The arm lamp over the bed is not in the bake, so it lights things directly: a soft cone that fades with distance
+  if (uWall.w > .001) {
+    vec4 to = toward(uWall.xyz); float c = -dot(to.xyz, uWallAim);
+    E += vec3(1., .60, .30) * (uWall.w * 4.2 * (smoothstep(.62, .92, c) + .35 * smoothstep(.30, .75, c)) * max(dot(N, to.xyz), 0.) / (to.w + .02) * smoothstep(.20, .45, vP.y) * .3183);
+  }
   float nv = clamp(dot(N, V), .001, 1.), le = lum(E);
   // Corners that get little light also see little to reflect. The window's own frame stands in its opening, where the
   // panorama taken in the middle of the room would put the whole bright sky on every ledge

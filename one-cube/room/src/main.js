@@ -24,8 +24,6 @@ let eng, walker, view = 'room', calm = wish.matches, selected = 2, turning = nul
 let desk = null, album = null, tv = null // the computer's browser; and without 3D, the pictures and the flat screen that stand in for the room
 const tube = () => eng ? eng.screen : tv, ground = () => album ? album.root : canvas, here = () => eng ? eng.things : album?.list || []
 if (coarse.matches) body.classList.add('touch')
-const me = $('me').querySelector('img'); me.onerror = () => { me.onerror = null; me.src = me.dataset.copy }
-if (me.complete && !me.naturalWidth) me.onerror() // It may have failed before this ran
 const pretty = m => m.replace("'", '′'), touch = () => { dirty = Math.max(dirty, 3) }
 
 // ---------- Cube controls. These work with or without 3D ----------
@@ -36,7 +34,8 @@ function sync(note) {
   $('face').textContent = FACES[selected] + ' face'; $('review').hidden = !cube.preview; $('cw').classList.toggle('go', !cube.preview); $('keep').classList.toggle('go', !!cube.preview); // one main step at a time
   $('undo').disabled = !cube.turns.length || !!cube.preview
   const kept = cube.turns.slice(0, cube.preview ? -1 : undefined).slice(-7); $('trail').innerHTML = kept.map(t => `<code>${pretty(t.m)}</code>`).join('') + (cube.preview ? `<code class="now">${pretty(cube.preview)}</code>` : '') || 'None yet'
-  $('note').textContent = note || (cube.solved ? 'Solved. Scramble it to start again.' : cube.preview ? 'This turn is a preview. Look at any side, then keep it or undo it.' : 'Pick a side, then turn it. Drag the cube on the screen to look around it.')
+  const words = note || (cube.solved ? 'Solved. Scramble it to start again.' : cube.preview ? 'This turn is a preview. Look at any side, then keep it or undo it.' : 'Pick a side, then turn it. Drag the cube on the screen to look around it.')
+  if (words !== $('note').textContent) { $('note').textContent = words; if (view === 'cube') say(words) } // one line speaks for the whole page
   drawScreen()
 }
 function caption() { const s = tube(); return turning ? 'Turning ' + pretty(turning.m) : cube.preview ? `Preview ${pretty(cube.preview)}` : s.flat ? 'All six sides' : 'Drag to look around' }
@@ -100,7 +99,7 @@ function toggle(what) {
   if (!eng) return
   const S = eng.S
   if (what === 'blinds') { const v = $('blinds').getAttribute('aria-pressed') !== 'true', a = S.closed; pressed('blinds', v); tween('blinds', 1500, k => { S.closed = a + ((v ? 1 : 0) - a) * ease(k) }); say(v ? 'Blinds down' : 'Blinds up') }
-  if (what === 'lamps') { const v = $('lamps').getAttribute('aria-pressed') !== 'true', a = S.lamps; if (v && !Object.values(S.on).some(Boolean)) for (const k in S.on) S.on[k] = 1; pressed('lamps', v); tween('lamps', 320, k => { S.lamps = a + ((v ? 1 : 0) - a) * k }); sound.fx('click'); say(v ? 'Lamps on' : 'Lamps off') }
+  if (what === 'lamps') { const v = $('lamps').getAttribute('aria-pressed') !== 'true', a = S.lamps; if (v && !Object.values(S.on).some(Boolean)) for (const k in S.on) S.on[k] = k === 'wall' ? 0 : 1; pressed('lamps', v); tween('lamps', 320, k => { S.lamps = a + ((v ? 1 : 0) - a) * k }); sound.fx('click'); say(v ? 'Lamps on' : 'Lamps off') }
   if (what === 'power') { desk?.pause(); const v = $('power').getAttribute('aria-pressed') !== 'true', a = eng.T.uOn.value; pressed('power', v); $('panel').inert = !v; $('panel').style.opacity = v ? '' : .45; tween('power', v ? 1100 : 380, k => { eng.T.uOn.value = a + ((v ? 1 : 0) - a) * k; S.screen = Math.max(0, eng.T.uOn.value * 1.4 - .4) }); say(v ? 'Screen on' : 'Screen off') }
   touch()
 }
@@ -114,7 +113,7 @@ function flipLamp(k) {
   say(eng.things.find(t => t.lamp === k).title + (b ? ' on' : ' off')); touch()
 }
 $('sound').onclick = () => { const v = !sound.on; sound.mute(!v); pressed('sound', v); if (v && eng?.toys.s.play) sound.play(); say(v ? 'Sound on' : 'Sound off') }
-const say = t => { $('say').textContent = t }
+function say(t) { $('say').textContent = t }
 function setCalm(v) { calm = v; body.classList.toggle('calm', v); pressed('motion', !v); if (eng) { eng.T.uCalm.value = v ? 0 : 1; eng.room.shared.uSway.value = v ? 0 : 1 } touch() }
 $('motion').onclick = () => setCalm(!calm); wish.addEventListener('change', () => setCalm(wish.matches)); setCalm(calm)
 $('reset').onclick = () => { letGo(true); if (seat) stand(); if (view === 'walk') { walker.reset(); input.releaseAll(); say('Back at the start') } else if (view === 'room') setSpot(0); else { aimCube(...REST); zoom = 1; aimView() } touch() }
@@ -146,7 +145,7 @@ for (const b of all('[data-step]')) b.onclick = () => setSpot(spot + +b.dataset.
 let seat = null, seatName = '', glance = { yaw: 0, pitch: 0 }, heading = null, cameFrom = ''
 const isTouch = () => body.classList.contains('touch'), byName = n => here().find(t => t.name === n)
 // What E does while you look closely at something: the thing itself goes on working
-const subject = () => seat && !seat.free && seatName !== 'arcade' && eng.things.find(t => t.near === seatName || t.place === seatName) || null
+const subject = () => seat && !seat.free && seatName !== 'arcade' && eng.things.find(t => (t.near === seatName || t.place === seatName) && !t.plain) || null
 function settleAt(name) {
   if (album) return hang(name)
   if (seatName === name || !eng.toys.places[name]) return
@@ -159,6 +158,7 @@ function settleAt(name) {
   seat.c ? eng.post.focus?.(reach()) : eng.post.focus?.(0, 0)
   if (name === 'arcade') { eng.toys.act.arcade(true); hint(isTouch() ? 'Drag anywhere to steer. Fence off the dark and keep clear of the sparks.' : '[W] [A] [S] [D] or arrows steer|Fence off the dark and keep clear of the sparks') }
   else if (seat.free) hint(isTouch() ? '' : 'Drag to look around|Move to get up')
+  else if (byName(name)?.about && !p) { hint(byName(name).about); say(byName(name).about) }
   else if (p) hint(isTouch() || here().filter(t => t.kind).length < 2 ? '' : '[←] [→] along the wall')
   else hint(isTouch() ? t ? `Tap it: ${text(t).toLowerCase()}` : '' : t ? `[E] ${text(t).toLowerCase()}` : '')
 }
@@ -238,6 +238,23 @@ function cue(t, at) {
   if (fresh) { const x = at?.x ?? size.w / 2, y = at?.y ?? size.h / 2, half = (tag.offsetWidth || 240) / 2 + 10, cx = Math.max(half, Math.min(size.w - half, x)); tag.style.left = cx + 'px'; tag.style.top = y + 'px'; tag.classList.toggle('up', y > size.h - 210); tag.classList.toggle('side', Math.abs(cx - x) > 2) }
   if (view === 'walk') telling = setTimeout(() => say(`${t.title}. ${list.map(o => o.text).join(', or ')}`), 450)
 }
+// The things in the picture from left to right, for the N and P keys: only what is really in sight
+function stepTo(d) {
+  if (moving > .05) return
+  const p = eng.cam.position.toArray(), v = new THREE.Vector3(), seen = []
+  for (const t of eng.things) {
+    if (t.twin) continue
+    const c = t.min.map((x, i) => (x + t.max[i]) / 2); v.set(...c).project(eng.cam)
+    if (v.z > 1 || Math.abs(v.x) > .96 || Math.abs(v.y) > .92) continue
+    const to = c.map((x, i) => x - p[i]), l = Math.hypot(...to)
+    if (pick(p, to.map(x => x / l), eng.things, eng.solids)?.thing === t) seen.push({ t, x: (v.x + 1) / 2 * size.w, y: (1 - v.y) / 2 * size.h })
+  }
+  if (!seen.length) return say('Nothing to use in this part of the room')
+  seen.sort((a, b) => a.x - b.x)
+  const at = seen.findIndex(s => s.t === aimed), next = seen[at < 0 ? d > 0 ? 0 : seen.length - 1 : (at + d + seen.length) % seen.length]
+  cue(next.t, next)
+  say(`${next.t.title}. ${options(next.t).map(o => o.text).join(', or ')}`)
+}
 // The pointer may cross other things on its way to the label
 function hoverOn(t, at) { if (t === aimed) { clearTimeout(leaving); return } if (!aimed) return cue(t, at); clearTimeout(leaving); leaving = setTimeout(() => cue(t, at), t ? 110 : 240) }
 $('tag').addEventListener('pointerenter', () => clearTimeout(leaving)); $('tag').addEventListener('pointerleave', e => { if (view === 'room' && e.pointerType === 'mouse') { clearTimeout(leaving); leaving = setTimeout(() => cue(null), 240) } })
@@ -261,11 +278,14 @@ function told(r, t) {
   if (r.music !== undefined) r.music ? sound.play() : sound.stop()
   if (r.side !== undefined) { sound.turnTo(r.side); if (r.side && !eng.toys.s.play) { eng.toys.act.record(); sound.play() } }
   if (r.wear) { const [what, on] = r.wear; body.classList.toggle('wear-' + what, on); if (what === 'phones') sound.ears(on) }
+  if (r.loud !== undefined) sound.loud(r.loud)
+  // Typing at the computer: the cube on its screen turns to the next side
+  if (r.type && lit() && !desk?.on && !turning) { const s = eng.screen; flat(false); aimCube(s.yaw + Math.PI / 2, s.pitch) }
   if (r.blinds !== undefined) { const S = eng.S, a = S.closed, b = r.blinds; pressed('blinds', b === 1); tween('blinds', 1100, k => { S.closed = a + (b - a) * ease(k) }) }
   if (r.toggle) toggle(r.toggle)
   if (r.photo) snap = true
   if (r.hold) { body.classList.add('holding'); leaveSays('Put it down', 'Q'); hint(isTouch() ? 'Tap to throw it.' : '') }
-  if (r.say) { say(r.say); if (!r.hold && t && (t.group !== 'Lights' || r.wear) || /^(The .* of|Stopped|Locked|Drawer open)/.test(r.say)) hint(r.say) }
+  if (r.say) { say(r.say); if (!r.hold && t && (t.group !== 'Lights' || r.wear) || /^(The .* of|Stopped|Locked|Drawer open)/.test(r.say)) hint(r.say); else if (r.show) hint(r.say) }
   touch()
 }
 const leaveSays = (t, k) => { $('leave').firstElementChild.textContent = t; $('leave').lastElementChild.textContent = k }
@@ -306,7 +326,7 @@ function listThings() {
     }
     return s
   }))
-  $('many').textContent = `${items.filter(t => !t.kind && !t.project).length} things that do something. A reload puts them all back.`; sift()
+  $('many').textContent = `${items.filter(t => !t.kind && !t.project && !t.plain).length} things that do something. A reload puts them all back.`; sift()
   if (had) box.querySelector(`[data-name="${had}"]`)?.focus({ preventScroll: true })
 }
 function sift() { const q = $('find').value.trim().toLowerCase(); let n = 0; for (const s of $('list').children) { let k = 0; for (const b of s.lastElementChild.children) { b.hidden = !(b.textContent + ' ' + s.firstElementChild.textContent).toLowerCase().includes(q); k += !b.hidden } s.hidden = !k; n += k } $('none').hidden = !!n }
@@ -314,7 +334,7 @@ $('find').oninput = sift
 $('use').onclick = e => { $('find').value = ''; listThings(); openDialog($('things'), e.currentTarget) }
 $('tidy').onclick = () => {
   const { toys, S } = eng, playing = toys.s.play; body.classList.remove('holding'); leaveSays('Step back', 'Esc'); for (const r of toys.tidy()) told(r)
-  if (playing) sound.stop(); sound.turnTo(0); for (const k in S.on) S.on[k] = 1; if ($('lamps').getAttribute('aria-pressed') !== 'true') toggle('lamps'); if ($('power').getAttribute('aria-pressed') !== 'true') toggle('power'); if (S.closed) told({ blinds: 0 })
+  if (playing) sound.stop(); sound.turnTo(0); for (const k in S.on) S.on[k] = k === 'wall' ? 0 : 1; if ($('lamps').getAttribute('aria-pressed') !== 'true') toggle('lamps'); if ($('power').getAttribute('aria-pressed') !== 'true') toggle('power'); if (S.closed) told({ blinds: 0 })
   stir = performance.now() + 2000; listThings(); say('Everything is back in its place')
 }
 $('home').onclick = () => { $('things').close(); $('reset').click() }
@@ -407,6 +427,7 @@ jump.addEventListener('click', e => { if (!e.detail) { input.jumpHeld = true; se
 canvas.addEventListener('keydown', e => {
   if (!eng || e.ctrlKey || e.metaKey || e.altKey || modal()) return
   const k = e.code, arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k]; let did = true
+  if (view === 'cube' && !e.repeat) { eng.toys.play.tap(k); touch() }
   if (view === 'cube') { const r = desk?.key(e); if (r) { if (r !== 'type') e.preventDefault(); touch(); return } }
   if (view === 'walk') {
     if (seat && (k === 'Escape' || seatName === 'arcade' && k === 'KeyE')) stand()
@@ -420,9 +441,10 @@ canvas.addEventListener('keydown', e => {
     else did = false
   } else if (arrow) { if (view === 'cube') { tweens.delete('aim'); eng.screen.yaw += arrow[0] * .2; eng.screen.pitch = Math.max(-1.57, Math.min(1.57, eng.screen.pitch + arrow[1] * .2)); drawScreen() } else swing(arrow[0] * -.08, arrow[1] * -.06) }
   else if (view === 'room' && /^Page(Up|Down)$|^Bracket(Left|Right)$/.test(k)) setSpot(spot + (/Down|Right/.test(k) ? 1 : -1))
+  else if (view === 'room' && (k === 'KeyN' || k === 'KeyP')) stepTo(k === 'KeyN' ? 1 : -1)
   else if (view === 'room' && aimed && /^Key[EF]$|^Digit[12]$|^Enter$/.test(k)) { if (!e.repeat) /F|2/.test(k) ? second() : use(aimed) }
   else if (k === 'Equal' || k === 'Minus') setZoom((view === 'cube') === (k === 'Equal') ? (view === 'cube' ? zoom : orbit.fov) * 1.1 : (view === 'cube' ? zoom : orbit.fov) / 1.1)
-  else if (k === 'Escape' && view !== 'cube') go('cube')
+  else if (k === 'Escape') { if (view === 'cube') go('room'); else if (aimed) cue(null); else { say('You are in Room view. Tab goes to the buttons: Cube, Walk, Things and the rest.'); hint('[Tab] to the buttons|[N] next thing') } }
   else did = false
   if (did) { e.preventDefault(); touch() }
 })
@@ -447,7 +469,7 @@ function frame(now) {
   }
   if (!modal() || now < stir && $('things').hasAttribute('open')) {
     heading = seatName === 'arcade' ? input.way(heading) : null
-    const ev = eng.toys.update(dt, { calm, dir: heading, now, seen: view !== 'cube', cam: sight(), walker: seat ? null : walker, view, px: renderer.domElement.height }); if (ev && seatName === 'arcade') sound.fx(ev); if (eng.toys.busy) touch()
+    const ev = eng.toys.update(dt, { calm, dir: heading, now, seen: view !== 'cube', cam: sight(), walker: seat ? null : walker, view, px: renderer.domElement.height, thump: sound.thump() }); if (ev && seatName === 'arcade') sound.fx(ev); if (eng.toys.busy) touch()
     const p = eng.toys.play; for (const e of p.queue.splice(0)) told(e); for (const k in p.levels) sound.bed(k, p.levels[k] * heard(p.spot(k)).gain)
   }
   if (!modal() && (view === 'cube' || desk.web.dirty || desk.web.page === 'site') && eng.screen.tick(dt)) touch()
@@ -558,7 +580,8 @@ async function start() {
   if (view === 'room' && !calm) arrive()
   // Draw once behind the loading picture so the first visible frame is complete
   eng.frame(0); stats.load = performance.now() - t0; opened(1); body.classList.remove('loading'); if (!calm) { eng.T.uOn.value = 0; tween('power', 1300, k => { eng.T.uOn.value = k }) }
-  window.oneCube = { stats, cube, eng, walker, sound, go, use, stand, letGo, options, setSpot, settleAt, get spot() { return VIEWS[spot].id }, get holding() { return holding() }, get aimed() { return aimed?.name || null }, get seat() { return seatName }, get view() { return view } }
+  // For looking inside, and for the tests. Everyone else gets a page that keeps its things to itself
+  if (query.has('debug')) window.oneCube = { stats, cube, eng, walker, sound, go, use, stand, letGo, options, setSpot, settleAt, get spot() { return VIEWS[spot].id }, get holding() { return holding() }, get aimed() { return aimed?.name || null }, get seat() { return seatName }, get view() { return view } }
   requestAnimationFrame(frame)
 }
 // One slow step in from the door. It is already under way when the picture clears, and any press, key or wheel ends it at once

@@ -16,7 +16,7 @@ const NEW = COUNTED.filter(c => c.needs.length)
 test('the list names more than thirty separate things, each once, and says how each goes back', () => {
   assert.ok(COUNTED.length >= 40, String(COUNTED.length)); assert.equal(new Set(COUNTED.map(c => c.name)).size, COUNTED.length); for (const c of COUNTED) { assert.ok(c.title && c.does); assert.match(c.back, /^(again|time|leave|tidy)$/) }
   const F = fake(); for (const c of COUNTED) if (c.name !== 'blinds' && c.name !== 'screen') { const t = F.toys.things.find(t => t.name === c.name); assert.ok(t, c.name); assert.ok(typeof t.label === 'function' ? t.label() : t.label); assert.ok(t.title); assert.notEqual(F.toys.read(c.name), 'undefined', c.name) }
-  for (const t of F.toys.things) assert.ok(COUNTED.some(c => c.name === t.name), t.name + ' is not counted')
+  for (const t of F.toys.things) assert.ok(t.plain || t.twin || COUNTED.some(c => c.name === t.name), t.name + ' is not counted')
 })
 for (const calm of [false, true]) test(`every moving piece answers, and goes back${calm ? ', with motion off' : ''}`, () => {
   for (const c of NEW) {
@@ -30,8 +30,8 @@ for (const calm of [false, true]) test(`every moving piece answers, and goes bac
   }
 })
 test('a missing piece takes only its own thing away', () => {
-  const all = fake().toys.things.length
-  for (const c of NEW) { const F = fake({ without: c.needs }); run(F, .3); assert.ok(!F.toys.things.some(t => t.name === c.name), c.name); assert.equal(F.toys.things.length, all - 1, c.name) }
+  const count = F => F.toys.things.filter(t => !t.twin).length, all = count(fake())
+  for (const c of NEW) { const F = fake({ without: c.needs }); run(F, .3); assert.ok(!F.toys.things.some(t => t.name === c.name), c.name); assert.equal(count(F), all - 1, c.name) }
   const bare = fake({ only: [] }); run(bare, 1); assert.ok(bare.toys.things.length > 20); bare.toys.tidy()
   for (const t of ['mvSkateW0', 'mvHat', 'mvFan', 'mvHour']) { const F = fake({ without: [t] }); for (const n of ['skate', 'hat', 'fan', 'alarm']) F.toys.act[n](0, ctx()); run(F, 1) }
 })

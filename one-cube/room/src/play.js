@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { ROOM } from './layout.js'
 import { AXIS, Cube, KEYS } from './cube.js'
 import { World, block, bound, add, sub, mul, dot, cross, len, unit, qmul, qnorm, qaxis, qrot, axes } from './physics.js'
+import { makeSmall } from './small.js'
 import { spread, axle, fit, upright, frame, toQuat, conj, slerp, outward, Spring } from './shape.js'
 
 const Y = [0, 1, 0], DOWN = [0, -1, 0], ONE = [0, 0, 0, 1], TAU = 6.28318, G = 9.81
@@ -198,7 +199,9 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
     const s = part('mvPillow').spread, b = carry('pillow', 'mvPillow', { title: 'Pillow', label: 'Pick up', pick: 'soft', say: 'You are holding a pillow. Throw it somewhere soft.', toss: 4.0, spin: 3 }, { R: frame(s.long, s.thin), mass: .5, bounce: 0, grip: .9, air: .5, spin: 2.2, onHit: (v, o, x) => { tell({ fx: 'soft', gain: clamp(v / 3, .1, 1), at: x }); b.squash.v += Math.min(6, v * 1.6) } })
     b.squash = new Spring(0, 2.6, .35); b.t.group = 'Rest'
   }
+  let skate = null // the board's own block, once it is off the wall
   plane(); board()
+  const small = makeSmall({ room, live, S, T, act, part, has, place, toy, tell, steps, homes, busy, world, carry, bodies, held, join })
 
   // The cube's stickers wear a real cube's colours: find which of the 54 places each point belongs to
   function tiles(tag, R, c, h) {
@@ -318,7 +321,6 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
   }
 
   // ---- The skateboard: taken from the wall, set on its wheels, then pushed
-  var skate
   function board() {
     if (!has('mvSkate')) return
     const p = part('mvSkate'), wheels = [0, 1, 2, 3].map(i => 'mvSkateW' + i).filter(t => has(t)), all = [p, ...wheels.map(part)], pts = all.flatMap(q => q.pts), s = p.spread, wc = wheels.length ? mul(wheels.reduce((v, t) => add(v, part(t).c), [0, 0, 0]), 1 / wheels.length) : null
@@ -404,12 +406,9 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
     }
   }
 
-  // ---- The lantern hangs on its cord and swings when you touch it
-  if (has('mvLantern')) { const s = new Spring(0, .55, .09); let ax = [0, 0, 1]; busy.push(() => !s.still); homes.push(() => { s.x = s.v = 0 }); api_.nudge = c => { if (c.calm) return; const f = c.cam.f, d = unit([f[0] || .01, 0, f[2]]); ax = cross(DOWN, d); s.v += .75 }; steps.push((dt, c) => { if (s.still) return; place('mvLantern', { q: qaxis(ax, s.step(dt, c.calm)) }) }) }
-
   // ---- Air: the fan and the open window stir the curtains and leaves
   const api = Object.assign(api_, {
-    part, things, act, queue, levels, world, bodies, held, dust,
+    part, things, act, queue, tap: code => small.tap(code), levels, world, bodies, held, dust,
     read: n => reads[n]?.(), get busy() { return !!held.name || !!P.n || world.awake || Object.values(bodies).some(b => b.fly || b.squash && !b.squash.still) || busy.some(f => f()) },
     throwHeld: c => release(c, false), dropHeld: c => release(c, true),
     // Put every single thing back where the room had it

@@ -44,10 +44,14 @@ export function makePost(renderer, tier) {
     s += k * log2(max(texture(t, u).a, 1e-4)); w += k; } float q = clamp((s / w + 12.) / 16., 0., .999) * 255.; o = vec4(floor(q) / 255., fract(q), 0., 1.); }`, { t: src })
 
   const S = { tDepth: { value: main.depthTexture }, uInv: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() }, uClosed: { value: 0 }, uFrame: { value: 0 }, uPx: { value: new THREE.Vector2() }, uTan: { value: 1 },
-    uCount: { value: 0 }, uBox: { value: Array.from({ length: SHADES }, () => new THREE.Matrix4()) }, uHalf: { value: Array.from({ length: SHADES }, () => new THREE.Vector4()) } }
-  const room = quad(`${TONE_HASH}${PANES} uniform sampler2D tDepth; uniform mat4 uInv, uBox[${SHADES}]; uniform vec4 uHalf[${SHADES}]; uniform int uCount; uniform vec3 uEye; uniform vec2 uPx; uniform float uClosed, uFrame, uTan;
+    uCount: { value: 0 }, uBox: { value: Array.from({ length: SHADES }, () => new THREE.Matrix4()) }, uHalf: { value: Array.from({ length: SHADES }, () => new THREE.Vector4()) }, uRound: { value: Array.from({ length: SHADES }, () => new THREE.Vector2()) } }
+  const room = quad(`${TONE_HASH}${PANES} uniform sampler2D tDepth; uniform mat4 uInv, uBox[${SHADES}]; uniform vec4 uHalf[${SHADES}]; uniform vec2 uRound[${SHADES}]; uniform int uCount; uniform vec3 uEye; uniform vec2 uPx; uniform float uClosed, uFrame, uTan;
     vec3 at(vec2 u){ vec4 w = uInv * vec4(vec3(u, textureLod(tDepth, u, 0.).r) * 2. - 1., 1.); return w.xyz / w.w; }
-    float box(vec3 q, vec3 h){ q = abs(q) - h; return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.); }
+    // How far a point is from a thing: a slab with rounded corners (r.x) and rounded edges (r.y). Both as large as they can be make a ball, long ones a capsule
+    float body(vec3 q, vec3 h, vec2 r){
+      vec2 a = abs(q.xy) - h.xy + r.x; float flat_ = length(max(a, 0.)) + min(max(a.x, a.y), 0.) - r.x + r.y, high = abs(q.z) - h.z + r.y;
+      return min(max(flat_, high), 0.) + length(max(vec2(flat_, high), 0.)) - r.y;
+    }
     void main(){
       float d = textureLod(tDepth, v, 0.).r; vec3 e = at(v), r = e - uEye; float L = length(r), far = L; r /= L; L = min(L, 6.5); float j = hash(gl_FragCoord.xy + uFrame * 7.3);
       // Dusty air, lit by the sun through the real window opening: each step looks back along the sun
@@ -63,10 +67,17 @@ export function makePost(renderer, tier) {
         ao = clamp(1. - s * .24, 0., 1.); ao = mix(1., ao, smoothstep(9., 5., far));
         // Things that were moved after the light was baked
         for (int i = 0; i < uCount; i++) {
-          vec3 q = (uBox[i] * vec4(e, 1.)).xyz, h = uHalf[i].xyz; float s0 = box(q, h); if (s0 < .004) continue; mat3 M = mat3(uBox[i]);
-          if (s0 < .4) { vec3 m = M * n; float u = 0.; for (int j = 1; j < 4; j++) { float t = .022 * float(j * j); u += clamp((t - box(q + m * t, h)) / t, 0., 1.) / float(j + 1); } shade *= 1. - .78 * uHalf[i].w * min(u, 1.); }
+          vec3 q = (uBox[i] * vec4(e, 1.)).xyz, h = uHalf[i].xyz; vec2 c_ = uRound[i]; float s0 = body(q, h, c_), in_ = min(s0, 0.); mat3 M = mat3(uBox[i]);
+          // Soft shade: how much of the way out from here the thing takes up, near and farther off, leaning up a little because most of the
+          // light comes from above. The thing itself bulges away from each of its own points, so it does not shade itself
+          if (s0 < .7) {
+            vec3 m = M * normalize(n + vec3(0., .75 * (1. - abs(n.y)), 0.)); float u = 0.;
+            for (int j = 1; j < 5; j++) { float t = .022 * float(j * j); u += clamp((t - body(q + m * t, h, c_) + in_) / t, 0., 1.) / float(j + 1); }
+            shade *= 1. - .74 * uHalf[i].w * (1. - exp(-1.5 * u));
+          }
+          if (s0 < .004) continue;
           float sun = max(dot(n, -SUNDIR), 0.); if (sun > .02) { sun = min(sun * 6., 1.) * sunAt(e, .03, 0.) * (1. - uClosed);
-            if (sun > .02) { vec3 l = M * -SUNDIR; float t = .012, z = 1.; for (int j = 0; j < 12; j++) { float s1 = box(q + l * t, h * .94); z = min(z, .5 + .5 * s1 / (.012 * t + .002)); if (z < .02 || t > 1.6) break; t += max(s1, .012); } shade *= 1. - .80 * uHalf[i].w * sun * (1. - clamp(z, 0., 1.)); } }
+            if (sun > .02) { vec3 l = M * -SUNDIR; float t = .012, z = 1.; for (int j = 0; j < 16; j++) { float s1 = body(q + l * t, h, c_); z = min(z, .5 + .5 * s1 / (.028 * t + .003)); if (z < .02 || t > 1.8) break; t += max(s1, .012); } shade *= 1. - .80 * uHalf[i].w * sun * (1. - clamp(z, 0., 1.)); } }
         }
       }
       o = vec4(sum * k * (.35 + .5 * ph), ao, shade, L);

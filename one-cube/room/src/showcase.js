@@ -4,11 +4,11 @@ const el = (t, props = {}, ...kids) => { const e = Object.assign(document.create
 const out = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h11v11M19 5 6 18"/></svg>'
 export function showcase(projects, url) {
   const names = document.getElementById('names'), box = document.getElementById('cards'), rows = {}, cards = {}
-  const mark = p => p.logo === false || !url(`p/${p.id}-logo.webp`) ? el('span', { className: 'logo none', textContent: p.name[0], title: 'Temporary placeholder: this project has no logo yet' }) : el('img', { className: 'logo', alt: `${p.name} logo`, width: 56, height: 56, src: url(`p/${p.id}-logo.webp`) })
+  const mark = p => p.logo === false || !url(`p/${p.id}-logo.webp`) ? el('span', { className: 'logo none', textContent: p.name[0] }) : el('img', { className: 'logo', alt: `${p.name} logo`, width: 56, height: 56, src: url(`p/${p.id}-logo.webp`) })
   for (const p of [...projects].sort((a, b) => (a.status === 'private') - (b.status === 'private'))) {
     const body = el('div', { className: 'body' }, mark(p), el('div', {}, el('h3', { textContent: p.name }), el('span', { className: 'kind', textContent: p.kind })))
     if (p.link && p.status !== 'private') { const a = el('a', { className: 'button go', href: p.link, target: '_blank', rel: 'noopener', innerHTML: out }); a.prepend(p.linkText); body.append(a) }
-    body.append(el('p', { textContent: p.text })); if (p.logo === false) body.append(el('p', { className: 'temp', textContent: 'No logo yet. The dashed letter is a temporary placeholder.' }))
+    body.append(el('p', { textContent: p.text }))
     body.append(el('span', { className: 'status', textContent: STATUS[p.status] }))
     const c = cards[p.id] = el('article', { className: 'card' }); c.id = 'card-' + p.id; c.setAttribute('aria-label', p.name)
     if (p.image !== false && url('p/' + p.id + '.webp')) c.append(el('img', { className: 'shot', loading: 'lazy', alt: `${p.name}: ${p.screen}`, src: url(`p/${p.id}.webp`) }))

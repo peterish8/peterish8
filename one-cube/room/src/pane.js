@@ -6,7 +6,7 @@ const LINKS = [[0, 112, 0, 40, 0], [118, 171, 0, 40, 1], [172, 240, 0, 40, 2], [
 const SOUNDS = { hop: 'out', sticker: 'beep', face: 'claim', solved: 'level', bonk: 'over', open: 'click', new: 'click', blocked: 'knob' }
 
 export function makePane({ $, web, picture, hear, say, screen, changed, isTouch }) {
-  const tabs = { cube: $('tabCube'), web: $('tabWeb') }, panes = { cube: $('cubePane'), web: $('webPane') }, addr = $('addr'), note = (t, loud) => { $('webNote').textContent = t; $('webNote').classList.toggle('loud', !!loud) }, parts = []
+  const tabs = { cube: $('tabCube'), web: $('tabWeb') }, panes = { cube: $('cubePane'), web: $('webPane') }, addr = $('addr'), note = (t, loud) => { $('webNote').textContent = t; $('webNote').classList.toggle('loud', !!loud); say(t) }, parts = []
   let on = 'cube', asked = false, was = null, start = null, speed = 0
   SECTIONS.forEach((name, i) => { const b = document.createElement('button'); b.textContent = name; b.onclick = () => web.show(i); parts.push(b); $('parts').append(b) })
 
@@ -16,7 +16,7 @@ export function makePane({ $, web, picture, hear, say, screen, changed, isTouch 
     const lost = panes[on].contains(document.activeElement)
     on = p; for (const k in tabs) { tabs[k].setAttribute('aria-selected', k === p); tabs[k].tabIndex = k === p ? 0 : -1; panes[k].hidden = k !== p }
     if (p === 'web') { load(); sync(); if (!$('webNote').textContent) note(HELP.new) } else web.pause()
-    if (focus) tabs[p].focus({ preventScroll: true }); else if (lost) screen(); changed(p); if (!focus) say(p === 'web' ? 'Browser' : 'Cube')
+    if (focus) tabs[p].focus({ preventScroll: true }); else if (lost) screen(); changed(p); if (!focus) say(p === 'web' ? 'Browser. ' + $('webNote').textContent : 'Cube')
   }
   for (const k in tabs) { tabs[k].onclick = () => run(k); tabs[k].onkeydown = e => { if (/^Arrow(Left|Right)$|^Home$|^End$/.test(e.code)) { e.preventDefault(); run(e.code === 'Home' ? 'cube' : e.code === 'End' ? 'web' : k === 'cube' ? 'web' : 'cube', true) } } }
   // The pictures are only unpacked once somebody opens the browser

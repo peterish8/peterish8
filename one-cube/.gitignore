@@ -1,4 +1,5 @@
 node_modules/
 room/build/
+room/public-web/
 __pycache__/
 dist/

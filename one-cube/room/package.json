@@ -2,7 +2,7 @@
   "name": "one-cube-room",
   "private": true,
   "type": "module",
-  "scripts": {"build": "node build.mjs", "gallery": "node tools/gallery.mjs && node build.mjs", "test": "node --test \"test/*.test.mjs\""},
+  "scripts": {"build": "node pack.mjs && node build.mjs", "web": "node build.mjs --web", "gallery": "node tools/gallery.mjs && node build.mjs", "test": "node --test \"test/*.test.mjs\""},
   "dependencies": {"three": "0.188.0"},
   "devDependencies": {"esbuild": "0.28.2", "sculta-3d": "0.5.1"}
 }

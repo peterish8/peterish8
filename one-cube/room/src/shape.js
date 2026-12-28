@@ -58,3 +58,14 @@ export class Spring {
   get still() { return this.x === this.to && !this.v }
 }
 export { len }
+// A plain body that throws the same soft shadow as a cloud of points: three square directions R, the middle c, the half sizes
+// h longest first, how round its outline is (round) and its edges are (soft). A ball comes out round in both, a cube in neither
+export function shapeOf(pts) {
+  const s = spread(pts), R = [s.long, s.mid, cross(s.long, s.mid)], f = fit(pts, R), h = f.h
+  const order = [0, 1, 2].sort((a, b) => h[b] - h[a]), [x, y, z] = order.map(i => h[i]), axes = order.map(i => R[i]), local = pts.map(p => axes.map(a => dot(a, sub(p, f.c))))
+  // Where the points reach at the corners: 1 on an ellipse or a ball, 1.41 in the corner of a square, 1.73 in that of a cube
+  const reach = of => { const l = local.map(of).sort((a, b) => a - b); return l[Math.floor(l.length * .97)] || 1 }
+  const flat = reach(p => Math.hypot(p[0] / x, p[1] / y)), all = reach(p => Math.hypot(p[0] / x, p[1] / y, p[2] / z)), k = (v, a, b) => Math.max(0, Math.min(1, (b - v) / (b - a)))
+  const round = y * (.15 + .85 * k(flat, 1.06, 1.38)), soft = Math.min(round, z * (.25 + .75 * k(all, 1.12, 1.62)))
+  return { R: axes, c: f.c, h: [x, y, z], round, soft }
+}

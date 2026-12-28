@@ -8,18 +8,18 @@
 <title>One Cube, a room by Prathick Dhanes R</title>
 <meta name="description" content="A bedroom and workspace at sunset that you can look around and walk through in the browser. Nearly everything in it works, and the frames on the shelves open real projects.">
 <!--HEAD-->
-<style>/*STYLE*/</style>
+<!--STYLE-->
 </head>
 <body class="loading" data-view="room">
 <picture><!--TALL--><img id="poster" alt="" /*POSTER*/></picture>
 <canvas id="view" tabindex="0" role="application" aria-label="One Cube room" aria-describedby="help"></canvas>
-<p id="help" class="sr">In Room view, arrow keys look around, and Page Up and Page Down change where you stand. In Walk view, W A S D or the up and down arrows move, left and right arrows turn, Space jumps, Shift walks faster, E uses what you are facing and F looks at it closely or does its second thing, Q puts down what you carry, Escape steps back, R returns to the start and C returns to the cube. In Cube view, arrow keys turn the cube on the computer. The Things button lists everything you can use.</p>
+<p id="help" class="sr">In Room view, arrow keys look around, and Page Up and Page Down change where you stand. N and P go to the next and previous thing you can see and read out what it is; then Enter or E uses it, and F looks at it closely or does its second thing. Escape lets go of the thing; Tab leaves the picture for the buttons. In Walk view, W A S D or the up and down arrows move, left and right arrows turn, Space jumps, Shift walks faster, E uses what you are facing and F looks at it closely or does its second thing, Q puts down what you carry, Escape steps back, R returns to the start and C returns to the cube. In Cube view, arrow keys turn the cube on the computer and Escape goes back to the room. The Things button lists everything you can use.</p>
 
 <header>
   <h1><svg viewBox="0 0 36 40" aria-hidden="true"><path fill="#efe5d3" d="M1 10 18 1 35 10 18 19Z"/><path fill="#e0632b" d="M1 12 17 21V39L1 30Z"/><path fill="#8f8a83" d="M19 21 35 12V30L19 39Z"/></svg><span>One Cube</span></h1>
   <button id="sound" class="plain" aria-pressed="true" aria-label="Sound" title="Music and small sounds. Nothing plays until you use something"><svg viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18.200 6.500a8 8 0 0 1 0 11"/><path class="off" d="M4 4l16 16"/></svg><span>Sound</span></button>
   <button id="motion" class="plain" aria-pressed="true" aria-label="Motion" title="Camera moves, swaying leaves and everything else that moves by itself"><svg viewBox="0 0 24 24"><path d="M3 9c3-3 6-3 9 0s6 3 9 0M3 15c3-3 6-3 9 0s6 3 9 0"/><path class="off" d="M4 4l16 16"/></svg><span>Motion</span></button>
-  <a id="me" href="https://github.com/peterish8" target="_blank" rel="noopener" aria-label="Prathick Dhanes R on GitHub"><span>Prathick Dhanes R</span><img alt="" width="32" height="32" src="https://avatars.githubusercontent.com/u/181628466?v=4&amp;s=96" data-copy="/*AVATAR*/"></a>
+  <a id="me" href="https://github.com/peterish8" target="_blank" rel="noopener" aria-label="Prathick Dhanes R on GitHub"><span>Prathick Dhanes R</span><img alt="" width="32" height="32" src="/*AVATAR*/"></a>
 </header>
 
 <main>
@@ -33,7 +33,7 @@
       <div class="pair"><button id="keep"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg>Keep turn</button><button id="drop"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>Undo preview</button></div>
       <button id="propose" class="wide">Propose this turn on GitHub</button>
     </div>
-    <p id="note" role="status"></p>
+    <p id="note"></p>
     <div class="moves"><span>Your moves</span><div id="trail"></div></div>
     <div class="small"><button id="undo" class="plain">Undo</button><button id="scramble" class="plain">Scramble</button><button id="restart" class="plain">Restart</button><button id="flat" class="plain" aria-pressed="false">All sides</button></div>
   </div>
@@ -43,7 +43,7 @@
     <button id="tile"><svg viewBox="0 0 36 40" aria-hidden="true"><path fill="#efe5d3" d="M1 10 18 1 35 10 18 19Z"/><path fill="#e0632b" d="M1 12 17 21V39L1 30Z"/><path fill="#8f8a83" d="M19 21 35 12V30L19 39Z"/></svg><span>prathick.pro</span><svg viewBox="0 0 24 24" class="to"><path d="M9 5l7 7-7 7"/></svg></button>
     <div id="parts" role="group" aria-label="Parts of the site" hidden></div>
     <div id="play" class="pair" hidden><button id="hop" class="go">Play</button><button id="tuck">Tuck</button><button id="quit" class="plain" hidden>Stop</button></div>
-    <p id="webNote" role="status"></p>
+    <p id="webNote"></p>
     <a id="real" class="button" href="https://www.prathick.pro/" target="_blank" rel="noopener">Open prathick.pro in a new tab<svg viewBox="0 0 24 24"><path d="M8 5h11v11M19 5 6 18"/></svg></a>
     <p class="fine">The screen shows a picture of the site. The real one opens in a new tab.</p>
     <p id="webHelp" class="sr">When the browser is on the computer, arrow keys scroll the page and typing goes to the address field. On a blocked page Space or the up arrow hops and the down arrow tucks. Escape leaves the game, then the browser.</p>
@@ -106,7 +106,7 @@
   <p id="propName"></p>
   <p>This cube lives only in your browser. Posting opens a public proposal on GitHub for a person to read. Nothing is sent until you submit it there, and no shared cube is updated yet.</p>
   <a id="issue" class="button go" target="_blank" rel="noopener">Open a prefilled issue</a>
-  <details><summary>Use a pull request instead</summary><p>Copy the move, open GitHub's editor, check the file name and paste it if the box is empty.</p><pre id="json" tabindex="0"></pre><div class="pair"><button id="copy">Copy the move</button><a id="pr" class="button" target="_blank" rel="noopener">Open GitHub's editor</a></div></details>
+  <details><summary>Use a pull request instead</summary><p>Copy the move, open GitHub's editor, check the file name and paste it if the box is empty.</p><pre id="json" tabindex="0" role="region" aria-label="The move as text, to copy"></pre><div class="pair"><button id="copy">Copy the move</button><a id="pr" class="button" target="_blank" rel="noopener">Open GitHub's editor</a></div></details>
 </dialog>
 <noscript><p class="nojs">This room is drawn by a script, and scripts are switched off here. Prathick's projects are at <a href="https://github.com/peterish8">github.com/peterish8</a>.</p></noscript>
 <!--PACK-->

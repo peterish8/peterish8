@@ -1,7 +1,7 @@
 // Everything you can hear is made here, note by note. Nothing plays until you ask for it.
 const LEVEL = .55 // How loud everything together may be
 export class Sound {
-  constructor() { this.on = true; this.playing = false; this.side = 0; this.close = false; this.beds = {} }
+  constructor() { this.kicks = []; this.gain = .55; this.on = true; this.playing = false; this.side = 0; this.close = false; this.beds = {} }
   wake() {
     if (!this.on) return null
     const A = globalThis.AudioContext || globalThis.webkitAudioContext; if (!A) return null
@@ -50,6 +50,16 @@ export class Sound {
       b.next = t + 2.5 + Math.random() * 6
     }
   }
+  // The speakers: how loud the record plays
+  loud(on) { this.gain = on ? 1 : .55; if (this.deck) this.deck.g.gain.setTargetAtTime(this.gain, this.c.currentTime, .1) }
+  // How far the drum of the record pushes the speakers' cones right now, 0 to 1
+  thump() {
+    if (!this.deck || !this.on || this.c?.state !== 'running') return 0
+    const t = this.c.currentTime
+    while (this.kicks.length > 1 && this.kicks[1] <= t) this.kicks.shift()
+    const d = t - this.kicks[0]
+    return d >= 0 && d < .6 ? Math.exp(-d * 14) : 0
+  }
   // Headphones: the room goes quiet and the record comes close
   ears(on) { this.close = on; if (!this.c) return; const t = this.c.currentTime; this.muffle.frequency.setTargetAtTime(on ? 480 : 18000, t, .12); this.air.gain.setTargetAtTime(on ? .3 : 1, t, .12) }
   // Another record: lift the needle, change, and start again
@@ -58,7 +68,7 @@ export class Sound {
   play() {
     this.playing = true; const c = this.wake(); if (!c || this.deck) return
     const g = c.createGain(), lp = c.createBiquadFilter(), pan = c.createStereoPanner ? c.createStereoPanner() : c.createGain(); lp.type = 'lowpass'; lp.frequency.value = 3400; g.gain.value = 0
-    g.gain.setTargetAtTime(.55, c.currentTime + .9, .3); g.connect(lp); lp.connect(pan); pan.connect(this.out)
+    g.gain.setTargetAtTime(this.gain, c.currentTime + .9, .3); this.kicks.length = 0; g.connect(lp); lp.connect(pan); pan.connect(this.out)
     const s = c.createBufferSource(), sg = c.createGain(); s.buffer = this.crackle; s.loop = true; sg.gain.value = .5; s.connect(sg); sg.connect(g); s.start(c.currentTime + .7)
     this.deck = { g, lp, pan, s, next: c.currentTime + 1.6, beat: 0 }
   }
@@ -79,7 +89,7 @@ export class Sound {
       if (k === 0) { ch.slice(1).forEach((n, i) => this.tone(m(n), at + i * .018, B * 7.4, { type: 'triangle', gain: .075, attack: .03, out: o })); this.tone(m(ch[0] - 12), at, B * 3.4, { gain: .30, attack: .01, out: o }) }
       if (k === 5) this.tone(m(ch[0] - 12 + (bar % 2 ? 7 : 0)), at, B * 2, { gain: .22, attack: .01, out: o })
       if (k === 3 || k === 6 && bar % 2) ch.slice(2).forEach(n => this.tone(m(n), at, B * 1.6, { type: 'triangle', gain: .045, out: o }))
-      if (k === 0 || k === 5 && bar % 2 === 0) this.tone(118, at, .20, { gain: .42, to: 42, out: o })
+      if (k === 0 || k === 5 && bar % 2 === 0) { this.tone(118, at, .20, { gain: .42, to: 42, out: o }); this.kicks.push(at) }
       if (k === 2 || k === 6) this.hiss(at, .16, { gain: .11, f: 1900, q: .5, out: o })
       this.hiss(at, .045, { gain: k % 2 ? .03 : .05, f: 7600, type: 'highpass', out: o })
       const tune = [[, , 76, , 74, , 72, ,], [71, , , 74, , , 69, ,], [, 67, , 71, , 72, , 74], [76, , 72, , , 69, , ,], [, , 77, , 76, , 74, ,], [74, , 71, , 69, , , 67], [, 67, , 64, , 67, , 71], [69, , , , 72, , , ,]][bar][k]
@@ -96,7 +106,7 @@ export class Sound {
       if (k % 2 === 0) this.tone(m(ch[0] - 12 + walk), at, B * 1.7, { gain: .22, attack: .008, out: o })
       const pick = ch[[0, 2, 1, 3, 2, 1, 3, 2][k]] + 12; this.tone(m(pick), at, .34, { type: 'triangle', gain: k % 4 === 0 ? .11 : .075, attack: .003, out: o }); this.tone(m(pick) * 2, at, .10, { gain: .02, attack: .002, out: o })
       if (k === 0) ch.slice(1).forEach(n => this.tone(m(n), at, B * 7, { gain: .035, attack: .12, out: o }))
-      if (k === 0 || k === 3) this.tone(112, at, .16, { gain: .34, to: 44, out: o })
+      if (k === 0 || k === 3) { this.tone(112, at, .16, { gain: .34, to: 44, out: o }); this.kicks.push(at) }
       if (k === 4) this.hiss(at, .12, { gain: .10, f: 2300, q: .6, out: o })
       this.hiss(at, .03, { gain: k % 2 ? .035 : .02, f: 8200, type: 'highpass', out: o })
       const tune = [[81, , , 79, , 76, , ,], [, 79, , 76, , 74, , ,], [77, , , 76, , 74, , 72], [74, , 71, , , , , ,], [81, , , 84, , 83, , 79], [, 79, , , 76, , 74, ,], [77, , 76, , 74, , 72, ,], [71, , , 74, , , , ,]][bar][k]
@@ -145,6 +155,9 @@ const FX = {
   bounce({ tone, hiss }) { tone(168, 0, .13, { gain: .38, to: 82 }); hiss(0, .03, { gain: .3, f: 700 }) },
   kick({ tone, hiss }) { tone(130, 0, .12, { gain: .40, to: 60 }); hiss(0, .04, { gain: .32, f: 1100 }) },
   roll({ tone, hiss }) { hiss(0, .04, { gain: .4, f: 1600 }); tone(140, .02, .08, { gain: .3, to: 85 }) },
+  key({ hiss, tone }) { hiss(0, .012, { gain: .34, f: 2500 }); tone(310, 0, .025, { gain: .07, to: 180 }); hiss(.055, .010, { gain: .13, f: 3300 }) },
+  buzz({ tone }) { for (const d of [0, .75]) { tone(168, d, .48, { type: 'square', gain: .035, attack: .02 }); tone(84, d, .48, { type: 'triangle', gain: .10, attack: .02 }) } },
+  thump({ tone, hiss }) { tone(92, 0, .22, { gain: .5, to: 38 }); hiss(0, .02, { gain: .08, f: 600 }) },
   thud({ tone, hiss }) { tone(96, 0, .14, { gain: .40, to: 46 }); hiss(0, .06, { gain: .4, f: 520 }) },
   wind({ hiss }) { for (let i = 0; i < 4; i++) hiss(i * .05, .03, { gain: .2, f: 1900 }) },
   magic({ tone }) { [0, 4, 7, 11, 14, 19, 23].forEach((n, i) => tone(NOTE(784, n), i * .055, .55, { gain: .05, attack: .006 })) },

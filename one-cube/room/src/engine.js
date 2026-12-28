@@ -18,7 +18,7 @@ import { lava } from './lava.js'
 import { glows, lines } from './glow.js'
 import { logoSheet } from './logos.js'
 import { gallery } from './gallery.js'
-import { WINDOW, D, ROOM } from './layout.js'
+import { SUN, WINDOW } from './layout.js'
 
 export const TIERS = {
   // aux: dust, contact shade and shadows of moved things. mirror: size of the floor's reflection against the picture
@@ -26,6 +26,7 @@ export const TIERS = {
   medium: { dpr: 1.35, msaa: 4, aux: true, mirror: .34, aniso: 4, screen: 704, dust: 160, light: 2048, lamp: 1536 },
   low: { dpr: 1, msaa: 2, aux: false, mirror: 0, aniso: 2, screen: 512, dust: 0, light: 1536, lamp: 1024 }
 }
+const BLIND = [WINDOW.x - .075, WINDOW.x + .01] // the slats hang just inside the wall
 export { unpack }
 export async function makeEngine({ renderer, bytes, tier, decode, canvas, projects, logos, progress }) {
   renderer.autoClear = false; renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.info.autoReset = false
@@ -62,7 +63,7 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   // The poster wall
   const wall = gallery(room); if (wall) liveMat('gallery', wall.body, wall.uniforms, wall.extra)
   const hover = { get value() { return painted.art?.uGlow.value.x / .16 || 0 }, set value(v) { painted.art?.uGlow.value.setScalar(v * .16) } }
-  glows(liveMat, T.uEye); const tape = lines(shared, room.meta.lamps, T.uEye); if (tape) scene.add(tape)
+  glows(liveMat, T.uEye); const tape = lines(shared, room.meta.lamps, T.uEye, room.meta.near.ledStrip); if (tape) scene.add(tape)
   liveMat('glass', 'void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); o = vec4(env(reflect(-V, N), .06) * fres(N, V) * .8, 1.); }', {}, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
   // Small clear things: a jar, a vase, a glass. Tinted a little by their colour, darker and more mirror-like at the edge
   liveMat('glassy', 'uniform vec3 uClear; void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); if (!gl_FrontFacing) N = -N; float nv = clamp(dot(N, V), 0., 1.), e = pow(1. - nv, 2.5), f = fres(N, V); vec3 c = env(reflect(-V, N), .04) * f + env(refract(-V, N, .74), .25) * uClear * (.05 + .28 * e); o = vec4(gl_FrontFacing ? c : c * .5, .05 + .42 * e); }', { uClear: { value: new THREE.Vector3(.80, .92, .88) } }, { transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide })
@@ -81,22 +82,23 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   if (tier.dust) {
     const n = tier.dust, a = new Float32Array(n * 3); let s = 9; const r = () => (s = s * 16807 % 2147483647) / 2147483647
     for (let i = 0; i < n; i++) a.set([-2.3 + r() * 4, .2 + r() * 2.1, -1.95 + r() * 2.6], i * 3)
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); const s_ = post.S
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3))
     dust = new THREE.Points(g, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: shared.uTime, uClosed: shared.uClosed, uPx: { value: 1 } },
-      vertexShader: `precision highp float; in vec3 position; uniform mat4 viewMatrix, projectionMatrix; uniform float uTime, uClosed, uPx; out float a; const vec3 s = vec3(${s_ ? '' : ''}${sunVec()});
+      vertexShader: `precision highp float; in vec3 position; uniform mat4 viewMatrix, projectionMatrix; uniform float uTime, uClosed, uPx; out float a; const vec3 s = vec3(${SUN.map(x => x.toFixed(5)).join()});
         void main(){ vec3 p = position + vec3(sin(uTime * .11 + position.y * 9.), sin(uTime * .07 + position.z * 7.), cos(uTime * .09 + position.x * 5.)) * .16; vec3 q = p - s * ((p.x - ${WINDOW.x.toFixed(2)}) / s.x);
         a = step(${(WINDOW.y0 + .06).toFixed(2)}, q.y) * step(q.y, ${(WINDOW.y1 - .15).toFixed(2)}) * step(${(WINDOW.z0 + .06).toFixed(2)}, q.z) * step(q.z, ${(WINDOW.z1 - .06).toFixed(2)}) * (1. - uClosed); vec4 e = viewMatrix * vec4(p, 1.); a *= smoothstep(.15, .5, -e.z) * smoothstep(4.5, 1., -e.z); gl_Position = projectionMatrix * e; gl_PointSize = clamp(uPx * .0026 / -e.z, 1., 3.5); }`,
       fragmentShader: 'precision highp float; in float a; out vec4 o; void main(){ vec2 p = gl_PointCoord * 2. - 1.; o = vec4(vec3(1., .74, .46) * .13 * a * max(0., 1. - dot(p, p)), 1.); }' }))
     dust.frustumCulled = false; dust.matrixAutoUpdate = false; dust.renderOrder = 6; scene.add(dust)
   }
-  function sunVec() { const e = 18.5 * Math.PI / 180, a = 17 * Math.PI / 180; return [Math.cos(e) * Math.cos(a), -Math.sin(e), -Math.cos(e) * Math.sin(a)].map(x => x.toFixed(5)).join(',') }
 
   const box = t => { const b = live[t].box; return { min: b.min.toArray(), max: b.max.toArray() } }, grow = (b, k) => ({ min: b.min.map(x => x - k), max: b.max.map(x => x + k) })
   const toys = makeToys({ canvas, room, live, liveMat, meta: room.meta, S, T })
   const things = [
     { name: 'frame', title: 'Selected work', group: 'Look closer', label: 'See selected work', ...grow(box('art'), .035), ignore: ['deskLegs'] },
     { name: 'screen', title: 'Computer and cube', group: 'Play', label: 'Use the cube', ...grow(box('crt'), .05), ignore: ['computer', 'desk'] },
-    { name: 'blinds', title: 'Blinds', group: 'Lights', state: () => S.closed > .5, label: () => S.closed > .5 ? 'Raise the blinds' : 'Lower the blinds', min: [WINDOW.x - .16, WINDOW.y0, WINDOW.z0], max: [WINDOW.x + .02, WINDOW.y1, WINDOW.z1], ignore: ['radiator', 'curtain'] },
+    { name: 'blinds', title: 'Blinds', group: 'Lights', state: () => S.closed > .5, label: () => S.closed > .5 ? 'Raise the blinds' : 'Lower the blinds', 
+      // Only the blind itself: the bundle at the top while it is up, all of it once it is down. The rest of the window is the view
+      get min() { return [BLIND[0], S.closed > .25 ? WINDOW.y0 : WINDOW.y1 - .24, WINDOW.z0] }, max: [BLIND[1], WINDOW.y1, WINDOW.z1], ignore: ['radiator', 'curtain'] },
     { name: 'cube', title: 'Desk cube', group: 'Play', twin: true, label: 'Turn the desk cube', min: [-.985, .745, -1.84], max: [-.905, .81, -1.76], ignore: ['desk'] },
     ...toys.things
   ]
@@ -135,7 +137,7 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
       const stats = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }
       // Eyes adjust to how bright the view is, about two thirds of the way, slower into the dark than into the light
       post.finish(cam, target, level => {
-        const want = Math.max(.62, Math.min(2.9, 1.0 * Math.pow(KEY / level, .62))); return exposure = cut ? want : exposure + (want - exposure) * (1 - Math.exp(-(want < exposure ? 3 : 1.5) * dt))
+        const want = Math.max(.62, Math.min(3.6, 1.0 * Math.pow(KEY / level, .62))); return exposure = cut ? want : exposure + (want - exposure) * (1 - Math.exp(-(want < exposure ? 3 : 1.5) * dt))
       }, cut)
       stats.passes = post.passes; return stats
     }

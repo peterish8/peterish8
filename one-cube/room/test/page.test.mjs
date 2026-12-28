@@ -20,6 +20,15 @@ test('the page: cube, walk, picture, switches', { skip: !ready, timeout: 280000 
     p.view.focus(); key('PageDown'); await step(2.2); assert.equal(o.spot, 'bed'); key('PageUp'); assert.equal(o.spot, 'gallery'); await step(2.2); $('reset').click(); await step(2.2); assert.equal(o.spot, 'bed'); at().forEach((x, i) => assert.ok(Math.abs(x - seen[0][i]) < .06))
     const q = o.eng.cam.quaternion.clone(); ptr('pointerdown', 160, 100); ptr('pointermove', 220, 100); await step(.1); ptr('pointerup', 220, 100); assert.ok(o.eng.cam.quaternion.angleTo(q) > .1, 'dragging looks around'); assert.equal(o.spot, 'bed')
   })
+  await t.test('Escape stays in the room and says where to go; N and P go through what is in sight', async () => {
+    p.view.focus(); key('Escape'); assert.equal(d.body.dataset.view, 'room'); key('Escape'); assert.equal(d.body.dataset.view, 'room'); assert.match($('say').textContent, /Room view.*Tab/)
+    await step(1); const seen = []; for (let i = 0; i < 6; i++) { key('KeyN'); await step(.1); seen.push(o.aimed) } assert.equal(new Set(seen).size, 6); assert.ok($('tag').classList.contains('on')); assert.ok($('say').textContent.startsWith($('tag').querySelector('strong').textContent)); key('KeyP'); assert.equal(o.aimed, seen[4]); key('Escape'); assert.equal(o.aimed, null)
+    d.querySelector('[data-go=cube]').click(); await step(1.2); p.view.focus(); key('Escape'); assert.equal(d.body.dataset.view, 'room', 'from the cube it steps back'); await step(1.5); assert.equal(d.querySelectorAll('[role=status], [aria-live]').length, 1)
+  })
+  await t.test('nothing covers its neighbours: the shelf lights, the blinds and the posters keep to themselves', () => {
+    const T = o.eng.things, size = t => t.max.map((x, i) => x - t.min[i]); for (const t of T.filter(t => t.lamp === 'strip')) assert.ok(size(t)[1] < .06 && size(t)[2] < .2, size(t).join()); const s = T.find(t => t.name === 'solved'); if (s) for (const t of T.filter(t => t.lamp === 'strip')) assert.ok(t.min[1] >= s.max[1] || t.max[1] <= s.min[1] || t.min[0] >= s.max[0] || t.max[0] <= s.min[0], 'a strip over the poster')
+    const b = T.find(t => t.name === 'blinds'); assert.ok(size(b)[1] < .3, 'only the bundle at the top'); o.eng.S.closed = 1; assert.ok(size(b)[1] > 1.3); o.eng.S.closed = 0
+  })
   await t.test('a flick goes to the next place, a slow drag does not', async () => {
     const f = (type, x, t) => { const e = new p.w.PointerEvent(type, { clientX: x, clientY: 90, pointerId: 7, pointerType: 'touch', bubbles: true, cancelable: true }); Object.defineProperty(e, 'timeStamp', { value: t }); p.view.dispatchEvent(e) }
     f('pointerdown', 250, 1000); f('pointermove', 200, 1060); f('pointermove', 150, 1120); f('pointerup', 150, 1130); assert.equal(o.spot, 'desk'); await step(2.2); f('pointerdown', 100, 5000); f('pointermove', 200, 5600); f('pointerup', 200, 5800); assert.equal(o.spot, 'desk'); d.body.classList.remove('touch'); $('reset').click(); await step(2)
