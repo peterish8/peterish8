@@ -10,8 +10,9 @@ import { pick } from '../src/walk.js'
 const html = new URL('../../preview.html', import.meta.url), ready = process.env.NODE_GL && existsSync(html)
 const W = 320, H = 200, wait = ms => new Promise(r => setTimeout(r, ms))
 
+let before = null // The last page: closed, and its graphics memory freed, before the next one opens
 async function open({ gl = true, calm = false, touch = false, hash = '' } = {}) {
-  const need = createRequire(process.env.NODE_GL + '/x.js'), { JSDOM, VirtualConsole } = need('jsdom'), sharp = need('sharp'), { createCanvas, loadImage } = need('@napi-rs/canvas'), createGL = need('gl')
+  before?.(); before = null; const need = createRequire(process.env.NODE_GL + '/x.js'), { JSDOM, VirtualConsole } = need('jsdom'), sharp = need('sharp'), { createCanvas, loadImage } = need('@napi-rs/canvas'), createGL = need('gl')
   const { shim } = await import('../tools/shot.mjs')
   const vc = new VirtualConsole(), errors = []; vc.on('jsdomError', e => errors.push(e.detail || e)); vc.on('error', (...a) => errors.push(a.join(' '))); vc.on('warn', (...a) => errors.push(a.join(' ')))
   const src = readFileSync(html, 'utf8'), code = src.slice(src.lastIndexOf('<script type="module">') + 22, src.lastIndexOf('</script>')), page = src.slice(0, src.lastIndexOf('<script type="module">')) + '</body></html>'
@@ -45,6 +46,7 @@ async function open({ gl = true, calm = false, touch = false, hash = '' } = {}) 
   const $ = id => d.getElementById(id), view = $('view')
   const key = (c, up) => { const e = new w.KeyboardEvent(up ? 'keyup' : 'keydown', { code: c, key: c, bubbles: true, cancelable: true }); (d.activeElement || view).dispatchEvent(e); return e }
   const ptr = (type, x, y, o = {}) => view.dispatchEvent(new w.PointerEvent(type, { clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', bubbles: true, cancelable: true, ...o }))
+  before = () => { q = []; view.gl?.getExtension('STACKGL_destroy_context')?.destroy(); big.clear(); blobs.clear(); delete w.oneCube; w.close() }
   return { w, d, $, view, key, ptr, step, errors, ink: c => big.get(c), get one() { return w.oneCube } }
 }
 
