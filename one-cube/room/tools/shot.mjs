@@ -12,7 +12,7 @@ export async function start({ w = 960, h = 540, tier = 'high' } = {}) {
   // DEBUG='E' shows one term of the surface shader on its own
   if (process.env.DEBUG) writeFileSync(out, readFileSync(out, 'utf8').replaceAll('outColor = vec4(c, 1.);', `outColor = vec4(vec3(${process.env.DEBUG}), 1.);`))
   const E = await import(out + '?' + Date.now())
-  const font = new URL('assets/plex.ttf', root).pathname; try { GlobalFonts.registerFromPath(font, 'ibm-plex-sans') } catch {}
+  const font = new URL('assets/plex-sans.woff2', root).pathname; try { GlobalFonts.registerFromPath(font, 'ibm-plex-sans') } catch {}
   const gl = createGL(w, h, { antialias: false, preserveDrawingBuffer: true }, { contextType: 'webgl2' })
   if (!gl) throw new Error('no WebGL2')
   shim(gl)
@@ -25,6 +25,8 @@ export async function start({ w = 960, h = 540, tier = 'high' } = {}) {
     decode: async b => { const { data, info } = await sharp(Buffer.from(b)).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); const t = new E.Texture({ width: info.width, height: info.height, pixels: data }); return t } })
   return { E, eng, renderer, gl, save: async p => { const px = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); await sharp(Buffer.from(px), { raw: { width: w, height: h, channels: 4 } }).flip().removeAlpha().png().toFile(p) } }
 }
+// What the browser on the computer shows
+export const pictures = () => Promise.all([1, 2, 3, 4, 5].map(async i => loadImage(await sharp(readFileSync(new URL(`projects/site-${i}.webp`, root))).png().toBuffer())))
 // Teach the context to take canvases and decoded pictures the way a browser does
 export function shim(gl) {
   let flip = false; const ps = gl.pixelStorei.bind(gl); gl.pixelStorei = (k, v) => { if (k === gl.UNPACK_FLIP_Y_WEBGL) { flip = !!v; return } if (k === gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL || k === gl.UNPACK_COLORSPACE_CONVERSION_WEBGL) return; ps(k, v) }

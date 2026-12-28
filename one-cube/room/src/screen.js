@@ -1,7 +1,8 @@
-// What the computer shows: the cube, drawn into a texture, then seen through old glass.
+// What the computer shows, seen through old glass. Two programs share the tube: the cube, drawn in 3D into a texture, and the browser, drawn flat.
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { AXIS, RIGHT, UP, COLORS, FACES, dot, rot } from './cube.js'
+import { makeWeb, menu, W as LW, H as LH } from './web.js'
 const FONT = 'ibm-plex-sans, "IBM Plex Sans", Arial, sans-serif'
 export const FRONT_ON = [[-Math.PI / 2, 0], [0, Math.PI / 2], [0, 0], [Math.PI / 2, 0], [0, -Math.PI / 2], [Math.PI, 0]]
 export const REST = [-.66, .49]
@@ -26,12 +27,14 @@ export function makeScreen(renderer, canvas, { width, samples }) {
     vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 1., 1.); }',
     fragmentShader: 'varying vec2 v; uniform float uBeat; void main(){ vec2 p = (v - vec2(.5, .52)) * vec2(1.25, 1.); float d = length(p); vec3 c = mix(vec3(.085, .20, .98), vec3(.016, .030, .30), smoothstep(.05, .74, d)); c += vec3(.05, .12, .5) * uBeat * exp(-d * 4.); vec2 s = (v - vec2(.5, .165)) * vec2(1.6, 9.); c *= 1. - .62 * exp(-dot(s, s) * 3.4); gl_FragColor = vec4(c, 1.); }' }))
   back.frustumCulled = false; back.renderOrder = -1; scene.add(back)
-  const over = canvas(1024, Math.round(1024 * .22 / .292)), o = over.getContext('2d'), ot = new THREE.CanvasTexture(over); ot.colorSpace = THREE.SRGBColorSpace
+  // Everything flat (words, the menu, the whole browser) is drawn here, in the browser's own units
+  const wide = width >= 896 ? 1280 : 1024, over = canvas(wide, Math.round(wide * LH / LW)), o = over.getContext('2d'), ot = new THREE.CanvasTexture(over), scale = wide / LW; ot.colorSpace = THREE.SRGBColorSpace; ot.anisotropy = 8; o.scale(scale, scale)
+  const web = makeWeb({ canvas, scale, seed: Date.now() })
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(1, 1, 1), P = new THREE.Vector3(), B = new THREE.Matrix4(), T = new THREE.Vector3(), col = COLORS.map(c => new THREE.Color(c))
   const v3 = a => new THREE.Vector3(a[0], a[1], a[2])
-  let label = '', lines = ''
+  let lines = ''
   const api = {
-    rt, overlay: ot, yaw: REST[0], pitch: REST[1], flat: false, dirty: true, beat: 0,
+    rt, overlay: ot, web, prog: 'cube', yaw: REST[0], pitch: REST[1], flat: false, dirty: true, beat: 0,
     // stickers, plus the layer that is part-way through a turn
     draw(cube, turning) {
       Q.setFromEuler(new THREE.Euler(api.pitch, api.yaw, 0, 'XYZ')); const R = new THREE.Matrix4().makeRotationFromQuaternion(Q), L = new THREE.Matrix4()
@@ -47,20 +50,33 @@ export function makeScreen(renderer, canvas, { width, samples }) {
       body.instanceMatrix.needsUpdate = tiles.instanceMatrix.needsUpdate = tiles.instanceColor.needsUpdate = true; body.visible = tiles.visible = !api.flat; api.dirty = true
     },
     text(cube, caption, moves) {
+      if (api.prog !== 'cube') return
       const sig = caption + '|' + moves + '|' + api.flat + (api.flat ? cube.slots().join('') : ''); if (sig === lines) return; lines = sig
-      const w = over.width, h = over.height; o.clearRect(0, 0, w, h); o.textBaseline = 'alphabetic'
-      o.fillStyle = '#e9f0ff'; o.font = `500 34px ${FONT}`; o.fillText('One Cube', 62, 82); o.textAlign = 'right'; o.fillStyle = '#a9c1ff'; o.fillText(moves, w - 62, 82)
-      o.textAlign = 'center'; o.fillStyle = '#f4f7ff'; o.font = `450 36px ${FONT}`; o.fillText(caption, w / 2, h - 52); o.textAlign = 'left'
+      o.clearRect(0, 0, LW, LH); menu(o, 'cube', moves)
+      o.textAlign = 'center'; o.textBaseline = 'alphabetic'; o.fillStyle = '#f4f7ff'; o.font = `480 19px ${FONT}`; o.fillText(caption, LW / 2, LH - 25)
       if (api.flat) {
-        const u = 57, g = 5, X = (w - 12 * u - 3 * 18) / 2, Y = 118, at = { 1: [1, 0], 3: [0, 1], 2: [1, 1], 0: [2, 1], 5: [3, 1], 4: [1, 2] }
-        for (const f in at) { const [a, b] = at[f], x = X + a * (3 * u + 18), y = Y + b * (3 * u + 14)
-          cube.face(+f).forEach((k, i) => { o.fillStyle = COLORS[k]; o.beginPath(); o.roundRect(x + (i % 3) * u, y + Math.floor(i / 3) * u, u - g, u - g, 9); o.fill() })
-          o.fillStyle = '#c9d7ff'; o.font = `450 27px ${FONT}`; if (b !== 1 || a !== 1) { o.textAlign = b === 1 ? 'center' : 'left'; b === 1 ? o.fillText(FACES[f], x + 1.5 * u - 2, y - 12) : o.fillText(FACES[f], x + 3 * u + 12, y + 1.6 * u) } o.textAlign = 'left' }
+        const u = 26, g = 2.5, X = (LW - 12 * u - 3 * 9) / 2, Y = 66, at = { 1: [1, 0], 3: [0, 1], 2: [1, 1], 0: [2, 1], 5: [3, 1], 4: [1, 2] }
+        for (const f in at) { const [a, b] = at[f], x = X + a * (3 * u + 9), y = Y + b * (3 * u + 8)
+          cube.face(+f).forEach((k, i) => { o.fillStyle = COLORS[k]; o.beginPath(); o.roundRect(x + (i % 3) * u, y + Math.floor(i / 3) * u, u - g, u - g, 4.5); o.fill() })
+          o.fillStyle = '#c9d7ff'; o.font = `480 15px ${FONT}`; if (b !== 1 || a !== 1) { o.textAlign = b === 1 ? 'center' : 'left'; b === 1 ? o.fillText(FACES[f], x + 1.5 * u - 1, y - 7) : o.fillText(FACES[f], x + 3 * u + 7, y + 1.6 * u) } }
       }
       ot.needsUpdate = true; api.dirty = true
     },
+    run(prog) { if (api.prog === prog) return; api.prog = prog; lines = ''; api.dirty = web.dirty = true; if (prog === 'cube') web.pause() },
+    // Lets the browser move on. True when the tube shows something new
+    tick(dt) { if (api.prog !== 'web' || !web.update(dt)) return false; web.paint(o); ot.needsUpdate = true; return true },
+    // Which point of the picture a ray meets: through the real bulged glass, then the bend the shader adds
+    at(ray, geometry, lo, hi) {
+      const p = geometry.attributes.position, t = geometry.attributes.uv, ix = geometry.index, v = i => new THREE.Vector3().fromBufferAttribute(p, i).multiply(new THREE.Vector3().subVectors(hi, lo)).add(lo), hit = new THREE.Vector3()
+      for (let i = 0; i < ix.count; i += 3) {
+        const [a, b, c] = [0, 1, 2].map(k => ix.getX(i + k)), A = v(a), B = v(b), C = v(c); if (!ray.intersectTriangle(A, B, C, false, hit)) continue
+        const uv = THREE.Triangle.getInterpolation(hit, A, B, C, ...[a, b, c].map(k => new THREE.Vector2().fromBufferAttribute(t, k)), new THREE.Vector2()), x = uv.x - .5, y = uv.y - .5, k = 1 + (x * x + y * y) * BEND
+        return { x: (x * k + .5) * LW, y: (.5 - y * k) * LH }
+      }
+      return null
+    },
     render(env) {
-      if (!api.dirty) return; api.dirty = false
+      if (!api.dirty || api.prog !== 'cube') return; api.dirty = false
       if (scene.environment !== env) scene.environment = env
       back.material.uniforms.uBeat.value = api.beat
       renderer.setRenderTarget(rt); renderer.setClearColor(0, 1); renderer.clear(); renderer.render(scene, cam)
@@ -71,25 +87,40 @@ export function makeScreen(renderer, canvas, { width, samples }) {
   return api
 }
 
+// The glass bends the picture a little; tapping has to undo exactly this
+const BEND = .045
 export const TUBE = /* glsl */`
-uniform sampler2D tScreen, tText; uniform float uOn, uTime, uCalm, uEye; uniform vec2 uRes;
+uniform sampler2D tScreen, tText; uniform float uOn, uTime, uCalm, uEye;
+// Undoes the camera's tone curve, so a page on the tube comes out in the colours it was drawn in
+vec3 meant(vec3 c){
+  const mat3 a = mat3(1.76474,-.14703,-.03634,-.67578,1.16025,-.16244,-.08896,-.01322,1.19877), b = mat3(.64304,.05927,.00596,.31119,.93144,.06393,.04578,.00929,.93012);
+  vec3 y = b * (c * .80 + .002), p = 1. - .983729 * y, q = .0245786 - .4329510 * y;
+  return max(.6 * (a * ((-q + sqrt(q * q + 4. * p * (.238081 * y + .000090537))) / (2. * p))), 0.);
+}
 vec3 tube(vec2 uv, float px){
   // uOn runs 0..1 as the tube warms up: a line, then a picture
   float open = smoothstep(.12, .62, uOn), wide = smoothstep(.0, .16, uOn);
-  vec2 q = uv - .5; q *= 1. + dot(q, q) * .045;
+  vec2 q = uv - .5; q *= 1. + dot(q, q) * ${BEND};
   q.y /= max(open, .006); q.x /= max(wide, .01);
-  if (abs(q.x) > .5 || abs(q.y) > .5) return vec3(0.);
-  vec2 s = q + .5; vec2 ca = q * .0016;
-  vec3 c = vec3(texture(tScreen, s + ca).r, texture(tScreen, s).g, texture(tScreen, s - ca).b);
-  vec4 t = texture(tText, vec2(s.x, s.y)); c = mix(c, t.rgb * 1.25, t.a);
-  // Scan lines and phosphor stripes fade out before they would alias
-  float row = s.y * uRes.y * .5, fine = smoothstep(.55, .2, px * uRes.y * .5);
-  c *= 1. - fine * .20 * (.5 + .5 * cos(row * 6.28318));
-  float st = s.x * uRes.x * .5, f2 = smoothstep(.40, .16, px * uRes.x * .5);
-  c *= 1. + f2 * .12 * vec3(cos(st * 6.28318), cos(st * 6.28318 - 2.09), cos(st * 6.28318 + 2.09));
-  float roll = fract(uTime * .06); c *= 1. + uCalm * .035 * exp(-60. * pow(fract(s.y - roll) - .5, 2.));
-  vec2 e = abs(q) * 2.; c *= smoothstep(1.0, .95, e.x) * smoothstep(1.0, .94, e.y) * (1. - .28 * dot(q, q));
-  c *= 1.35 + 5. * (1. - smoothstep(.35, .95, uOn)) * step(uOn, .999);
-  // The set keeps its own brightness when the room is dark, so the six colours stay true
+  vec2 e = abs(q); if (e.x > .5 || e.y > .5) return vec3(0.);
+  // The three guns meet in the middle and drift apart towards the edge
+  vec2 s = q + .5, ca = q * dot(q, q) * .0055;
+  vec3 c = vec3(texture(tScreen, s + ca).r, texture(tScreen, s).g, texture(tScreen, s - ca).b) * 1.35;
+  vec4 t = texture(tText, s, -.6); t.r = mix(t.r, texture(tText, s + ca, -.6).r, t.a); t.b = mix(t.b, texture(tText, s - ca, -.6).b, t.a);
+  // A little is taken off for the daylight the glass adds back
+  c = mix(c, max(meant(t.rgb) * 1.05 - .024, 0.), t.a);
+  // Light spreading inside the glass: a soft halo round anything bright
+  vec3 halo = vec3(0.); for (int i = 0; i < 4; i++) { vec2 d = vec2(float(i & 1), float(i >> 1)) * 2. - 1.; vec4 h = textureLod(tText, s + d * vec2(.011, .015), 4.5); halo += mix(textureLod(tScreen, s + d * vec2(.011, .015), 4.).rgb, h.rgb, h.a); }
+  c = c * .97 + halo * .25 * .05;
+  // 240 lines and 420 stripes of phosphor. Each is even about its middle, so fading it out before it could shimmer never changes the brightness
+  float l = dot(c, vec3(.3, .59, .11)), lines = 240., dots = 420.;
+  float a = smoothstep(.46, .22, px * lines) * .17 / (1. + l * .8), b = smoothstep(.42, .17, px * dots) * .20, x = s.x * dots;
+  c *= 1. - a * cos(s.y * lines * 6.28318);
+  c *= 1. + b * vec3(cos(x * 6.28318), cos(x * 6.28318 - 2.0944), cos(x * 6.28318 + 2.0944)) * (1. - .35 * cos(s.y * lines * 3.14159 + floor(x) * 3.14159) * smoothstep(.30, .12, px * dots));
+  c *= 1. + uCalm * .022 * exp(-60. * pow(fract(s.y - uTime * .06) - .5, 2.));
+  // Rounded corners, and the falling-off towards them
+  vec2 k = (e - vec2(.5 - .045, .5 - .060)) / vec2(.045, .060); float r = length(max(k, 0.)); c *= 1. - smoothstep(.55, 1., r); c *= 1. - .26 * dot(q, q);
+  c *= 1. + 3.7 * (1. - smoothstep(.35, .95, uOn)) * step(uOn, .999);
+  // The set keeps its own brightness when the room is dark, so the colours stay true
   return c / uEye;
 }`
