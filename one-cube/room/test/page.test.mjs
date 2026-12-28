@@ -23,7 +23,7 @@ async function open({ gl = true, calm = false, touch = false, hash = '' } = {}) 
   const P = w.HTMLCanvasElement.prototype, big = new Map()
   P.getContext = function (t) {
     if (this.id === 'view') { if (!gl) return null; if (!this.gl) { this.gl = createGL(W, H, { preserveDrawingBuffer: true }, { contextType: 'webgl2' }); shim(this.gl) } return t === 'webgl2' ? this.gl : null }
-    if (!big.has(this)) { const c = createCanvas(this.width, this.height), x = c.getContext('2d'), di = x.drawImage.bind(x); x.drawImage = (i, ...a) => di(i.real || i, ...a); big.set(this, x) } return big.get(this)
+    if (!big.has(this)) { const c = createCanvas(this.width, this.height), x = c.getContext('2d'), di = x.drawImage.bind(x); x.drawImage = (i, ...a) => di(big.get(i)?.canvas || i.real || i, ...a); big.set(this, x) } return big.get(this)
   }
   P.setPointerCapture = P.releasePointerCapture = () => { }
   w.HTMLElement.prototype.setPointerCapture = () => { }
