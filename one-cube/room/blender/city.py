@@ -522,7 +522,7 @@ def cornice(B, st):
     for k in st.get('eaves', ['+x']):
         f, u, n, L = B['walls'][k]; f = Frame(f.o, u, n, layer='relief')
         if k == '+x':          # carried round the corner
-            e = d if '-y' in st['eaves'] else 0; f, L = f.at(-e, 0, 0), L + e + (d if '+y' in st['eaves'] else 0)
+            e = d if '-y' in st.get('eaves', ()) else 0; f, L = f.at(-e, 0, 0), L + e + (d if '+y' in st.get('eaves', ()) else 0)
         box(f, 'paint', 0, L, 0, d, top - .12, top, c, '-n', .35); box(f, 'paint', 0, L, 0, d * .80, top - .22, top - .12, c * .94, '-n', .45); box(f, 'paint', 0, L, 0, d * .34, top - h, top - .22, c * .9, '-n', .55)
         if kind == 'bracket':
             for i in range(int(L / .46) + 1):
