@@ -92,7 +92,7 @@ def disk(M, tint, art, **k):
     P = [(-w / 2 + .0012, -d / 2), (w / 2 - .0012, -d / 2), (w / 2, -d / 2 + .0012), (w / 2, d / 2 - .0048), (w / 2 - .0048, d / 2), (-w / 2 + .0012, d / 2), (-w / 2, d / 2 - .0012), (-w / 2, -d / 2 + .0012)]
     R = [[Vector((p[0] * s, p[1] * s, z)) for p in P] for z, s in ((-t / 2, .992), (-t / 2 + .0005, 1), (t / 2 - .0005, 1), (t / 2, .992))]
     body, inner = carve(skin(R), [above(s * .0400, -d / 2 + .0055, t / 2, .0036, .0040, 0, .004, .0003) for s in (-1, 1)] + [slab((.0720, .0500, .0008), (0, -d / 2 + .0280, t / 2))])
-    make('disk', body, 'absGrey', parent=M, tint=tint, smooth=30, **k); make('diskIn', inner, 'absGrey', parent=M, tint=tint, smooth=20, **k)
+    make('disk', body, 'absGrey', parent=M, tint=tint, smooth=30, recalc=False, **k); make('diskIn', inner, 'absGrey', parent=M, tint=tint, smooth=20, recalc=False, **k)
     label('diskLabel', .0700, .0480, Q[art], M @ Matrix.Translation((0, -d / 2 + .0272, t / 2 - .0002)), **{a: b for a, b in k.items() if a != 'bake'})
     make('diskShutter', cube(.0480, .0330, t + .0005, .0002, 1, (-.004, d / 2 - .0164, 0)), 'steel', parent=M, **k)
     make('diskWindow', cube(.0110, .0250, t + .0007, 0, 1, (.008, d / 2 - .0170, 0)), 'black', parent=M, **k)
@@ -115,7 +115,7 @@ def monitor(M):
         d = max(.2005 - abs(c.x), 0) if abs(c.z) < .13 else max(.1762 - c.z, 0)
         return mix(dusty, dark, (d / .009) ** .4)
     carved('crtShell', skin(along_y(secs, 8, 5)), cuts, 'abs', T, 7, 1.15, axis=inside, hide=lambda c, n: n.y < -.9 or n.y > .9 and c.y > f + .36, smooth=40)
-    make('crtSeam', skin(along_y([(f + .030, .386, .338, .026), (f + .055, .386, .338, .026)], 6), (False, False)), 'black', parent=T, bake='V')
+    facing(make('crtSeam', skin(along_y([(f + .030, .386, .338, .026), (f + .055, .386, .338, .026)], 6), (False, False)), 'black', parent=T, bake='V'), lambda c, n: c.x * n.x + c.z * n.z)
     # Front moulding, one closed ring: outer edge, flat face, fall to the tube, back again
     R = along_y([(f + .0410, .3965, .3485, .030), (f + .0402, .4000, .3520, .032), (f + .014, .4030, .3550, .034), (f + .0060, .4015, .3535, .034), (f + .0018, .3965, .3485, .033), (f, .3890, .3410, .030),
                  (f, .3430, .2730, .027, .018), (f + .0016, .3386, .2686, .025, .018), (f + .0200, .3120, .2400, .021, .018), (f + .0235, .3060, .2340, .020, .018), (f + .0410, .3060, .2340, .020, .018)], 10, 7)
@@ -278,7 +278,7 @@ def mouse(M):
     R = [ring(0, .0030, .0008), ring(0, .0010, .0018), ring(0, .0002, .0060), ring(0, 0, .0112), ring(0, .0009, .0116), ring(0, .0009, .0124), ring(0, 0, .0128), ring(.76, .0006), ring(.88, .0026), ring(.955, .0062), ring(.99, .0110), ring(1, .0175), ring(1.002, .0225), ring(1.002, .0270)]
     c = slab((.0011, .0500, .02), (0, .0360, .0330), rot=Matrix.Rotation(-.18, 4, 'X')); d = slab((.07, .0011, .02), (0, .0110, .0375))
     body, inner = carve(dome(R, (0, -.006, .0315)), [c, d])
-    tone(make('mouse', body, 'absLight', parent=m, bake='V', smooth=50), aged(31, amount=.8)); make('mouseIn', inner, 'black', parent=m, bake='V')
+    tone(make('mouse', body, 'absLight', parent=m, bake='V', smooth=50, recalc=False), aged(31, amount=.8)); make('mouseIn', inner, 'black', parent=m, bake='V', recalc=False)
     for s in (-1, 1):
         make('mouseSkid', cube(.012, .006, .0012, .0004, 1, (s * .016, -.036, .0006)), 'absGrey', parent=m, bake='V')
     turned('mouseBoot', m @ Vector((0, .0500, .0100)), m @ Vector((0, .0640, .0085)), [(0, .0036), (.25, .0036), (.3, .0029), (.5, .0033), (.55, .0027), (.75, .0030), (1, .0021)], 'absGrey', 10)
@@ -291,7 +291,7 @@ def leads(M):
     """Power, screen and earth leads leave the back of the case and drop through a grommet in the desk."""
     from room import DESK
     g = Vector((-1.085, 1.985, DESK)); lib.grommet = g
-    lathe('grommet', [(.0225, -.030), (.0225, .0004), (.0236, .0018), (.0290, .0020), (.0306, .0010), (.0308, 0)], 'absDark', g, 28, bake='V')
+    o = lathe('grommet', [(.0225, -.030), (.0225, .0004), (.0236, .0018), (.0290, .0020), (.0306, .0010), (.0308, 0)], 'absDark', g, 28, bake='V'); facing(o, lambda c, n: n.z)
     for i, (y, z, r, dx) in enumerate(((.200, .050, .0040, -.008), (.200, .085, .0033, .006), (.200, .034, .0027, .000))):
         a = M @ Vector((.150 - i * .022, y - .004, z)); b = M @ Vector((.150 - i * .022, y + .022, z - .004))
         h = g + Vector((dx, .006 * (i - 1), 0))

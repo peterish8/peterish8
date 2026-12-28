@@ -31,7 +31,7 @@ def mug(at, a):
         d = (p[min(i + 1, 20)] - p[max(i - 1, 0)]).normalized(); s = Vector((0, 1, 0)); u = d.cross(s); t = i / 20; f = 1 + .55 * max(abs(t - .5) * 2 - .75, 0) / .25
         R.append([c + s * math.cos(TAU * j / 12) * .0075 * f + u * math.sin(TAU * j / 12) * .0042 * f for j in range(12)])
     make('mugHandle', skin(R), 'ceramicW', parent=M, smooth=70, **k)
-    o = lathe('coffee', [(.0369, .0835), (.0364, .0822), (.0350, .0818), (.020, .0817), (0, .0817)], 'coffee', (0, 0, 0), 32, parent=M, tint='#ffffff', **k)
+    o = lathe('coffee', [(.0369, .0835), (.0364, .0822), (.0350, .0818), (.020, .0817), (0, .0817)], 'coffee', (0, 0, 0), 32, parent=M, tint='#ffffff', **k); facing(o, lambda c, n: n.z)
     lib.pivot('mvMug', at)
     # Cork coaster with a pressed ring
     lathe('coaster', [(0, .0044), (.0380, .0044), (.0400, .0038), (.0420, .0044), (.0480, .0046), (.0500, .0034), (.0500, .0010), (.0490, 0), (0, 0)], 'paper', at - Vector((0, 0, .0052)), 40, bake='V', tint='#a9794c')
@@ -156,7 +156,7 @@ def small_things(T):
     # A second disk, waiting
     computer.disk(flat(-1.052, 1.652, .42, .0018) @ Tz((0, 0, 0)), '#3b4650', 'disk1')
     # Steel bottle with a painted body
-    b = flat(-.520, 1.835, 2.75)
+    b = flat(-.520, 1.835, 1.40)
     lathe('bottleFoot', [(0, .0006), (.0300, .0006), (.0325, .0020), (.0330, .0110)], 'steel', (0, 0, 0), 36, parent=b, bake='V')
     o = lathe('bottle', [(.0330, .0110), (.0340, .0118), (.0342, .040), (.0342, .080), (.0342, .115), (.0342, .1420), (.0325, .1540), (.0270, .1640), (.0222, .1690), (.0212, .1720)], 'gloss', (0, 0, 0), 40, parent=b, bake='V', tint='#24595c')
     lathe('bottleNeck', [(.0212, .1715), (.0216, .1722), (.0216, .1760), (.0205, .1768)], 'steel', (0, 0, 0), 32, parent=b, bake='V')
@@ -286,12 +286,12 @@ def headphones(M):
     for s in (-1, 1):
         E = H @ Tz((s * .0790, 0, -.0880)) @ rot(-s * .10, 'Y')
         make('hpSlide', cube(.0030, .0120, .0440, .0008, 1, (s * .0036, 0, -.004)), 'steel', parent=E, **k)
-        make('hpFork', skin([[c + Vector((0, 0, 0)) + d for d in (Vector((-.0018, 0, 0)), Vector((0, .0, .0026)), Vector((.0018, 0, 0)), Vector((0, 0, -.0026)))] for c in [Vector((s * .0060, .0385 * math.sin(a), -.0560 + .0385 * math.cos(a))) for a in [-1.75 + 3.5 * i / 16 for i in range(17)]]]), 'steel', parent=E, smooth=30, **k)
+        tube('hpFork', [Vector((s * .0060, .0385 * math.sin(a), -.0560 + .0385 * math.cos(a))) for a in [-1.75 + 3.5 * i / 18 for i in range(19)]], .0021, 'steel', 7, parent=E, **k)
         # Cup: oval, dished outside with a thin ring, a padded ring inside
         C = E @ Tz((0, 0, -.0560)) @ rot(s * math.pi / 2, 'Y')       # z of C points away from the head
         oval = lambda r_, z, q=1.16: [Vector((r_ * q * math.cos(TAU * i / 28), r_ * math.sin(TAU * i / 28), z)) for i in range(28)]
         make('hpCup', dome([oval(.0300, -.0110), oval(.0335, -.0090), oval(.0345, -.0020), oval(.0330, .0045), oval(.0290, .0088), oval(.0262, .0098), oval(.0252, .0092), oval(.0240, .0092), oval(.0100, .0100)], (0, 0, .0102)), 'absLight', parent=C, smooth=40, tint='#f3ead8', **k)
-        make('hpRing', skin([oval(.0266, .0100), oval(.0262, .0106), oval(.0254, .0104), oval(.0252, .0094)], (False, False)), 'brass', parent=C, smooth=50, recalc=False, **k)
+        facing(make('hpRing', skin([oval(.0266, .0100), oval(.0262, .0106), oval(.0254, .0104), oval(.0252, .0094)], (False, False)), 'brass', parent=C, smooth=50, recalc=False, **k), lambda c, n: n.z)
         pad = [oval(.0238 + .0088 + .0088 * math.cos(a), -.0195 + .0095 * math.sin(a) * (1.0), 1.14) for a in [TAU * i / 10 for i in range(10)]]
         make('hpPad', skin(pad, loop=True), 'absLight', parent=C, smooth=80, tint='#96603c', **k)
         make('hpMesh', skin([oval(.0245, -.0150), oval(.0245, -.0144)]), 'black', parent=C, **k)

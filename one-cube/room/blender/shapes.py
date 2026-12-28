@@ -1,7 +1,7 @@
 """Shapes shared by the desk corner: skins over rings, holes cut with a chamfered lip, turned wood, and ageing."""
 import bpy, bmesh, math
 from mathutils import Vector, Matrix, noise
-from lib import make, lin, rrect, curve, rnd
+from lib import make, normals, lin, rrect, curve, rnd
 
 
 def ring_pts(w, h, r, n=4, m=0, off=0):
@@ -135,6 +135,14 @@ def tone(o, fn):
         for li in p.loop_indices:
             c = fn(me.vertices[me.loops[li].vertex_index].co, p.normal)
             a[li].color = (*c, 1)
+    return o
+
+
+def facing(o, want):
+    """An open piece has no outside to work out, so say which way it faces: want(centre, normal) sums above zero."""
+    me = o.data
+    if sum(want(p.center, p.normal) * p.area for p in me.polygons) < 0:
+        me.flip_normals(); normals(me, 60)
     return o
 
 
