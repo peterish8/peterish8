@@ -38,6 +38,19 @@ def ctx(active, objs):
     return bpy.context.temp_override(active_object=active, object=active, selected_objects=objs, selected_editable_objects=objs)
 
 
+def outward(o):
+    """A closed piece that is inside out looks right in a preview but is baked black, because light is gathered on its inside."""
+    me = o.data; nl = len(me.loops)
+    e = np.empty(nl, np.int32); me.loops.foreach_get('edge_index', e)
+    if not nl or np.bincount(e, minlength=len(me.edges)).min() != 2:
+        return
+    me.calc_loop_triangles(); nt = len(me.loop_triangles)
+    t = np.empty(nt * 3, np.int32); me.loop_triangles.foreach_get('vertices', t)
+    c = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', c); q = c.reshape(-1, 3)[t].reshape(-1, 3, 3); q = q - q.mean((0, 1))
+    if np.einsum('ij,ij->i', q[:, 0], np.cross(q[:, 1], q[:, 2])).sum() * np.sign(o.matrix_world.determinant()) < 0:
+        me.flip_normals(); lib.normals(me, 60); say('turned the right way out:', o.name)
+
+
 def prep():
     import room
     solids = room.build()
@@ -51,7 +64,7 @@ def prep():
         b = o.get('bake', 'A')
         if b == 'X':
             bpy.data.objects.remove(o); continue
-        me = o.data
+        outward(o); me = o.data
         z = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', z)
         z = (z.reshape(-1, 3) @ np.array(o.matrix_world.to_3x3()).T + np.array(o.matrix_world.translation))[:, 2]
         sw = np.zeros(len(z), np.float32)

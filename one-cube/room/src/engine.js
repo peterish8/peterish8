@@ -82,7 +82,7 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   ]
   const color = ['#e92722', '#fffef9', '#00b56a', '#ff7011', '#ffdb16', '#176aed'].map(h => { const c = new THREE.Color().setStyle(h, THREE.LinearSRGBColorSpace); return new THREE.Vector3(c.r, c.g, c.b) })
   toys.update(0, { calm: true, dir: null, now: 0, seen: false })
-  let exposure = 1, at = -9; const shared_eye = new THREE.Vector3(), KEY = .17
+  let exposure = 1, at = -9; const shared_eye = new THREE.Vector3(), KEY = .23
   return {
     room, scene, cam, toys, screen, post, liveMat, things, live, hover, T, S, tier,
     solids: room.solids, near,

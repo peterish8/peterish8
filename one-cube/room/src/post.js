@@ -71,7 +71,7 @@ export function makePost(renderer, tier) {
     for (int i = 0; i < 26; i++) { float r = sqrt((float(i) + .6) / 26.), a = j + float(i) * 2.39996; vec2 u = v + vec2(cos(a) / uAspect, sin(a)) * r * uFocus.z; float q = coc(texture(tDepth, u).r), k = smoothstep(0., .25, abs(q > m ? min(abs(q), abs(m)) : q) / uFocus.z - r * .92 + .125); c += min(texture(t, u).rgb, vec3(12.)) * k; w += k; near += q < 0. ? k : 0.; }
     o = vec4(c / w, clamp(max(abs(m) / uFocus.z * 2.5, near / 13.), 0., 1.)); }`, B)
   const F = { t: { value: null }, b: { value: null }, s: { value: null }, l: { value: null }, uExp: { value: 1 }, uFade: { value: 1 }, uAspect: { value: 1 }, uSeed: { value: 0 }, uLens: { value: 0 } }
-  const D = { LOOK_P: '1.32', LOOK_S: '1.20', ...(tier.aux ? { AUX: 1 } : {}) }
+  const D = { LOOK_P: '1.42', LOOK_S: '1.25', ...(tier.aux ? { AUX: 1 } : {}) }
   const develop = quad(`${TONE_HASH}${TONE} uniform sampler2D t, b, s, l; uniform float uExp, uFade, uAspect, uSeed, uLens; void main(){
     vec3 c = texture(t, v).rgb;
     #ifdef AUX
