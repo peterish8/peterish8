@@ -217,7 +217,7 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
     const a = [0, 0, 0, 0, 0], w = [0, 0, 0, 0, 0]; let on = false, n = 1, quiet = 0
     const calmDown = () => { on = false; a.fill(0); w.fill(0); tags.forEach(t => place(t)) }
     toy('cradle', tags, { title: "Newton's cradle", group: 'Desk', label: () => on ? 'Hold the balls still' : 'Lift a ball and let go', state: () => on, read: () => on, home: calmDown, busy: () => on,
-      use: c => { if (on) { calmDown(); return { fx: 'clink', say: 'The balls hang still' } } on = true; quiet = 0; for (let i = 0; i < n; i++) a[i] = -.72; const k = n; n = n % 2 + 1; if (c.calm) { a.fill(0) } return { fx: 'clink', say: k > 1 ? 'Two balls swing in, two swing out' : 'One ball swings in, one swings out' } },
+      use: c => { if (on) { calmDown(); return { fx: 'clink', say: 'The balls hang still' } } on = true; quiet = 0; for (let i = 0; i < n; i++) a[i] = -.60; const k = n; n = n % 2 + 1; if (c.calm) { a.fill(0) } return { fx: 'clink', say: k > 1 ? 'Two balls swing in, two swing out' : 'One ball swings in, one swings out' } },
       step(dt, c) {
         if (!on || c.calm) return
         const N = Math.max(1, Math.ceil(dt * 960)), h = dt / N; let knock = 0

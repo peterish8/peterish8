@@ -92,6 +92,11 @@ export function makeToys({ canvas, room, live, liveMat, art, meta, S, T }) {
     vec2 e = min(p, 1. - p) * vec2(63., 88.); if (length(max(vec2(4.) - e, 0.)) > 4.) discard; vec3 c = up ? texture(t, vec2(p.x, 1. - p.y)).rgb : texture(b, vec2(uBack.x + (uBack.z - uBack.x) * p.x, 1. - uBack.y - (uBack.w - uBack.y) * p.y)).rgb; o = vec4(c * here() * (.75 + .25 * w), 1.); }`,
     { t: U(ctex), b: U(room.tex.prints2), uBack: U(new THREE.Vector4(...BACK)), uFlip: flip, uFace: face })
 
+  // Boxes and viewpoints below were measured with each piece at the spot named here. When the model moves the piece, they move along
+  const SPOT = { timer: [2.05, 1.545, 1.98], card: [-1.905, .52, 1.405], arcade: [.095, 1.18, 1.56], clock: [-.695, .785, -1.765], mvPlatter: [.935, .92, 1.89], bulbBed: [.97, .82, -1.91], bulbFloor: [-2.23, 1.42, 1.78], rec: [2.105, 1.305, 1.185] }
+  const off = k => { const b = live[k]?.box; if (!b) return [0, 0, 0]; const d = SPOT[k].map((x, i) => (b.min.getComponent(i) + b.max.getComponent(i)) / 2 - x); return d.some(x => Math.abs(x) > .006) ? d : [0, 0, 0] }, by = (v, d) => v.map((x, i) => x + d[i])
+  const places = { ...PLACES }; for (const [k, t] of [['timer', 'timer'], ['cards', 'card'], ['arcade', 'arcade']]) { const p = PLACES[k], d = off(t); places[k] = p.c ? { ...p, c: by(p.c, d) } : { ...p, eye: by(p.eye, d) } }
+
   // ---- What you can use. One list feeds the crosshair, the pointer and the plain list of buttons
   const lamp = (k, name, b, ignore) => ({ name: 'lamp:' + k, label: () => (S.on[k] ? 'Turn off ' : 'Turn on ') + name, title: name[0].toUpperCase() + name.slice(1), group: 'Lights', state: () => S.on[k] && S.lamps > .5, ...b, ignore, lamp: k })
   const look = (k, title, b, ignore) => ({ name: 'look:' + k, label: 'Look closer', title, group: 'Look closer', place: k, ...b, ignore })
@@ -113,6 +118,8 @@ export function makeToys({ canvas, room, live, liveMat, art, meta, S, T }) {
     look('moves', 'R U R′ U′ print', box(-2.5, 1.36, 1.37, -2.45, 1.96, 1.83), ['floorLamp', 'curtain']), look('leaf', 'Leaf print', box(-2.5, 1.54, .97, -2.45, 1.94, 1.29), ['curtain', 'floorLamp']), look('cityPoster', 'City poster', box(2.45, 1.26, -.82, 2.5, 1.98, -.28), []), look('cubePoster', 'Cube poster', box(2.45, 1.26, .01, 2.5, 1.98, .55), []),
     look('calendar', 'Calendar', box(2.45, 1.45, .80, 2.5, 1.76, 1.06), ['tripod']), look('board', 'Chalkboard', box(.59, 1.38, 2.05, 1.08, 1.86, 2.1), []), look('sleeves', 'Record sleeves', box(1.25, 1.86, 2.05, 2.31, 2.18, 2.1), []), look('puzzles', 'Shelf of puzzles', box(1.26, 1.47, 1.93, 1.92, 1.61, 2.1), []), look('notes', 'Notebook', box(-2.10, .745, -1.65, -1.74, .78, -1.39), ['desk'])
   ]
+
+  for (const [n, t] of [['timer', 'timer'], ['cards', 'card'], ['arcade', 'arcade'], ['clock', 'clock'], ['record', 'mvPlatter'], ['lamp:bed', 'bulbBed'], ['lamp:floor', 'bulbFloor'], ['camera', 'rec']]) { const q = things.find(q => q.name === n), d = off(t); q.min = by(q.min, d); q.max = by(q.max, d) }
 
   // Everything here changes state. The page adds sound and words
   const act = {
@@ -138,7 +145,7 @@ camera() { s.photo = true; s.blink = 1.6; return { fx: 'shutter', photo: true, s
 
   let acc = 0
   return {
-    things, act, lampToggle, s, game, play, read, tidy, get playing() { return playing },
+    things, act, lampToggle, s, game, play, places, read, tidy, get playing() { return playing },
     // Something is still moving, so the page must keep drawing even when motion is off
     get busy() { return playing || s.timer.on || s.flip < 1 || Math.abs(s.wantDrawer - s.drawer) > .001 || s.knob > 0 || (s.play ? s.arm < 1 : s.arm > 0 || s.speed > .01) || s.leaf > .01 || s.blink > 0 || play.busy },
     update(dt, { calm, dir, now, seen, cam = still, walker, view, px }) {

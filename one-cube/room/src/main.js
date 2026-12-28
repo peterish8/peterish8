@@ -6,7 +6,6 @@ import { FRONT_ON, REST } from './screen.js'
 import { Walker, pick } from './walk.js'
 import { Input } from './input.js'
 import { ROOM, SPAWN } from './layout.js'
-import { PLACES } from './toys.js'
 import { Sound } from './sound.js'
 import { showcase } from './showcase.js'
 import PROJECTS from '../projects/projects.json'
@@ -118,8 +117,8 @@ let seat = null, seatName = '', glance = { yaw: 0, pitch: 0 }, heading = null
 function settleAt(name) {
   if (seatName === name) return
   if (view !== 'walk') go('walk')
-  if (document.pointerLockElement && !PLACES[name].free) document.exitPointerLock()
-  letGo(true); stopWalking(); if (seatName === 'arcade') eng.toys.act.arcade(false); seat = PLACES[name]; seatName = eng.toys.s.seat = name; depart(name === 'arcade' ? 700 : 850); glance = { yaw: 0, pitch: 0 }; heading = null; body.classList.add('seated'); cue(null)
+  if (document.pointerLockElement && !eng.toys.places[name].free) document.exitPointerLock()
+  letGo(true); stopWalking(); if (seatName === 'arcade') eng.toys.act.arcade(false); seat = eng.toys.places[name]; seatName = eng.toys.s.seat = name; depart(name === 'arcade' ? 700 : 850); glance = { yaw: 0, pitch: 0 }; heading = null; body.classList.add('seated'); cue(null)
   if (name === 'arcade') { eng.toys.act.arcade(true); hint(body.classList.contains('touch') ? 'Drag anywhere to steer. Fence off the dark and keep clear of the teal shades.' : 'Arrow keys or W A S D steer. Fence off the dark and keep clear of the teal shades.') }
   else hint(body.classList.contains('touch') ? '' : seat.free ? 'Drag to look around. Move or press Esc to get up.' : name === 'cards' || name === 'timer' ? 'E uses it again. Move or press Esc to step back.' : 'Move or press Esc to step back.')
 }
