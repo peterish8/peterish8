@@ -192,7 +192,8 @@ export function makePost(renderer, tier) {
               float t = .022 * float(j * j);
               u += clamp((t - body(q + m * t, h, c_) + in_) / t, 0., 1.) / float(j + 1);
             }
-            shade *= 1. - .86 * uHalf[i].w * (1. - exp(-2.1 * u));
+            float toward = smoothstep(.45, 0., dot(M * n, normalize(q))); // only what faces the thing, not its own far side
+            shade *= 1. - .92 * uHalf[i].w * toward * (1. - exp(-3.6 * u));
           }
           if (s0 < .004) continue;
           float sun = max(dot(n, -SUNDIR), 0.);
