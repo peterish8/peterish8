@@ -35,8 +35,8 @@
   <div class="small"><button id="undo" class="quiet">Undo</button><button id="scramble" class="quiet">Scramble</button><button id="restart" class="quiet">Restart</button><button id="flat" class="quiet" aria-pressed="false">All sides</button></div>
   </div>
   <div id="webPane" role="tabpanel" aria-labelledby="tabWeb" hidden>
-    <div class="head"><h2 id="webTitle">New tab</h2><button id="newTab" class="quiet" hidden>New tab</button></div>
-    <form id="go" autocomplete="off" novalidate><label for="addr" class="sr">Address</label><input id="addr" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="300" placeholder="Type an address"><button class="solid">Go</button></form>
+    <div class="head"><h2 id="webTitle">New tab</h2></div>
+    <form id="go" autocomplete="off" novalidate><label for="addr" class="sr">Address</label><input id="addr" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="300" placeholder="Type an address"><button class="solid">Go</button><button id="newTab" type="button" aria-label="New tab" title="New tab" hidden><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></form>
     <button id="tile"><svg viewBox="0 0 36 40" aria-hidden="true"><path fill="#ffe6b8" d="M1 10 18 1 35 10 18 19Z"/><path fill="#e8773c" d="M1 12 17 21V39L1 30Z"/><path fill="#309d9f" d="M19 21 35 12V30L19 39Z"/></svg>prathick.pro</button>
     <div id="parts" role="group" aria-label="Parts of the site" hidden></div>
     <div id="play" class="turns" hidden><button id="hop" class="solid">Play</button><button id="tuck">Tuck</button><button id="quit" class="quiet" hidden>Stop</button></div>

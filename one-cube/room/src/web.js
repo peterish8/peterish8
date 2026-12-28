@@ -66,7 +66,7 @@ export function makeWeb({ canvas, scale = 2, seed = 1 }) {
       if (allowed(text)) { b.visit(); return 'open' }
       b.bad = tidy(text, 34); b.page = 'blocked'; b.typed = b.bad; ready(); on('blocked'); return 'blocked'
     },
-    visit() { b.page = 'site'; b.typed = 'www.' + SITE; b.at = b.goal = 0; b.load = b.calm ? 1 : 0; b.dirty = true; let_go(); on('open') },
+    visit() { b.page = 'site'; b.typed = 'www.' + SITE; b.at = b.goal = 0; b.load = 0; b.dirty = true; let_go(); on('open') },
     home() { b.page = 'new'; b.typed = ''; b.dirty = true; let_go(); on('new') },
     get section() { return clamp(Math.round(b.goal / BODY), 0, SECTIONS.length - 1) },
     show(i) { move(clamp(i, 0, SECTIONS.length - 1) * BODY) }, by(d) { move(b.goal + d) }, slide(d) { move(b.at + d); b.at = b.goal },
@@ -94,7 +94,7 @@ export function makeWeb({ canvas, scale = 2, seed = 1 }) {
     since += dt; rest += dt; let busy = b.dirty
     if (b.focus && !b.calm && Math.floor(since * 1.9) !== Math.floor((since - dt) * 1.9)) busy = true
     if (b.page === 'site') {
-      if (b.load < 1 && (b.pics[0] || b.failed)) { b.load = Math.min(1, b.load + dt / .75); busy = true; if (b.load === 1) on('loaded') }
+      if (b.load < 1 && (b.pics[0] || b.failed)) { b.load = Math.min(1, b.calm ? 1 : b.load + dt / .75); busy = true; if (b.load === 1) on('loaded') }
       if (Math.abs(b.goal - b.at) > .4) { b.at += (b.goal - b.at) * (1 - Math.exp(-9 * dt)); busy = true } else if (b.at !== b.goal) { b.at = b.goal; busy = true }
     }
     if (b.page === 'blocked') {

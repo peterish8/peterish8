@@ -53,7 +53,7 @@ test('the game: start, crash, wait a moment, again, leave; the best score lasts 
   assert.equal(b.leave(), true); assert.equal(b.mode, 'ready'); assert.equal(b.leave(), false); assert.equal(make().game.best, 0)
 })
 test('with motion off nothing moves by itself, but the game still runs', () => {
-  const b = make({ calm: true }); b.go('nope.example'); b.words(); assert.equal(b.update(.1), false); b.hop(true); assert.equal(b.update(.05), true); const d = b.game.dist; b.update(.05); assert.ok(b.game.dist > d); b.visit(); assert.equal(b.load, 1); b.show(2); assert.equal(b.at, b.goal)
+  const b = make({ calm: true }); b.go('nope.example'); b.words(); assert.equal(b.update(.1), false); b.hop(true); assert.equal(b.update(.05), true); const d = b.game.dist; b.update(.05); assert.ok(b.game.dist > d); b.visit(); b.update(.01); assert.equal(b.load, 1); assert.equal(b.heard.at(-1), 'loaded'); b.show(2); assert.equal(b.at, b.goal)
 })
 test('the program buttons sit where they are drawn, in both programs', () => {
   for (const p of ['cube', 'web']) { menu(paper(), p, '0 turns'); const row = []; for (let x = 0; x < W; x++) { const k = inMenu(x, 28); if (k && row.at(-1) !== k) row.push(k) } assert.deepEqual(row, ['cube', 'web']); assert.equal(inMenu(200, 200), null) }

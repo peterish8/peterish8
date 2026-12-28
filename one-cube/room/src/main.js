@@ -363,7 +363,7 @@ async function start() {
   const built = await makeEngine({ renderer, bytes: pack, tier, projects: PROJECTS, logos, canvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), progress: k => { $('load').querySelector('i').style.scale = .15 + .75 * k + ' 1' },
     decode: async (b, max) => { const im = await createImageBitmap(new Blob([b], { type: 'image/webp' }), { ...(max ? { resizeWidth: max, resizeHeight: max, resizeQuality: 'high' } : {}), colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); return new THREE.Texture(im) } })
   eng = built; walker = new Walker(ROOM, eng.solids, SPAWN)
-  startDesk(eng.screen.web, url, () => canvas.focus({ preventScroll: true }), p => { eng.screen.run(p); zoom = 1; if (view === 'cube') depart(650); drawScreen() }); setCalm(calm); resize(); sync(); wanted(pose)
+  startDesk(eng.screen.web, url, () => canvas.focus({ preventScroll: true }), p => { eng.screen.run(p); zoom = 1; if (view === 'cube') depart(650); drawScreen() }); Object.assign(eng.things.find(t => t.name === 'screen'), { title: 'Computer, cube and browser', label: () => desk.on ? 'Use the browser' : 'Use the cube' }); setCalm(calm); resize(); sync(); wanted(pose)
   if (location.hash === '#room' || location.hash === '#walk') { go(location.hash.slice(1)); tweens.delete('view'); moving = 0 }
   // Draw once behind the loading picture so the first visible frame is complete
   eng.frame(0); stats.load = performance.now() - t0; body.classList.remove('loading'); if (!calm) { eng.T.uOn.value = 0; tween('power', 1300, k => { eng.T.uOn.value = k }) }

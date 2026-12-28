@@ -16,7 +16,7 @@ export function makeScreen(renderer, canvas, { width, samples }) {
   const height = Math.round(width * .22 / .292)
   const rt = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, samples }), scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(26, width / height, 1, 40)
   rt.texture.generateMipmaps = true; rt.texture.minFilter = THREE.LinearMipmapLinearFilter; rt.texture.anisotropy = 4
-  cam.position.set(0, .1, 13.2)
+  cam.position.set(0, .02, 14.1)
   const body = new THREE.InstancedMesh(new RoundedBoxGeometry(.985, .985, .985, 3, .085), new THREE.MeshPhysicalMaterial({ color: '#0b0c10', roughness: .42, clearcoat: .3, clearcoatRoughness: .3 }), 27)
   const tiles = new THREE.InstancedMesh(tile(), new THREE.MeshPhysicalMaterial({ roughness: .34, clearcoat: .6, clearcoatRoughness: .16 }), 54)
   for (const m of [body, tiles]) { m.frustumCulled = false; scene.add(m) }

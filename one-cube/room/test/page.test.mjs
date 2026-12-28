@@ -23,7 +23,7 @@ async function open({ gl = true, calm = false, touch = false, hash = '' } = {}) 
   const P = w.HTMLCanvasElement.prototype, big = new Map()
   P.getContext = function (t) {
     if (this.id === 'view') { if (!gl) return null; if (!this.gl) { this.gl = createGL(W, H, { preserveDrawingBuffer: true }, { contextType: 'webgl2' }); shim(this.gl) } return t === 'webgl2' ? this.gl : null }
-    if (!big.has(this)) { const c = createCanvas(this.width, this.height), x = c.getContext('2d'), di = x.drawImage.bind(x); x.drawImage = (i, ...a) => di(i.real || i, ...a); big.set(this, x) } return big.get(this)
+    if (!big.has(this)) { const c = createCanvas(this.width, this.height), x = c.getContext('2d'), di = x.drawImage.bind(x); x.drawImage = (i, ...a) => di(i.real || big.get(i)?.canvas || i, ...a); big.set(this, x) } return big.get(this)
   }
   P.setPointerCapture = P.releasePointerCapture = () => { }
   w.HTMLElement.prototype.setPointerCapture = () => { }
@@ -95,6 +95,42 @@ test('touch: two thumbs, cancel, tap', { skip: !ready, timeout: 200000 }, async 
   assert.ok(Math.hypot(o.walker.p[0] - a[0], o.walker.p[2] - a[2]) > .2); assert.notEqual(o.walker.yaw, y)
   p.ptr('pointercancel', 40, 90, T(1)); const b = o.walker.p.join(); await p.step(.3); assert.equal(o.walker.p.join(), b)
 })
+test('the browser on the computer', { skip: !ready, timeout: 280000 }, async t => {
+  const p = await open(), { $, d, w, key, ptr, step } = p, o = p.one; assert.ok(o, p.errors.map(String).join('\n')); await step(1.5)
+  const web = o.desk.web, form = () => $('go').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })), type = s => { $('addr').focus(); $('addr').value = s; $('addr').dispatchEvent(new w.Event('input', { bubbles: true })) }
+  // Where a point of the tube's picture is in the window
+  const spot = (x, y) => { const b = o.eng.live.crt.box, v = b.min.clone().set(b.min.x + (b.max.x - b.min.x) * x / 512, b.max.y - (b.max.y - b.min.y) * y / 386, (b.min.z + b.max.z) / 2).project(o.eng.cam); return [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H] }
+  const tap = (x, y) => { const q = spot(x, y); ptr('pointerdown', ...q); ptr('pointerup', ...q) }
+  const net = []; for (const k of ['fetch', 'open', 'XMLHttpRequest', 'WebSocket']) w[k] = function () { net.push(k) }
+  await t.test('the cube is still what starts, and a tap on the tube switches program', async () => {
+    assert.equal(o.desk.on, false); assert.equal($('webPane').hidden, true); const y = o.eng.cam.fov; tap(140, 27); await step(1); assert.equal(o.desk.on, true); assert.equal($('cubePane').hidden, true); assert.equal($('tabWeb').getAttribute('aria-selected'), 'true'); assert.ok(o.eng.cam.fov < y - 3, 'moves closer to read')
+    tap(33, 27); await step(1); assert.equal(o.desk.on, false); $('tabCube').focus(); key('ArrowRight'); assert.equal(o.desk.on, true); assert.equal(d.activeElement.id, 'tabWeb'); await step(1)
+  })
+  await t.test('the link to the real site is always there', () => { const a = $('real'); assert.equal(a.href, 'https://www.prathick.pro/'); assert.equal(a.target, '_blank'); assert.equal(a.rel, 'noopener'); assert.equal(a.closest('[hidden]'), null) })
+  await t.test('the shortcut on the tube opens the site, which scrolls every way', async () => {
+    for (let i = 0; i < 100 && !web.pics[4]; i++) await wait(50); assert.ok(web.pics[4], 'pictures unpacked'); tap(256, 200); assert.equal(web.page, 'site'); await step(1.5); assert.match($('webNote').textContent, /is open/); assert.equal($('parts').hidden, false)
+    const wheel = () => p.view.dispatchEvent(new w.WheelEvent('wheel', { deltaY: 200, bubbles: true, cancelable: true })); wheel(); await step(.8); assert.ok(web.at > 150); p.view.focus(); key('ArrowDown'); key('ArrowDown'); await step(1); assert.ok(web.at > 400); key('End'); await step(1.5); assert.equal(web.section, 4)
+    d.querySelectorAll('#parts button')[2].click(); await step(1.5); assert.equal(web.section, 2); assert.equal(d.querySelectorAll('#parts [aria-pressed=true]').length, 1); const at = web.at, a = spot(250, 200), b = spot(250, 120); ptr('pointerdown', ...a); ptr('pointermove', ...b); ptr('pointerup', ...b); await step(1); assert.ok(web.at > at + 100, 'drag')
+    tap(15 + 145 * .455, 55); await step(1.5); assert.equal(web.section, 1)
+  })
+  await t.test('typing does not walk, turn the cube or reach the page as anything but text', async () => {
+    const at = o.walker.p.join(), yaw = o.eng.screen.yaw, bad = '<img src=x onerror=alert(1)>wasd'; type(bad); for (const k of ['KeyW', 'KeyA', 'KeyC', 'Space', 'ArrowLeft']) key(k); await step(.3)
+    assert.equal(o.walker.p.join(), at); assert.equal(o.eng.screen.yaw, yaw); assert.equal(d.body.dataset.view, 'cube'); const n = d.querySelectorAll('*').length, html = d.body.innerHTML; form(); await step(.3)
+    assert.equal(web.page, 'blocked'); assert.equal(d.querySelectorAll('*').length, n); assert.ok(!d.body.innerHTML.includes('onerror')); assert.ok(!html.includes('onerror')); assert.equal(d.activeElement.id, 'view'); assert.match($('webNote').textContent, /^Blocked/); assert.deepEqual(net, [])
+  })
+  await t.test('the game by keyboard: hop, tuck, crash, one key to go again', async () => {
+    const at = o.walker.p.join(); key('Space'); assert.equal(web.mode, 'run'); await step(.1); assert.ok(web.game.y > 0); key('Space', true); key('ArrowDown'); assert.equal(web.keys.tuck, true); key('ArrowDown', true); assert.equal(web.keys.tuck, false); assert.equal(o.walker.p.join(), at)
+    for (let i = 0; i < 60 && web.mode === 'run'; i++) await step(.25); assert.equal(web.mode, 'over'); assert.match($('webNote').textContent, /You bumped into .* Score \d+, best \d+\./); await step(.6); key('Space'); assert.equal(web.mode, 'run'); key('Space', true)
+  })
+  await t.test('looking away pauses it; Escape leaves the game, then the browser', async () => {
+    w.dispatchEvent(new w.Event('blur')); assert.equal(web.mode, 'pause'); const x = web.game.dist; await step(.5); assert.equal(web.game.dist, x); $('hop').click(); assert.equal(web.mode, 'run'); await wait(200); $('projects').click(); assert.equal(web.mode, 'pause'); $('showcase').close(); p.view.focus()
+    key('Escape'); assert.equal(web.mode, 'ready'); assert.equal(o.desk.on, true); key('Escape'); assert.equal(o.desk.on, false); assert.equal(d.body.dataset.view, 'cube'); $('cw').click(); await step(.8); assert.equal(o.cube.preview, 'F')
+  })
+  await t.test('a finger hops, a swipe down tucks', async () => {
+    $('tabWeb').click(); await step(1); type('nowhere.example'); form(); await step(.2); const f = { pointerId: 5, pointerType: 'touch' }; ptr('pointerdown', 60, 90, f); assert.equal(web.mode, 'run'); assert.equal(web.keys.hop, true); ptr('pointerup', 60, 90, f); assert.equal(web.keys.hop, false); ptr('pointerdown', 60, 60, f); ptr('pointermove', 60, 95, f); assert.equal(web.keys.tuck, true); ptr('pointercancel', 60, 95, f); assert.equal(web.keys.tuck, false)
+  })
+  await t.test('no errors along the way', () => assert.deepEqual(p.errors.map(String), []))
+})
 test('reduced motion: views change at once and nothing moves on its own', { skip: !ready, timeout: 200000 }, async () => {
   const p = await open({ calm: true }), o = p.one; await p.step(.5); assert.equal(p.$('motion').getAttribute('aria-pressed'), 'false')
   let n = 0; const f = o.eng.frame; o.eng.frame = (...a) => { n++; return f(...a) }; await p.step(1); assert.equal(n, 0)
@@ -103,5 +139,6 @@ test('reduced motion: views change at once and nothing moves on its own', { skip
 })
 test('without 3D the cube and projects still work', { skip: !ready }, async () => {
   const p = await open({ gl: false }); assert.ok(p.d.body.classList.contains('flat')); assert.equal(p.$('trouble').hidden, false)
-  p.$('cw').click(); assert.equal(p.$('review').hidden, false); p.$('projects').click(); assert.equal(p.d.querySelectorAll('.card').length, 14)
+  p.$('cw').click(); assert.equal(p.$('review').hidden, false); p.$('projects').click(); assert.equal(p.d.querySelectorAll('.card').length, 14); p.$('showcase').close()
+  p.$('tabWeb').click(); assert.ok(p.$('tube')); p.$('addr').value = 'evil.com/prathick.pro'; p.$('go').dispatchEvent(new p.w.Event('submit', { cancelable: true })); assert.equal(p.$('webTitle').textContent, 'Blocked'); assert.equal(p.d.activeElement.id, 'tube'); await p.step(.5); p.key('Space'); await p.step(.3); assert.equal(p.$('hop').textContent, 'Hop'); assert.deepEqual(p.errors.map(String).filter(e => !/creating WebGL/.test(e)), [])
 })

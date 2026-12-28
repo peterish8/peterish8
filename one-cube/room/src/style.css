@@ -36,8 +36,7 @@ h1 svg{width:24px;height:26px;stroke:none}
 body:not([data-view=cube]) #panel{opacity:0;visibility:hidden;translate:24px calc(-50% - 14px)}
 /* The computer's two programs */
 #progs{display:flex;gap:2px;padding:3px;margin-bottom:14px;border-radius:14px;background:#0f0a0866}#progs button{flex:1;min-height:40px;padding:7px 12px;background:none;color:var(--soft)}#progs [aria-selected=true]{background:#ffe9c82e;color:var(--ink);border-color:#ffdca34d}
-#webPane .head{align-items:center;min-height:32px}#newTab{min-height:36px;margin:-4px -10px -4px 0;padding:6px 10px}
-#go{display:flex;gap:8px}#addr{flex:1;min-width:0;height:46px;padding:0 14px;border:1px solid var(--edge);border-radius:12px;background:#0f0a0880;color:var(--ink);font:450 16px/1.2 ibm-plex-sans,Arial,sans-serif;user-select:text;-webkit-user-select:text}#addr::placeholder{color:#b9aa92}
+#go{display:flex;gap:8px}#newTab{width:46px;padding:0}#addr{flex:1;min-width:0;height:46px;padding:0 14px;border:1px solid var(--edge);border-radius:12px;background:#0f0a0880;color:var(--ink);font:450 16px/1.2 ibm-plex-sans,Arial,sans-serif;user-select:text;-webkit-user-select:text}#addr::placeholder{color:#b9aa92}
 #tile{width:100%;margin-top:10px;min-height:52px;justify-content:flex-start;font-size:16px;gap:12px}#tile svg{width:22px;height:24px;stroke:none}
 #parts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}#parts button{flex:1 1 auto;padding:8px 10px;font-size:13.5px}
 #play button{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}#hop{flex:2}
