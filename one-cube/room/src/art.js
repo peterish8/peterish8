@@ -1,9 +1,9 @@
 // Pictures drawn at run time: the framed showcase, the desk clock, the badges on the computer.
 import * as THREE from 'three'
 export const STATUS = { public: 'Public', site: 'Public site, private code', private: 'Private' }
-const FONT = 'ibm-plex-sans, "IBM Plex Sans", Arial, sans-serif'
+export const FONT = 'ibm-plex-sans, "IBM Plex Sans", Arial, sans-serif'
 
-function texture(cv, srgb = true) {
+export function texture(cv, srgb = true) {
   const t = new THREE.CanvasTexture(cv); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace
   t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter
   return t
@@ -53,16 +53,17 @@ export function brandPlate(canvas) {
   c.fillStyle = '#4a443b'; c.font = `600 58px ${FONT}`; c.textBaseline = 'middle'; c.letterSpacing = '-2px'; c.fillText('One Cube', 14, 60)
   return texture(cv)
 }
+const SEG = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg' }
+// One seven-segment figure
+export function digits(c, d, x, y, w, h, on = '#7ff5e6', off = '#0c1c1d', k = 12) {
+  const seg = { a: [x + k, y, w - 2 * k, k], g: [x + k, y + h / 2 - k / 2, w - 2 * k, k], d: [x + k, y + h - k, w - 2 * k, k], f: [x, y + k, k, h / 2 - k * 1.4], b: [x + w - k, y + k, k, h / 2 - k * 1.4], e: [x, y + h / 2 + k * .4, k, h / 2 - k * 1.4], c: [x + w - k, y + h / 2 + k * .4, k, h / 2 - k * 1.4] }
+  for (const s in seg) { c.fillStyle = SEG[d].includes(s) ? on : off; c.beginPath(); c.roundRect(...seg[s], 5); c.fill() }
+}
 export function clock(canvas) {
   const cv = canvas(416, 148), c = cv.getContext('2d'), t = texture(cv); let was = ''
-  const SEG = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg' }
-  function digit(d, x, y, w, h) {
-    const k = 12, seg = { a: [x + k, y, w - 2 * k, k], g: [x + k, y + h / 2 - k / 2, w - 2 * k, k], d: [x + k, y + h - k, w - 2 * k, k], f: [x, y + k, k, h / 2 - k * 1.4], b: [x + w - k, y + k, k, h / 2 - k * 1.4], e: [x, y + h / 2 + k * .4, k, h / 2 - k * 1.4], c: [x + w - k, y + h / 2 + k * .4, k, h / 2 - k * 1.4] }
-    for (const s in seg) { c.fillStyle = SEG[d].includes(s) ? '#7ff5e6' : '#0c1c1d'; c.beginPath(); c.roundRect(...seg[s], 5); c.fill() }
-  }
-  t.tick = now => {
-    const s = String(now.getHours()).padStart(2, '0') + String(now.getMinutes()).padStart(2, '0'); if (s === was) return false; was = s
-    c.fillStyle = '#050a0b'; c.fillRect(0, 0, 416, 148);[...s].forEach((d, i) => digit(+d, 44 + i * 78 + (i > 1 ? 26 : 0), 30, 58, 90))
+  t.tick = (now, h12) => {
+    const h = h12 ? now.getHours() % 12 || 12 : now.getHours(), s = String(h).padStart(2, '0') + String(now.getMinutes()).padStart(2, '0'); if (s + h12 === was) return false; was = s + h12
+    c.fillStyle = '#050a0b'; c.fillRect(0, 0, 416, 148);[...s].forEach((d, i) => { if (!h12 || i || d !== '0') digits(c, +d, 44 + i * 78 + (i > 1 ? 26 : 0), 30, 58, 90) })
     c.fillStyle = '#7ff5e6'; c.fillRect(203, 56, 11, 11); c.fillRect(203, 86, 11, 11); t.needsUpdate = true; return true
   }
   return t

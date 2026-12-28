@@ -272,3 +272,123 @@ put('duvet', done(im), 1024, 1048)
 atlas.save(f'{out}/prints.png')
 atlas.save(f'{out}/prints.webp', quality=90, method=6)
 json.dump(rects, open(f'{out}/prints.json', 'w'), indent=0)
+
+# ---------- Second sheet: things on the window side and by the door ----------
+S2 = 1024
+sheet = Image.new('RGB', (S2, S2), '#e9e0cf')
+
+
+def put2(name, im, x, y):
+    sheet.paste(im, (x, y))
+    w, h = im.size
+    e = .75
+    rects[name] = [(x + e) / S2, 1 - (y + h - e) / S2, (x + w - e) / S2, 1 - (y + e) / S2]
+
+
+# The four-move loop every cuber's hands know, as a diagram
+im, d = new(400, 533, '#efe6d2')
+d.text((52, 44), 'R U R′ U′', font=ft('Black', 104), fill=INK)
+d.text((56, 170), 'four turns, six times, back to the start', font=ft('Medium', 33), fill=TEAL)
+for k, mv in enumerate(("R", "U", "R′", "U′")):
+    ox, oy = 60 + (k % 2) * 356, 250 + (k // 2) * 384
+    c = 88
+    for i in range(3):
+        for j in range(3):
+            hot = (j == 2) if k % 2 == 0 else (i == 0)
+            d.rounded_rectangle([ox + j * c, oy + i * c, ox + j * c + c - 9, oy + i * c + c - 9], 13, fill=[SUN, TEAL, '#c98a2b', '#2b4a57'][k] if hot else '#dccfb2')
+    ar = '#fff7e4'
+    if k % 2 == 0:
+        x = ox + 2 * c + 39; y0, y1 = oy + 30, oy + 3 * c - 44
+        d.line([(x, y0), (x, y1)], fill=ar, width=11); t = y0 if k == 0 else y1; s = -1 if k == 0 else 1
+        d.polygon([(x - 26, t), (x + 26, t), (x, t + 32 * s)], fill=ar)
+    else:
+        y = oy + 39; x0, x1 = ox + 34, ox + 3 * c - 44
+        d.line([(x0, y), (x1, y)], fill=ar, width=11); t = x0 if k == 1 else x1; s = -1 if k == 1 else 1
+        d.polygon([(t, y - 26), (t, y + 26), (t + 32 * s, y)], fill=ar)
+    d.text((ox + 128, oy + 3 * c + 34), mv, font=ft('Bold', 46), fill=INK, anchor='mm')
+put2('moves', done(im), 0, 0)
+
+# A botanical study
+im, d = new(330, 440, '#f3ecdc')
+stem = [(330 + 26 * math.sin(t * 3.1), 760 - 640 * t) for t in [i / 40 for i in range(41)]]
+d.line(stem, fill='#3f5b41', width=9)
+for i in range(4, 39, 4):
+    for s in (-1, 1):
+        x, y = stem[i]; L = 205 * (1 - .55 * i / 40); a = math.radians(38 + i * .7)
+        ax_, ay_ = s * math.cos(a), -math.sin(a); nx_, ny_ = -ay_, ax_
+        P_ = [(x + ax_ * L * t + nx_ * w * L * .19 * math.sin(math.pi * t) ** .8, y + ay_ * L * t + ny_ * w * L * .19 * math.sin(math.pi * t) ** .8) for w, ts in ((1, range(0, 21)), (-1, range(20, -1, -1))) for t in [q / 20 for q in ts]]
+        d.polygon(P_, fill=['#56775a', '#7c9a72', '#3f6350', '#a7ad72'][(i // 4 + (s > 0)) % 4])
+        d.line([(x, y), (x + ax_ * L * .94, y + ay_ * L * .94)], fill='#e9e3cb', width=3)
+d.text((330, 826), 'zamioculcas', font=ft('Italic', 38), fill=INK, anchor='mm')
+put2('botanic', done(im), 404, 0)
+
+# Tote bag, record label, playing cards
+im, d = new(240, 240, '#e8dcc2')
+r = 128
+h = [(240 + r * math.cos(math.radians(60 * i - 30)), 214 + r * math.sin(math.radians(60 * i - 30))) for i in range(6)]
+d.polygon([h[5], h[0], (240, 214), h[4]], fill='#e0a03a'); d.polygon([h[0], h[1], h[2], (240, 214)], fill=SUN); d.polygon([(240, 214), h[2], h[3], h[4]], fill=TEAL)
+d.text((240, 404), 'one cube', font=ft('Bold', 62), fill=INK, anchor='mm')
+put2('tote', done(im), 738, 0)
+im, d = new(126, 176, '#f7f1e3')
+d.rounded_rectangle([16, 16, 236, 336], 16, fill='#b5402a')
+for i in range(5):
+    for j in range(7):
+        x, y = 42 + i * 42, 50 + j * 42
+        d.polygon([(x, y - 17), (x + 17, y), (x, y + 17), (x - 17, y)], fill='#f0c987' if (i + j) % 2 else '#f7f1e3')
+put2('cardBack', done(im), 738, 244)
+
+# Arcade cabinet. An original game and mark
+im, d = new(512, 150, '#14222f')
+for i in range(9):
+    d.line([(0, 300 - i * i * 3.2), (1024, 300 - i * i * 3.2)], fill='#1f5d66', width=3)
+for i in range(-14, 15):
+    d.line([(512 + i * 30, 120), (512 + i * 150, 300)], fill='#1f5d66', width=3)
+d.text((520, 132), 'CLAIM', font=ft('BlackItalic', 212), fill='#b5402a', anchor='mm')
+d.text((512, 124), 'CLAIM', font=ft('BlackItalic', 212), fill='#ffd98a', anchor='mm')
+put2('marquee', done(im), 0, 540)
+im, d = new(230, 300, '#1e4b52')
+for i, c in enumerate(('#e0a03a', '#d95f2b', '#8f2f22')):
+    d.polygon([(0, 600 - i * 74), (460, 170 - i * 74), (460, 244 - i * 74), (0, 674 - i * 74)], fill=c)
+for a, b, s in ((92, 96, 62), (196, 150, 40), (330, 470, 54)):
+    d.rectangle([a, b, a + s, b + s], fill='#efe3c8')
+put2('sideart', done(im), 516, 540)
+im, d = new(150, 100, '#101416')
+d.rounded_rectangle([20, 18, 280, 182], 12, outline='#c9c2b2', width=4)
+d.text((150, 66), 'ARROWS MOVE', font=ft('Bold', 32), fill='#f0e6cf', anchor='mm'); d.text((150, 126), 'fence off the dark', font=ft('Medium', 28), fill='#8fd0c6', anchor='mm')
+put2('howto', done(im), 750, 540)
+
+# Skateboard underside, along its length
+im, d = new(512, 132, '#d95f2b')
+d.rectangle([0, 0, 1024, 264], fill='#e98b3e'); d.ellipse([330, -60, 700, 310], fill='#ffd98a')
+for i in range(7): d.rectangle([0, 150 + i * 18, 1024, 157 + i * 18], fill='#1f4f58')
+for x in range(0, 1024, 58): d.polygon([(x, 264), (x + 29, 196 - (x * 7 % 40)), (x + 58, 264)], fill='#16363d')
+put2('skate', done(im), 0, 696)
+
+# Shoe box, headphones box and a cereal of small labels
+im, d = new(150, 150, '#2f7a7b')
+d.rectangle([0, 0, 300, 90], fill='#efe3c8'); d.text((150, 46), 'cables', font=ft('BoldItalic', 58), fill=INK, anchor='mm')
+put2('label1', done(im), 750, 646)
+im, d = new(150, 90, '#efe3c8')
+d.text((150, 88), 'odds & ends', font=ft('BoldItalic', 42), fill=INK, anchor='mm')
+put2('label2', done(im), 750, 800)
+# Record sleeves: three small abstract pieces
+im, d = new(180, 180, '#12333a')
+for i in range(9): d.ellipse([180 - 20 * i, 180 - 20 * i, 180 + 20 * i, 180 + 20 * i], outline=['#e0a03a', '#d95f2b', '#efe3c8'][i % 3], width=7)
+d.rectangle([0, 180, 360, 360], fill='#12333a')
+for i in range(6): d.line([(0, 200 + i * 26), (360, 200 + i * 26)], fill='#2f8f8a', width=8 - i)
+put2('sleeve0', done(im), 0, 840)
+im, d = new(180, 180, '#efe3c8')
+for i in range(5):
+    for j in range(5):
+        x, y, c = 36 + i * 60, 36 + j * 60, ['#b5402a', '#12333a', '#e0a03a', '#2f8f8a'][(i * 3 + j * 2) % 4]
+        d.pieslice([x - 28, y - 28, x + 28, y + 28], 90 * ((i + j) % 4), 90 * ((i + j) % 4) + 180, fill=c)
+put2('sleeve1', done(im), 184, 840)
+im, d = new(180, 180, '#d95f2b')
+for i in range(8): d.polygon([(0, 360 - i * 44), (360, 250 - i * 44), (360, 272 - i * 44), (0, 382 - i * 44)], fill=['#12333a', '#efe3c8'][i % 2])
+d.ellipse([110, 60, 250, 200], fill='#ffd98a')
+put2('sleeve2', done(im), 368, 840)
+put2('white2', Image.new('RGB', (24, 24), '#ffffff'), 1000, 1000)
+put2('dark2', Image.new('RGB', (24, 24), '#14181a'), 970, 1000)
+sheet.save(f'{out}/prints2.png')
+sheet.save(f'{out}/prints2.webp', quality=90, method=6)
+json.dump(rects, open(f'{out}/prints.json', 'w'), indent=0)

@@ -10,10 +10,11 @@
 <body class="loading" data-view="cube">
 <img id="poster" alt="" src="/*POSTER*/">
 <canvas id="view" tabindex="0" role="application" aria-label="One Cube room" aria-describedby="help"></canvas>
-<p id="help" class="sr">In Cube view, arrow keys rotate the cube. In Room view, arrow keys look around the room. In Walk view, W A S D or the up and down arrows move, left and right arrows turn, Space jumps, Shift walks faster, E uses what you are facing, R returns to the start and C returns to the cube.</p>
+<p id="help" class="sr">In Cube view, arrow keys rotate the cube. In Room view, arrow keys look around the room. In Walk view, W A S D or the up and down arrows move, left and right arrows turn, Space jumps, Shift walks faster, E uses what you are facing, Escape steps back from it, R returns to the start and C returns to the cube. The Things button lists everything you can use.</p>
 
 <header>
   <h1><svg viewBox="0 0 36 40" aria-hidden="true"><path fill="#ffe6b8" d="M1 10 18 1 35 10 18 19Z"/><path fill="#e8773c" d="M1 12 17 21V39L1 30Z"/><path fill="#309d9f" d="M19 21 35 12V30L19 39Z"/></svg><span>One Cube</span></h1>
+  <button id="sound" class="quiet" aria-pressed="true" title="Music and small sounds. Nothing plays until you use something"><i class="switch"></i>Sound</button>
   <button id="motion" class="quiet" aria-pressed="false"><i class="switch"></i>Motion</button>
   <a id="me" href="https://github.com/peterish8" target="_blank" rel="noopener" aria-label="Prathick Dhanes R on GitHub"><span>Prathick Dhanes R</span><img alt="" width="30" height="30" src="https://avatars.githubusercontent.com/u/181628466?v=4&amp;s=96" data-copy="/*AVATAR*/"></a>
 </header>
@@ -34,6 +35,7 @@
 
 <div id="hud" aria-hidden="true"><i id="cross"></i><div id="cue"></div><div id="ask"></div><div id="stick"><i></i></div></div>
 <button id="jump" class="glass" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M12 19V6M6 11l6-6 6 6"/></svg></button>
+<button id="leave" class="glass">Step back</button>
 <p id="say" class="sr" role="status"></p>
 
 <nav id="dock" class="glass" aria-label="Room controls">
@@ -43,6 +45,7 @@
     <button id="lamps" aria-pressed="true" title="Lamps"><svg viewBox="0 0 24 24"><path d="M8 4h8l3 9H5zM12 13v7M8 20h8"/></svg><span>Lamps</span></button>
     <button id="power" aria-pressed="true" title="Computer screen"><svg viewBox="0 0 24 24"><path d="M12 3v8M6.500 6a8.500 8.500 0 1 0 11 0"/></svg><span>Screen</span></button>
     <button id="reset" title="Back to the starting position"><svg viewBox="0 0 24 24"><path d="M5 8a8 8 0 1 1-1 7M5 3v5h5"/></svg><span>Reset</span></button>
+    <button id="use" title="Things to use"><svg viewBox="0 0 24 24"><path d="M9 11V5a1.700 1.700 0 0 1 3.400 0v5M12.400 10V8.500a1.600 1.600 0 0 1 3.200 0V11M15.600 11v-1a1.600 1.600 0 0 1 3.200 0v5c0 3.500-2 6-5.600 6-3 0-4.200-1.400-5.600-3.800L5 13.500c-.8-1.400 1-2.600 2.200-1.400L9 14"/></svg><span>Things</span></button>
     <button id="projects" title="Selected work"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8v8H8z"/></svg><span>Projects</span></button>
   </div>
 </nav>
@@ -56,6 +59,12 @@
   <div id="cards"></div>
   <h3>Private for now</h3>
   <div id="closed"></div>
+</dialog>
+
+<dialog id="things" class="glass" aria-labelledby="thingsTitle">
+  <div class="top"><div><h2 id="thingsTitle">Things to use</h2><p>Everything here also works by clicking or tapping it in the room.</p></div><button data-close aria-label="Close things to use">Close</button></div>
+  <div id="list"></div>
+  <button id="home" class="quiet">Back to the start</button>
 </dialog>
 
 <dialog id="proposal" class="glass" aria-labelledby="propTitle">

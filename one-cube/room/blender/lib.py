@@ -10,6 +10,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 MATS = json.load(open(HERE + '/../materials.json'))
 TEX = os.environ.get('ROOM_TEX', os.path.join(os.path.dirname(os.path.abspath(__file__)), '../build/tex'))
 rnd = random.Random(12)
+pivots = {}   # where each moving piece turns: tag -> point in the room
+
+
+def pivot(tag, at):
+    """Pieces made with live='mvSomething' move as one rigid body in the page, about this point."""
+    pivots[tag] = [float(q) for q in at]
 
 
 def lin(h):
@@ -88,6 +94,12 @@ def make(name, bm, mat, loc=(0, 0, 0), rot=(0, 0, 0), bake='A', tint=None, uv='b
         ob.matrix_world = parent @ ob.matrix_world
     me.materials.append(material(mat))
     paint(me, tint)
+    if 'shade' in me.attributes:
+        import numpy as np
+        q = np.empty(len(me.vertices), np.float32); me.attributes['shade'].data.foreach_get('value', q)
+        i = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', i)
+        c = np.ones((len(i), 4), np.float32); c[:, :3] = q[i][:, None]
+        me.color_attributes['col'].data.foreach_set('color', c.ravel()); me.attributes.remove(me.attributes['shade'])
     normals(me, smooth)
     ob['bake'] = bake
     for k, v in props.items():
@@ -167,6 +179,36 @@ def rail(name, prof, length, mat, loc, rot=(0, 0, 0), **k):
     bm.faces.new(rows[0]); bm.faces.new(rows[1][::-1])
     bm.normal_update()
     return make(name, bm, mat, loc, rot, **k)
+
+
+def trim(name, prof, length, mat, loc, rot=(0, 0, 0), ends=(0, 1), **k):
+    """Moulding fixed to a wall: an open profile, unrolled into one clean strip of the light map."""
+    pr = []
+    for a, b in zip(prof, prof[1:]):
+        n = max(1, math.ceil(math.dist(a, b) / .03))
+        pr += [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n)]
+    pr.append(prof[-1])
+    run = [0]
+    for a, b in zip(pr, pr[1:]):
+        run.append(run[-1] + math.dist(a, b))
+    m = max(1, round(length / .25))
+    bm = bmesh.new(); u1 = bm.loops.layers.uv.new('uvL'); own = bm.faces.layers.int.new('own')
+    g = [[bm.verts.new((-length / 2 + length * i / m, q[0], q[1])) for q in pr] for i in range(m + 1)]
+    for i in range(m):
+        for j in range(len(pr) - 1):
+            f = bm.faces.new((g[i][j], g[i + 1][j], g[i + 1][j + 1], g[i][j + 1])); f[own] = 1
+            for lp, (a, b) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))):
+                lp[u1].uv = (length * a / m, run[b])
+    # The cut ends take the light of the strip they close
+    for e, i in ((0, 0), (1, m)):
+        if e in ends:
+            f = bm.faces.new([bm.verts.new(v.co) for v in (g[i] if e else g[i][::-1])]); f[own] = 2
+            for lp, j in zip(f.loops, range(len(pr)) if e else range(len(pr) - 1, -1, -1)):
+                lp[u1].uv = (length * (.02 if not e else .98), run[j])
+    bm.normal_update()
+    if sum((f.normal.y * f.calc_area() for f in bm.faces if f[own] == 1)) > 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    return make(name, bm, mat, loc, rot, recalc=False, **k)
 
 
 def lathe(name, prof, mat, loc, seg=40, rot=(0, 0, 0), closed=False, **k):

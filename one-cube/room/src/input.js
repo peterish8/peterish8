@@ -10,8 +10,8 @@ export class Input {
     down ? this.keys.add(code) : this.keys.delete(code); return true
   }
   // A finger on the lower left steers; any other finger looks. Each is followed on its own.
-  touchStart(id, x, y, w, h, t) {
-    const steer = !this.stick && x < w * .45 && y > h * .30
+  touchStart(id, x, y, w, h, t, any) {
+    const steer = !this.stick && (any || x < w * .45 && y > h * .30)
     const p = { x, y, x0: x, y0: y, t, steer, moved: false }; this.touches.set(id, p)
     if (steer) this.stick = { id, x0: x, y0: y, x: 0, z: 0 }
     return p
@@ -39,6 +39,13 @@ export class Input {
     if (this.stick) { x += this.stick.x; z += this.stick.z }
     const far = this.stick && Math.hypot(this.stick.x, this.stick.z) > .96
     return { x, z, turn, sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || !!far, jump: this.keys.has('Space') || this.jumpHeld }
+  }
+  // One of four ways, for the arcade stick. Held both ways at once, the newer turn wins
+  way(was) {
+    const { x, z, turn } = this.state(), h = Math.max(-1, Math.min(1, x - turn)), a = Math.abs(h), b = Math.abs(z)
+    if (Math.max(a, b) < .35) return null
+    const flat = a === b ? was === 'u' || was === 'd' : a > b
+    return flat ? h > 0 ? 'r' : 'l' : z > 0 ? 'u' : 'd'
   }
   get active() { const s = this.state(); return !!(s.x || s.z || s.turn || s.jump) }
 }

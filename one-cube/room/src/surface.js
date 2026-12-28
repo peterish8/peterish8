@@ -13,12 +13,15 @@ in vec4 position; in vec3 normal; in vec2 uv; in vec4 col;
 #ifdef ATLAS
 in vec2 luv; centroid out vec2 vL;   // centroid: thin faces must not read light from beyond their edge
 #else
-in vec4 la; in vec4 lb; in vec4 lc; centroid out vec3 vA, vB, vC; centroid out float vD;
+in vec4 la, lb, lc, ls, lt; centroid out vec3 vA, vB, vH, vPq, vQq; centroid out vec2 vD;
 #endif
 uniform mat4 viewMatrix, projectionMatrix;
 uniform vec3 uLo, uHi; uniform vec4 uUv; uniform float uClosed, uTime, uSway;
 #ifdef STICKER
 uniform vec3 uSticker[54];
+#endif
+#ifdef MOVE
+uniform mat4 uMove; // drawers, knobs, the record: one rigid piece
 #endif
 out vec3 vP; centroid out vec3 vN; out vec2 vUv; centroid out vec4 vCol;
 ${LIGHT}
@@ -43,7 +46,10 @@ void main(){
 #else
   float sw = la.a * .02 * uSway;
   p += sw * vec3(sin(uTime * .9 + p.z * 5. + p.y * 1.3), 0., .8 * sin(uTime * .7 + p.x * 6. + p.y * 1.7));
-  vA = dec(la.rgb); vB = dec(lb.rgb); vD = dec1(lb.a); vC = dec(lc.rgb);
+  vA = dec(la.rgb); vB = dec(lb.rgb); vD = vec2(dec1(lb.a), dec1(lc.a)); vH = lc.rgb * lc.rgb * 4.; vPq = dec(ls.rgb); vQq = dec(lt.rgb);
+#endif
+#ifdef MOVE
+  p = (uMove * vec4(p, 1.)).xyz; n = mat3(uMove) * n;
 #endif
   vP = p; vN = n;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
@@ -52,13 +58,13 @@ const FRAG = /* glsl */`
 precision highp float; precision highp int; precision highp samplerCube;
 in vec3 vP; centroid in vec3 vN; in vec2 vUv; centroid in vec4 vCol;
 #ifdef ATLAS
-centroid in vec2 vL; uniform sampler2D lA, lB, lC, lD;
+centroid in vec2 vL; uniform sampler2D lA, lB, lP, lQ, lH, lD;
 #else
-centroid in vec3 vA, vB, vC; centroid in float vD;
+centroid in vec3 vA, vB, vH, vPq, vQq; centroid in vec2 vD;
 #endif
 uniform vec3 cameraPosition;
 uniform sampler2D tC, tN, tD; uniform samplerCube tEnv;
-uniform vec3 uTint, uProbe, uBoxLo, uBoxHi, uRef, uLamp0, uLamp1, uGlow;
+uniform vec3 uTint, uProbe, uBoxLo, uBoxHi, uRef, uLamp0, uLamp1, uLamp2, uGlow, uOnP, uOnQ, uStrip, uTube, uArc;
 uniform vec4 uMat; // rough, coat, relief, metal
 uniform vec3 uMix; // blind closed, lamps, screen
 uniform float uDetail, uEnvLod;
@@ -114,17 +120,19 @@ void main(){
 #endif
   rough = clamp(rough, .045, 1.);
 #ifdef ATLAS
-  vec3 A = dec(texture(lA, vL).rgb), Bk = dec(texture(lB, vL).rgb), C = dec(texture(lC, vL).rgb), D = dec(texture(lD, vL).rgb);
+  vec3 A = dec(texture(lA, vL).rgb), Bk = dec(texture(lB, vL).rgb), P = dec(texture(lP, vL).rgb), Q = dec(texture(lQ, vL).rgb), H = texture(lH, vL).rgb; vec2 D = dec(texture(lD, vL).rgb).xy;
+  H *= H * 4.;
 #else
-  vec3 A = vA, Bk = vB, C = vC, D = vD * vec3(.36, .66, 1.98);
+  vec3 A = vA, Bk = vB, P = vPq, Q = vQq, H = vH; vec2 D = vD;
 #endif
-  vec3 day = mix(A, Bk, uMix.x), lamp = C * uMix.y, scr = D * uMix.z;
+  // Every warm lamp keeps its own brightness and shares one colour of bounced light; the teal strip has its own
+  vec3 day = mix(A, Bk, uMix.x), lamp = H * (dot(P, uOnP) + dot(Q.xz, uOnQ.xz)) + uStrip * Q.y * uOnQ.y, scr = uTube * D.x * uMix.z + uArc * D.y;
 #if defined(RELIEF) || defined(DETAIL)
   // The bake knows how much light arrives, not from where. The window, lamps and sun give the direction
   vec3 w = vec3(-2.5, clamp(vP.y, 1., 2.2), clamp(vP.z, -1.5, .2));
   float sun = smoothstep(1.6, 4.5, lum(day));
   vec3 Ld = normalize(mix(normalize(w - vP), -SUN, sun));
-  vec3 l0 = uLamp0 - vP, l1 = uLamp1 - vP; vec3 Ll = normalize(dot(l0, l0) < dot(l1, l1) ? l0 : l1);
+  vec3 l0 = uLamp0 - vP, l1 = uLamp1 - vP, l2 = uLamp2 - vP; if (dot(l1, l1) < dot(l0, l0)) l0 = l1; if (dot(l2, l2) < dot(l0, l0)) l0 = l2; vec3 Ll = normalize(l0);
   #define REL(L) ((.42 + max(dot(N, L), 0.)) / (.42 + max(dot(Ng, L), 0.)))
   day *= clamp(REL(Ld), .3, 1.9); lamp *= clamp(REL(Ll), .3, 1.9);
 #endif

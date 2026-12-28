@@ -1,8 +1,7 @@
 """Turn the baked scene into compact buffers and images for the page."""
 import bpy, numpy as np, json, os, time, gzip
-from multiprocessing import Pool
 from PIL import Image
-import lib, light
+import lib, light, clean
 
 K, RANGE = 40.0, 16.0
 T0 = time.time()
@@ -25,31 +24,18 @@ def shift(a, dy, dx):
     return r
 
 
-def denoise(L, pos, nrm, mask, texel, its=5, sig=.75, K=K):
-    """Edge-aware a-trous filter in light space: only mixes texels that are neighbours in the room.
-    A small K averages dim light almost linearly, which rare bright samples need."""
-    e = np.log2(1 + np.maximum(L, 0) * K).astype(np.float32)
-    m = mask.astype(np.float32)
-    for it in range(its):
-        s = 1 << it
-        num, den = e * m[..., None], m.copy()
-        lum = e.mean(-1)
-        # Compare smoothed brightness, so single noisy texels are not mistaken for shadow edges
-        b, w = lum * m, m.copy()
-        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
-            sm = shift(m, dy, dx); b += shift(lum, dy, dx) * sm; w += sm
-        lum = b / np.maximum(w, 1e-6)
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                if not (dx or dy):
-                    continue
-                q, sm = shift(e, dy * s, dx * s), shift(m, dy * s, dx * s)
-                d2 = ((shift(pos, dy * s, dx * s) - pos) ** 2).sum(-1)
-                c = np.maximum((shift(nrm, dy * s, dx * s) * nrm).sum(-1), 0)
-                w = sm * m * (.5 if dx and dy else .75) * np.exp(-d2 / (2.2 * s * texel) ** 2) * c ** 24 * np.exp(-((shift(lum, dy * s, dx * s) - lum) / (sig / (1 + .8 * it))) ** 2)
-                num += q * w[..., None]; den += w
-        e = np.where(m[..., None] > 0, num / np.maximum(den, 1e-6)[..., None], 0)
-    return (2 ** e - 1) / K
+LUM = np.array([.2126, .7152, .0722], np.float32)
+WARM = [k for k in light.LAMPS if k != 'strip']
+AROUND = ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, -1), (1, -1), (-1, 1))
+
+
+def chroma(C, y=None):
+    """Colour with its brightness taken out, so one map can serve every warm lamp."""
+    y = C @ LUM if y is None else y
+    c = C / np.maximum(y, 1e-6)[..., None]
+    base = np.array(light.WARM, np.float32); base = base / (base @ LUM)
+    k = np.clip(y / .002, 0, 1)[..., None]
+    return np.clip(np.sqrt(np.clip(c * k + base * (1 - k), 0, 4) / 4) * 255 + .5, 0, 255).astype(np.uint8)
 
 
 def fill(L, mask):
@@ -74,46 +60,71 @@ def fill(L, mask):
     return np.where(m[..., None], L, up)
 
 
-def atlas(job):
-    work, out, k, st, texel, veil = job
+def tidy(work, k, st, n, veil):
+    """One light group of one atlas, cleaned."""
     L = np.load(f'{work}/lm_{k}_{st}.npy').astype(np.float32)
-    pos, nrm, mask = np.load(f'{work}/pos_{k}.npy'), np.load(f'{work}/nrm_{k}.npy').astype(np.float32), np.load(f'{work}/mask_{k}.npy')
+    pos, nrm, mask = np.load(f'{work}/pos_{k}{n}.npy'), np.load(f'{work}/nrm_{k}{n}.npy').astype(np.float32), np.load(f'{work}/mask_{k}{n}.npy')
     L[~np.isfinite(L)] = 0
-    # Stick-on badges are drawn as see-through pictures, so the shade they cast on the case is healed over
     # The outermost texel of each face is sampled right on an edge, often from inside the neighbour. Take the next one in
     ring = np.zeros_like(mask)
-    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, -1), (1, -1), (-1, 1)):
+    for dy, dx in AROUND:
         ring |= mask & ~shift(mask, dy, dx)
     core = mask & ~ring
     num, den = np.zeros_like(L), np.zeros(mask.shape, np.float32)
-    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, -1), (1, -1), (-1, 1)):
+    for dy, dx in AROUND:
         sm = shift(core, dy, dx) * np.maximum((shift(nrm, dy, dx) * nrm).sum(-1), 0) ** 8
         num += shift(L, dy, dx) * sm[..., None]; den += sm
     g = ring & (den > .2)
     L[g] = (num / np.maximum(den, 1e-6)[..., None])[g]
+    # Stick-on badges are drawn as see-through pictures, so the shade they cast on the case is healed over
     hid = np.zeros_like(mask)
-    for lo, hi in veil:
+    for lo, hi in veil if k == 'B' else ():
         hid |= mask & ((pos > lo) & (pos < hi)).all(-1)
     if hid.any():
         m = mask & ~hid
         while (hid & ~m).any():
             num, den = np.zeros_like(L), np.zeros(m.shape, np.float32)
-            for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            for dy, dx in AROUND[:4]:
                 sm = shift(m, dy, dx); num += shift(L, dy, dx) * sm[..., None]; den += sm
             g = hid & ~m & (den > 0)
             if not g.any():
                 break
             L[g] = (num / np.maximum(den, 1)[..., None])[g]; m |= g
         L[hid & ~m] = 0
-    L = denoise(L, pos, nrm, mask, texel) if st == 'a' else denoise(L, pos, nrm, mask, texel, 6, .5, 5)
-    # A few texels sit inside other objects and bake black: borrow from neighbours instead
-    L = fill(L, mask)
-    if st == 'd':
-        n = L.shape[0] // 2
-        L = L.reshape(n, 2, n, 2, 3).mean((1, 3))
-    p = f'{out}/lm{k}_{st}.webp'
-    Image.fromarray(enc(L)).save(p, quality=90 if st != 'd' else 84, method=6)
-    return p, os.path.getsize(p), [float(np.percentile(L[mask] if st != 'd' else L, q)) for q in (5, 50, 95, 99.9)]
+    return fill(clean.oidn(fill(L, mask), nrm * mask[..., None]), mask)
+
+
+def half(a):
+    n = a.shape[0] // 2
+    return a.reshape(n, 2, n, 2, *a.shape[2:]).mean((1, 3))
+
+
+def save(a, p, q):
+    Image.fromarray(a).save(p, quality=q, method=6, use_sharp_yuv=True)
+    say(p.split('/')[-1], a.shape[0], os.path.getsize(p) // 1000, 'kB')
+
+
+def atlases(work, out, size, veil):
+    tint = {}
+    for k in 'AB':
+        for st in 'ab':
+            save(enc(tidy(work, k, st, size(k, st), veil)), f'{out}/lm{k}_{st}.webp', 90)
+        Y, C = {}, 0
+        for st in light.LAMPS:
+            L = tidy(work, k, st, size(k, st), veil); Y[st] = L @ LUM
+            if st == 'strip':
+                if k == 'A':
+                    c = L.reshape(-1, 3).mean(0); tint['strip'] = [float(x) for x in c / (c @ LUM)]
+            else:
+                C = C + L
+        save(enc(np.stack([Y[q] for q in light.LAMPS[:3]], -1)), f'{out}/lm{k}_p.webp', 90)
+        save(enc(np.stack([Y[q] for q in light.LAMPS[3:]], -1)), f'{out}/lm{k}_q.webp', 90)
+        save(chroma(half(C)), f'{out}/lm{k}_h.webp', 88)
+        D = [tidy(work, k, st, size(k, st), veil) for st in ('crt', 'arcade')]
+        if k == 'A':
+            c = D[0].reshape(-1, 3).mean(0); tint['crt'] = [float(x) for x in c / (c @ LUM)]
+        save(enc(np.stack([D[0] @ LUM, D[1] @ LUM, np.zeros_like(D[0][..., 0])], -1)), f'{out}/lm{k}_d.webp', 88)
+    return tint
 
 
 def arr(col, name, n, t=np.float32):
@@ -124,7 +135,7 @@ def run(work, out, size):
     os.makedirs(out, exist_ok=True)
     bpy.ops.wm.open_mainfile(filepath=work + '/bake.blend')
     extra = json.load(open(work + '/extra.json'))
-    states = [s for s in 'abcd' if os.path.exists(f'{work}/v_{s}.npz')]
+    states = ['a', 'b', *light.LAMPS, 'crt', 'arcade']
     vl = {s: np.load(f'{work}/v_{s}.npz') for s in states}
     blob, groups = [], []
     off = 0
@@ -147,14 +158,14 @@ def run(work, out, size):
         q = g['uv1'][g['tri']] * N
         e = [np.linalg.norm(q[:, i] - q[:, (i + 1) % 3], axis=1) for i in range(3)]
         a = np.abs((q[:, 1, 0] - q[:, 0, 0]) * (q[:, 2, 1] - q[:, 0, 1]) - (q[:, 2, 0] - q[:, 0, 0]) * (q[:, 1, 1] - q[:, 0, 1]))
-        thin = a / np.maximum(np.max(e, 0), 1e-6) < .8
+        thin = (a / np.maximum(np.max(e, 0), 1e-6) < .8) & (g['own'] == 0)
         c = q.mean(1).astype(int).clip(0, N - 1)
-        thin |= ~mask[N - 1 - c[:, 1], c[:, 0]]
+        thin |= ~mask[N - 1 - c[:, 1], c[:, 0]] & (g['own'] == 0)
         uv, vi, tri = g['uv1'].copy(), g['vi'], g['tri']
         # Strips a few texels wide read their light near the middle. Seen edge-on, a whole strip fits in one pixel
         # and would otherwise flicker between its lit and its hidden side
         h = a / np.maximum(np.max(e, 0), 1e-6)
-        strip = np.nonzero((N > 1024) & ~thin & (h < 3.2) & (np.max(e, 0) > 3 * h))[0]
+        strip = np.nonzero((N > 1024) & (g['own'] == 0) & ~thin & (h < 3.2) & (np.max(e, 0) > 3 * h))[0]
         k = np.argmax(np.stack(e, 1), 1)[strip]; T = q[strip]; r_ = np.arange(len(strip))
         d = T[r_, (k + 1) % 3] - T[r_, k]; d = np.stack([-d[:, 1], d[:, 0]], 1) / np.linalg.norm(d, axis=1, keepdims=True)
         t = (T * d[:, None]).sum(-1); mid = (t.min(1) + t.max(1)) / 2
@@ -230,8 +241,13 @@ def run(work, out, size):
         if 'uv1' in me.uv_layers:
             g['uv1'] = arr(me.uv_layers['uv1'].data, 'uv', nl * 2).reshape(-1, 2)
             k = o.name[-1]
-            msk = np.load(f'{work}/mask_{k}.npy').astype(np.float32)
-            lit = sum(np.load(f'{work}/lm_{k}_{s}.npy').astype(np.float32).mean(-1) for s in states if s in 'ac') * msk
+            n_ = size(k, 'a')
+            msk = np.load(f'{work}/mask_{k}{n_}.npy').astype(np.float32)
+            i = np.arange(n_) * size(k, 'bed') // n_
+            lit = (np.load(f'{work}/lm_{k}_a.npy').astype(np.float32).mean(-1) + sum(np.load(f'{work}/lm_{k}_{s}.npy').astype(np.float32).mean(-1) for s in light.LAMPS)[i][:, i]) * msk
+            g['own'] = np.zeros(nt, np.int32)
+            if 'own' in me.attributes:
+                g['own'] = arr(me.attributes['own'].data, 'value', len(me.polygons), np.int32)[arr(me.loop_triangles, 'polygon_index', nt, np.int32)]
             box = lambda a: sum(shift(a, y, x) for y in range(-2, 3) for x in range(-2, 3))
             slim(g, msk > 0, box(np.minimum(lit, 4)) / np.maximum(box(msk), 1))
         if o.name in vl[states[0]]:
@@ -240,7 +256,7 @@ def run(work, out, size):
             c = np.bincount(inv).astype(np.float32)
             for s in states:
                 L = vl[s][o.name].astype(np.float32); L[~np.isfinite(L)] = 0
-                k_, turns = (K, 1) if s == 'a' else (4, 5)
+                k_, turns = (K, 1) if s == 'a' else (4, 5 if s != 'b' else 4)
                 L = np.log2(1 + np.clip(L, 0, 60) * k_)
                 L = np.stack([np.bincount(inv, L[:, i]) / c for i in range(3)], 1)
                 # A gentle pass along the surface evens out sampling grain. The dim groups need more
@@ -250,10 +266,10 @@ def run(work, out, size):
                 for _ in range(turns):
                     L = np.stack([(np.bincount(a, L[b, i], len(L)) + np.bincount(b, L[a, i], len(L)) + 2.5 * L[:, i]) / w for i in range(3)], 1)
                 g['l' + s] = ((2 ** L - 1) / k_)[inv]
-                if s == 'c':
+                if s == 'ceiling':
                     # Lamplight through the lantern's paper: even, a little stronger low down
                     r = g['p'] - np.array(light.LANTERN); on = np.linalg.norm(r, axis=1) < .21
-                    g['lc'][on] = np.array([.25, .165, .092]) * (1 - 1.8 * r[on, 2:3])
+                    g['lceiling'][on] = np.array([.35, .231, .129]) * (1 - 1.8 * r[on, 2:3])
         return g
 
     def emit(kind, name, g, tris):
@@ -278,10 +294,13 @@ def run(work, out, size):
             parts.append(('l', np.round(np.clip(g['uv1'][li], 0, 1) * 65535).astype(np.uint16)))
         if 'la' in g:
             z = np.zeros((len(li), 3), np.float32)
-            A, B, C, D = [g.get('l' + s, None) for s in 'abcd']
-            A, B, C, D = [z if q is None else q[li] for q in (A, B, C, D)]
+            G_ = {k: g['l' + k][li] if 'l' + k in g else z for k in states}
+            Y = {k: G_[k] @ LUM for k in states}
             sw = np.clip(g['sw'][li] / .02 * 255, 0, 255).astype(np.uint8)
-            parts += [('x', np.concatenate([enc(A), sw[:, None]], 1)), ('y', np.concatenate([enc(B), enc(D.mean(1))[:, None]], 1)), ('z', np.concatenate([enc(C), np.zeros((len(li), 1), np.uint8)], 1))]
+            pack4 = lambda rgb, w: np.concatenate([rgb, w[:, None]], 1)
+            o0 = np.zeros(len(li), np.uint8)
+            parts += [('x', pack4(enc(G_['a']), sw)), ('y', pack4(enc(G_['b']), enc(Y['crt']))), ('z', pack4(chroma(sum(G_[k] for k in WARM)), enc(Y['arcade']))),
+                      ('s', pack4(enc(np.stack([Y[k] for k in light.LAMPS[:3]], 1)), o0)), ('t', pack4(enc(np.stack([Y[k] for k in light.LAMPS[3:]], 1)), o0))]
         raw = np.concatenate([a.view(np.uint8).reshape(len(li), -1) for _, a in parts], 1)
         v = np.ascontiguousarray(raw).view(np.dtype((np.void, raw.shape[1]))).ravel()
         _, first, inv = np.unique(v, return_index=True, return_inverse=True)
@@ -316,18 +335,29 @@ def run(work, out, size):
     emit('S', 'honey', G, G['tri'])
     say(len(groups), 'draw groups', tv, 'vertices', tt, 'triangles', off / 1e6, 'MB')
 
-    # Live panels (the framed picture, the clock) take their light from the baked wall around them
-    pos, nrm, mask = [np.load(f'{work}/{n}_A.npy') for n in ('pos', 'nrm', 'mask')]
-    near = {}
+    # Live panels (the framed picture, the clock) take their light from the baked wall around them, or from what they lie on
+    near, vq = {}, {}
     for r in groups:
         if r['kind'].startswith('N_'):
             lo, hi = np.array(r['box'][0]), np.array(r['box'][1])
             lo, hi = np.array([lo[0], -hi[2], lo[1]]), np.array([hi[0], -lo[2], hi[1]])
-            d = np.maximum(np.maximum(lo - pos, pos - hi), 0); d = np.sqrt((d ** 2).sum(-1)); d[~mask] = 9
-            # The wall that shows, not the part hidden behind the frame
-            m = (d < .25) & (nrm[..., 1] < -.8) & (np.load(f'{work}/lm_A_a.npy').astype(np.float32).mean(-1) > .03)
-            if m.sum() > 20:
-                near[r['kind'][2:]] = [[float(x) for x in np.median(np.load(f'{work}/lm_A_{s}.npy')[m].astype(np.float32), 0)] for s in states]
+            val = {}
+            for s in states:
+                n_ = size('A', s); pos, nrm, mask = [np.load(f'{work}/{q}_A{n_}.npy', mmap_mode='r') for q in ('pos', 'nrm', 'mask')]
+                d = np.maximum(np.maximum(lo - pos, pos - hi), 0); d = np.sqrt((d ** 2).sum(-1)); d[~mask] = 9
+                # The wall that shows, not the part hidden behind the frame
+                L = np.load(f'{work}/lm_A_{s}.npy').astype(np.float32)
+                m = (d < .25) & (nrm[..., 1] < -.8)
+                if m.sum() < 20:
+                    break
+                q = L[m]; y = q.mean(-1); val[s] = np.median(q[y >= np.percentile(y, 40)], 0)
+            if len(val) == len(states):
+                near[r['kind'][2:]] = [[float(x) for x in v] for v in (val['a'], val['b'], sum(val[s] for s in light.LAMPS), val['crt'])]
+    card = bpy.data.objects.get('G_N_card')
+    if card:
+        c = np.mean([list(v.co) for v in card.data.vertices], 0)
+        o = max((o for o in objs if o.name == 'G_V'), key=lambda o: 1); g = gather(o); i = (np.linalg.norm(g['p'] - c, axis=1) < .11) & (g['n'][:, 2] > .8)
+        near['card'] = [[float(x) for x in np.median(v[i], 0)] for v in (g['la'], g['lb'], sum(g['l' + s] for s in light.LAMPS), g['lcrt'])]
     # City and sky
     z = np.load(work + '/city.npz'); v = z['v']
     v = np.stack([v[:, 0], v[:, 2], -v[:, 1]], 1).astype(np.float32)
@@ -377,19 +407,16 @@ def run(work, out, size):
     os.makedirs(out + '/tex', exist_ok=True)
     for n in {t for d in lib.MATS.values() for t in ([d['tex'] + '_c', d['tex'] + '_n'] if 'tex' in d else []) + ([d['atlas']] if 'atlas' in d else []) + ([d['detail'] + '_c', d['detail'] + '_n'] if 'detail' in d else [])}:
         shutil.copy(f'{lib.TEX}/{n}.webp', f'{out}/tex/{n}.webp')
-    # Denoise and write lightmaps in parallel
-    texel = {'A': .0085, 'B': .0015}
     veil = []
     for n in ('G_V_cat', 'G_V_brand'):
         c = arr(bpy.data.objects[n].data.vertices, 'co', 12).reshape(-1, 3)
         veil.append((c.min(0) - .004, c.max(0) + .004))
-    jobs = [(work, out, k, s, texel[k], veil) for k in 'AB' for s in states]
-    with Pool(4) as p:
-        for r in p.imap(atlas, jobs):
-            say(*r)
+    flip = lambda v: [v[0], v[2], -v[1]]
+    pivots = {k: flip(v) for k, v in extra['pivots'].items()}
+    tint = atlases(work, out, size, veil)
     raw = b''.join(blob)
     meta = dict(lo=[float(LO[0]), float(LO[2]), float(-HI[1])], hi=[float(HI[0]), float(HI[2]), float(-LO[1])], k=K, range=RANGE, groups=groups, city=city, solids=extra['solids'], near=near, ph=phm, tris=tt, verts=tv,
-                states=states)
+                tint=tint, pivots=pivots, fairy=[flip(v) for v in extra['fairyAt']])
     open(out + '/scene.bin.gz', 'wb').write(gzip.compress(raw, 9))
     json.dump(meta, open(out + '/scene.json', 'w'), separators=(',', ':'))
     say('geometry', len(raw) / 1e6, 'MB raw', os.path.getsize(out + '/scene.bin.gz') / 1e6, 'MB gzipped')

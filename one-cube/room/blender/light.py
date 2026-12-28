@@ -34,9 +34,12 @@ def add(kind, name, loc, energy, colour, **k):
 
 
 LANTERN = (.55, -.25, 2.22)
+# Every practical has its own switch, so each is baked alone
+LAMPS = ('desk', 'bed', 'ceiling', 'floor', 'strip', 'fairy')
+WARM, TEAL = (1, .62, .32), (.10, .78, .80)
 
 
-def setup(day=1, lamps=1, crt=1, sky=None):
+def setup(day=1, lamps=LAMPS, crt=1, arcade=1, sky=None):
     sc = bpy.context.scene
     for o in [o for o in bpy.data.objects if o.type == 'LIGHT']:
         bpy.data.objects.remove(o)
@@ -61,23 +64,36 @@ def setup(day=1, lamps=1, crt=1, sky=None):
         # sky alone would give; this is the one lighting cheat in the bake.
         q = add('AREA', 'skyFill', (-2.56, .65, 1.60), 62 * day, (.74, .88, 1.0), shape='RECTANGLE', size=1.36, size_y=1.94)
         q.rotation_euler = (0, -math.pi / 2, 0)
-    warm = (1, .62, .32)
-    if lamps:
-        # Desk lamp: a spot from the shade of the arm lamp
+    warm = WARM
+    if 'desk' in lamps:
+        # A spot from the shade of the arm lamp
         head = lib.lampHead if hasattr(lib, 'lampHead') else Vector((-1.80, 1.76, 1.16))
-        a = add('SPOT', 'deskLamp', head, 13 * lamps, warm, spot_size=math.radians(118), spot_blend=.55, shadow_soft_size=.025)
+        a = add('SPOT', 'deskLamp', head, 13, warm, spot_size=math.radians(118), spot_blend=.55, shadow_soft_size=.025)
         a.rotation_euler = lib.lampAim if hasattr(lib, 'lampAim') else (0, 0, 0)
-        add('POINT', 'tableLamp', lib.lamp2, 7.5 * lamps, warm, shadow_soft_size=.028)
-        add('AREA', 'picLight', (.14, 2.1 - .157, 1.60 + .42 + .024), 1.5 * lamps, (1, .74, .46), shape='RECTANGLE', size=.27, size_y=.012).rotation_euler = (math.radians(28), 0, 0)
+    if 'bed' in lamps:
+        add('POINT', 'tableLamp', lib.lamp2, 7.5, warm, shadow_soft_size=.028)
+    if 'ceiling' in lamps:
+        # The paper lantern, turned low, and the light over the picture. The light is just larger than the paper,
+        # so the paper throws no shadow; export.py gives the lantern itself its glow
+        add('POINT', 'lantern', LANTERN, 7.0, (1, .66, .38), shadow_soft_size=.20)
+        add('AREA', 'picLight', (.14, 2.1 - .157, 1.60 + .42 + .024), 1.5, (1, .74, .46), shape='RECTANGLE', size=.27, size_y=.012).rotation_euler = (math.radians(28), 0, 0)
+    if 'floor' in lamps:
+        add('POINT', 'floorLamp', lib.floorLamp, 11, warm, shadow_soft_size=.032)
+    if 'strip' in lamps:
         # Teal strip under the wall shelf
-        add('AREA', 'strip', (-1.33, 2.1 - .045, 1.640), 5.2 * lamps, (.10, .78, .80), shape='RECTANGLE', size=1.22, size_y=.014).rotation_euler = (math.radians(-12), 0, 0)
-        # The paper lantern, turned low. The light is just larger than the paper, so the paper throws no
-        # shadow; export.py gives the lantern itself its glow
-        add('POINT', 'lantern', LANTERN, 5.0 * lamps, (1, .66, .38), shadow_soft_size=.20)
-    swap('bulb', emit('eBulb', warm, 14 * lamps))
+        add('AREA', 'strip', (-1.33, 2.1 - .045, 1.640), 5.2, TEAL, shape='RECTANGLE', size=1.22, size_y=.014).rotation_euler = (math.radians(-12), 0, 0)
+    if 'fairy' in lamps:
+        for q in lib.fairyAt:
+            add('POINT', 'fairy', q, .13, (1, .60, .28), shadow_soft_size=.009)
+    for tag, k, w in (('bulbBed', 'bed', 14), ('bulbPic', 'ceiling', 14), ('bulbFloor', 'floor', 14), ('fairy', 'fairy', 0)):
+        swap(tag, emit('e' + tag, warm, w * (k in lamps)))
     swap('crt', emit('eCrt', (.10, .22, .95), 2.6 * crt))
     swap('led', emit('eLed', (.2, 1, .7), 3 * crt))
-    swap('clock', emit('eClock', (.2, .75, .72), .5 * max(lamps, crt)))
+    swap('clock', emit('eClock', (.2, .75, .72), .5 * max(len(lamps) > 0, crt)))
+    # The arcade is baked in white and coloured by the game while it runs
+    swap('arcade', emit('eArcade', (1, 1, 1), 2.2 * arcade)); swap('marquee', emit('eMarquee', (1, 1, 1), 1.6 * arcade))
+    for tag in ('timer', 'rec', 'ttled'):
+        swap(tag, emit('eOff', (0, 0, 0), 0))
     for tag in ('glass',):
         for o in bpy.data.objects:
             if o.get('live') == tag:
@@ -103,6 +119,14 @@ CAMS = {
     'bed': ((.1, -.4, 1.5), (1.75, 1.35, .55), 58),
     'back': ((-1.7, 1.1, 1.6), (.7, -1.6, .75), 66),
     'win': ((-.4, -.2, 1.6), (-2.6, .75, 1.45), 60),
+    'door': ((.2, .6, 1.55), (-1.75, -2.1, 1.0), 62),
+    'front': ((-.2, .9, 1.5), (.35, -2.1, 1.0), 66),
+    'hifi': ((.9, .3, 1.5), (1.5, -2.1, .95), 62),
+    'arc': ((.1, -.45, 1.45), (.1, -1.8, 1.15), 50),
+    'hooks': ((-.5, -.7, 1.45), (-.55, -2.1, 1.25), 55),
+    'read': ((-.9, -.4, 1.35), (-2.2, -1.6, .95), 62),
+    'right': ((.2, -.9, 1.5), (2.5, -.75, 1.1), 62),
+    'nite': ((.35, .75, 1.15), (.95, 1.86, .55), 46),
     'frame': ((.3, .55, 1.6), (.14, 2.1, 1.58), 46),
 }
 

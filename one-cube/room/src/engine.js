@@ -5,12 +5,13 @@ import { LIGHT, surface } from './surface.js'
 import { makePost } from './post.js'
 import { makeScreen, TUBE } from './screen.js'
 import { poster, catBadge, brandPlate, clock } from './art.js'
+import { makeToys } from './toys.js'
 import { WINDOW, D, ROOM } from './layout.js'
 
 export const TIERS = {
-  high: { dpr: 1.75, msaa: 4, shafts: true, aniso: 8, screen: 896, dust: 260 },
-  medium: { dpr: 1.35, msaa: 4, shafts: true, aniso: 4, screen: 704, dust: 160 },
-  low: { dpr: 1, msaa: 2, shafts: false, aniso: 2, screen: 512, dust: 0 }
+  high: { dpr: 1.75, msaa: 4, shafts: true, aniso: 8, screen: 896, dust: 260, light: 0 },
+  medium: { dpr: 1.35, msaa: 4, shafts: true, aniso: 4, screen: 704, dust: 160, light: 2048 },
+  low: { dpr: 1, msaa: 2, shafts: false, aniso: 2, screen: 512, dust: 0, light: 1536 }
 }
 export { unpack }
 export async function makeEngine({ renderer, bytes, tier, decode, canvas, projects, logos, progress }) {
@@ -24,7 +25,7 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   // Live surfaces share the room's vertex layout
   const VTX = `precision highp float; in vec4 position; in vec3 normal; in vec2 uv; uniform mat4 viewMatrix, projectionMatrix; uniform vec3 uLo, uHi; uniform vec4 uUv; out vec3 vP, vN; out vec2 v;
     void main(){ vP = mix(uLo, uHi, position.xyz); vN = normal; v = uv * uUv.xy + uUv.zw; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.); }`
-  const HEAD = `precision highp float; precision highp samplerCube; in vec3 vP, vN; in vec2 v; out vec4 o; uniform vec3 cameraPosition, uMix, uProbe, uBoxLo, uBoxHi, uL[4]; uniform samplerCube tEnv; uniform float uEnvLod;
+  const HEAD = `precision highp float; precision highp samplerCube; in vec3 vP, vN; in vec2 v; out vec4 o; uniform vec3 cameraPosition, uMix, uOnP, uOnQ, uProbe, uBoxLo, uBoxHi, uL[4]; uniform samplerCube tEnv; uniform float uEnvLod;
     vec3 env(vec3 R, float r){ vec3 t = max((uBoxHi - vP) / R, (uBoxLo - vP) / R); float k = 1. - r; return textureLod(tEnv, vP + R * max(min(t.x, min(t.y, t.z)), .02) - uProbe, uEnvLod * (1. - k * k)).rgb; }
     vec3 here(){ return mix(uL[0], uL[1], uMix.x) + uL[2] * uMix.y + uL[3] * uMix.z; }
     float fres(vec3 N, vec3 V){ return .04 + .96 * pow(1. - clamp(dot(N, V), 0., 1.), 5.); }\n`
@@ -38,7 +39,6 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   const time = clock(canvas)
   liveMat('clock', 'uniform sampler2D t; void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); float f = fres(N, V); vec3 c = texture(t, vec2(v.x, 1. - v.y)).rgb; o = vec4(c * 1.15 + env(reflect(-V, N), .12) * f * .5, 1.); }', { t: { value: time } })
   liveMat('led', 'uniform float uOn; void main(){ o = vec4(mix(vec3(.05, .09, .07), vec3(.35, 2.6, 1.5), uOn), 1.); }', { uOn: T.uOn })
-  liveMat('bulb', 'void main(){ o = vec4(mix(vec3(.55, .5, .42) * here(), vec3(7., 4.3, 2.1), min(uMix.y * .25, 1.)), 1.); }')
   const art = poster(canvas, projects, logos), hover = { value: 0 }
   liveMat('art', `uniform sampler2D t; uniform float uHover; void main(){ vec3 c = texture(t, vec2(v.x, 1. - v.y)).rgb; vec3 L = here(); L += vec3(.20, .14, .083) * uMix.y * pow(v.y, 1.6) + .16 * uHover; vec2 e = min(v, 1. - v) * vec2(594., 774.) / 14.; L *= .72 + .28 * smoothstep(0., 1., min(e.x, e.y)); o = vec4(c * L, 1.); }`, { t: { value: art }, uHover: hover })
   liveMat('glass', 'void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); o = vec4(env(reflect(-V, N), .06) * fres(N, V) * .8, 1.); }', {}, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
@@ -67,23 +67,24 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   function sunVec() { const e = 18.5 * Math.PI / 180, a = 17 * Math.PI / 180; return [Math.cos(e) * Math.cos(a), -Math.sin(e), -Math.cos(e) * Math.sin(a)].map(x => x.toFixed(5)).join(',') }
 
   const box = t => { const b = live[t].box; return { min: b.min.toArray(), max: b.max.toArray() } }, grow = (b, k) => ({ min: b.min.map(x => x - k), max: b.max.map(x => x + k) })
+  const toys = makeToys({ canvas, room, live, liveMat, meta: room.meta, S, T })
   const things = [
-    { name: 'frame', label: 'See selected work', ...grow(box('art'), .035), ignore: ['deskLegs'] },
-    { name: 'screen', label: 'Use the cube', ...grow(box('crt'), .05), ignore: ['computer', 'desk'] },
-    { name: 'blinds', label: 'Blinds', min: [WINDOW.x - .16, WINDOW.y0, WINDOW.z0], max: [WINDOW.x + .02, WINDOW.y1, WINDOW.z1], ignore: ['radiator', 'curtain'] },
-    { name: 'lamps', label: 'Lamps', min: [.82, .55, -2.03], max: [1.10, .94, -1.77], ignore: ['bedside'] },
-    { name: 'lamps', label: 'Lamps', min: [-2.06, .745, -1.98], max: [-1.68, 1.30, -1.62], ignore: ['desk'] },
-    { name: 'cube', label: 'Turn the desk cube', min: [-.985, .745, -1.84], max: [-.905, .81, -1.76], ignore: ['desk'] }
+    { name: 'frame', title: 'Selected work', group: 'Look closer', label: 'See selected work', ...grow(box('art'), .035), ignore: ['deskLegs'] },
+    { name: 'screen', title: 'Computer and cube', group: 'Play', label: 'Use the cube', ...grow(box('crt'), .05), ignore: ['computer', 'desk'] },
+    { name: 'blinds', title: 'Blinds', group: 'Lights', state: () => S.closed > .5, label: () => S.closed > .5 ? 'Raise the blinds' : 'Lower the blinds', min: [WINDOW.x - .16, WINDOW.y0, WINDOW.z0], max: [WINDOW.x + .02, WINDOW.y1, WINDOW.z1], ignore: ['radiator', 'curtain'] },
+    { name: 'cube', title: 'Desk cube', group: 'Play', twin: true, label: 'Turn the desk cube', min: [-.985, .745, -1.84], max: [-.905, .81, -1.76], ignore: ['desk'] },
+    ...toys.things
   ]
   const color = ['#e92722', '#fffef9', '#00b56a', '#ff7011', '#ffdb16', '#176aed'].map(h => { const c = new THREE.Color().setStyle(h, THREE.LinearSRGBColorSpace); return new THREE.Vector3(c.r, c.g, c.b) })
+  toys.update(0, { calm: true, dir: null, now: 0, seen: false })
   let eye = 1, at = -9
   return {
-    room, scene, cam, screen, post, things, live, hover, T, S, tier,
+    room, scene, cam, toys, screen, post, things, live, hover, T, S, tier,
     solids: room.solids, near,
     stick(cube) { cube.slots().forEach((f, i) => room.stickers.value[i].copy(color[f])) },
     size(w, h) { post.size(w, h); cam.aspect = w / h; if (dust) dust.material.uniforms.uPx.value = h * 1.2 },
     frame(t, target) {
-      shared.uTime.value = t; time.tick(new Date()); post.F.uSeed.value = t * 60 % 97; post.S.uFrame.value = Math.floor(t * 60) % 64; post.S.uClosed.value = S.closed
+      shared.uTime.value = t; time.tick(new Date(), toys.s.h12); post.F.uSeed.value = t * 60 % 97; post.S.uFrame.value = Math.floor(t * 60) % 64; post.S.uClosed.value = S.closed
       cam.updateMatrixWorld(); cam.updateProjectionMatrix()
       // Eyes adjust: a little more exposure when you face away from the window, or the blind is down
       const m = cam.matrixWorld.elements, d = Math.max(0, Math.min(1, (-.6 * m[8] - .8 * m[10] + .1) / .85)), want = 1 + .45 * d * d * (3 - 2 * d) * (1 - S.closed) + .8 * S.closed, dt = t - at
@@ -95,4 +96,5 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
     }
   }
 }
+export { PLACES } from './toys.js'
 export { WebGLRenderer, Texture } from 'three'

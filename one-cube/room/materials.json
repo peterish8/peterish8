@@ -30,6 +30,8 @@
   "paper": {"tex": "paper", "tile": 0.2, "tint": "#ffffff", "rough": 1.0, "relief": 0.4},
   "shade": {"tex": "linen", "tile": 0.07, "tint": "#f0dcb8", "rough": 1.0, "relief": 0.5, "thin": 0.6},
   "print": {"atlas": "prints", "tint": "#ffffff", "rough": 0.62},
+  "print2": {"atlas": "prints2", "tint": "#ffffff", "rough": 0.62},
+  "denim": {"tex": "linen", "tile": 0.06, "tint": "#40586b", "rough": 1.0, "relief": 0.7},
   "coffee": {"tex": "paint", "tile": 0.5, "tint": "#2a130a", "rough": 0.12, "relief": 0},
   "black": {"tex": "abs", "tile": 0.11, "tint": "#0a0b0d", "rough": 0.8, "relief": 0.3},
   "printRug": {"atlas": "prints", "tint": "#ffffff", "rough": 1.0, "detail": "pile", "detailScale": 11.7, "relief": 0.8},

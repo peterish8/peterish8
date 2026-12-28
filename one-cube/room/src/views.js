@@ -2,7 +2,7 @@
 import { Euler, Matrix4, Spherical, Vector3 } from 'three'
 const look = new Matrix4(), UP = new Vector3(0, 1, 0), rad = Math.PI / 180, euler = new Euler(0, 0, 0, 'YXZ'), clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 export const HOME = { yaw: 0, pitch: 0, fov: 1 }
-export function cameraFor(view, { w, h, panel, box, par = { x: 0, y: 0 }, zoom = 1, orbit = HOME, walker, calm }, o) {
+export function cameraFor(view, { w, h, panel, box, par = { x: 0, y: 0 }, zoom = 1, orbit = HOME, walker, calm, seat, turn }, o) {
   const a = w / h
   o.ox = o.oy = 0
   if (view === 'cube') {
@@ -21,8 +21,21 @@ export function cameraFor(view, { w, h, panel, box, par = { x: 0, y: 0 }, zoom =
     o.p.set(clamp(o.p.x, -2.1, 2.2), clamp(o.p.y, 1, 2.35), clamp(o.p.z, -1, 1.86))
     look.lookAt(o.p, t, UP); o.q.setFromRotationMatrix(look)
     o.fov = Math.min(80, 2 * Math.atan(Math.tan(26 * rad) * clamp(1.6 / a, 1, 1.75)) / rad) * orbit.fov
-  } else {
+  } else if (seat) settle(seat, a, turn, o)
+  else {
     const e = walker.eye(calm); o.p.set(e.x, e.y, e.z); euler.set(walker.pitch, walker.yaw, 0); o.q.setFromEuler(euler); o.fov = a < 1 ? 76 : 66
   }
   return o
+}
+
+// Seats and close-ups. A close-up stands back just far enough for the whole thing to fit the window
+export function settle(s, a, turn, o) {
+  let yaw = s.yaw, pitch = s.pitch
+  if (s.eye) { o.p.set(...s.eye); o.fov = a < 1 ? Math.min(82, s.fov * 1.22) : s.fov }
+  else {
+    o.fov = a < 1 ? 58 : 46; const t = Math.tan(o.fov * rad / 2), d = Math.min(s.keep, Math.max(s.h / 2 / t / .78, s.w / 2 / t / a / .86)), n = new Vector3(...s.n).normalize()
+    o.p.set(...s.c).addScaledVector(n, d); o.p.set(clamp(o.p.x, -2.42, 2.42), clamp(o.p.y, .3, 2.5), clamp(o.p.z, -2, 2)); yaw = Math.atan2(n.x, n.z); pitch = -Math.asin(n.y)
+    if (n.y > .9) yaw = 0
+  }
+  euler.set(pitch + (turn?.pitch || 0), yaw + (turn?.yaw || 0), 0); o.q.setFromEuler(euler)
 }
