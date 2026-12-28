@@ -513,7 +513,7 @@ def fittings(x, y):
         tube('cableClip', [(a, yc + .004, zc + .0008)] + [(a, yc - .0042 * math.cos(t), zc + .0042 * math.sin(t)) for t in (2.2, 1.6, .9, .2, -.5)], .0011, 'absLight', 6, smooth=75, bake='V', tint='#f4efe4')
         lathe('cableNail', [(0, .0012), (.0016, .0008), (.0017, 0)], 'steel', (a, yc + .0005, zc + .0052), 8, (math.pi / 2, 0, 0), bake='V')
     # Hit-and-miss air vent high on the back wall, painted in with the cornice
-    vx, vz = 2.13, 2.37
+    vx, vz = -.52, 2.43
     for sx in (-1, 1):
         bar('vent', (.014, .008, .150), (vx + sx * .108, y - .004, vz), 'joinery', .08, .003, 2, bake='V', grain='z')
         bar('vent', (.230, .008, .014), (vx, y - .004, vz + sx * .068), 'joinery', .08, .003, 2, bake='V')
