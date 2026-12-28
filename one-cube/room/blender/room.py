@@ -766,6 +766,28 @@ def pose_blinds(closed):
             o.rotation_euler = (0, (math.radians(-62) if i < n else 0) * closed, 0)
 
 
+def leaf(name, L, w, mat, m, tint, curl=.5, fold=.25, n=7, **k):
+    bm = bmesh.new()
+    l = bm.loops.layers.uv.new('uv0')
+    rows = []
+    for i in range(n + 1):
+        t = i / n
+        hw = w * .5 * (math.sin(math.pi * min(1, t * .96 + .04)) ** .75) * (1 - .28 * t)
+        a = curl * t
+        y, z = L * (math.sin(a) / max(curl, 1e-3) if curl else t), L * ((1 - math.cos(a)) / max(curl, 1e-3) if curl else 0)
+        rows.append([bm.verts.new((s * hw, y, -z + abs(s) * hw * fold)) for s in (-1, 0, 1)])
+    for i in range(n):
+        for s in range(2):
+            f = bm.faces.new((rows[i][s], rows[i][s + 1], rows[i + 1][s + 1], rows[i + 1][s]))
+            for lp, (a, b) in zip(f.loops, ((s, i), (s + 1, i), (s + 1, i + 1), (s, i + 1))):
+                lp[l].uv = ((a - 1) * w * .5, b / n * L)
+    bm.normal_update()
+    return make(name, bm, mat, uv=None, recalc=False, bake='V', tint=tint, smooth=70, parent=m, **k)
+
+
+GREENS = ['#4f7a3e', '#3f6b3b', '#5f8a45', '#345c37', '#6f9650']
+
+
 def books(x, y, z, n, rz=0, seed=1, depth=.15, lean=True, idx=None, along=None):
     r = random.Random(seed)
     M = Matrix.Translation((x, y, z)) @ Matrix.Rotation(rz, 4, 'Z')
