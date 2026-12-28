@@ -1,11 +1,27 @@
-// One surface shader for the whole room. Diffuse light is path traced ahead of time and stored in
-// four groups that are mixed live; reflections, relief and coats are computed per pixel.
+// One surface shader for the whole room. Diffuse light is path traced ahead of time, each lamp on its own, and
+// mixed live. Highlights of the sun, the window and every lamp, relief, coats and sheen are computed per pixel.
 import * as THREE from 'three'
+import { WINDOW, SUN } from './layout.js'
 
 export const LIGHT = /* glsl */`
 uniform float uK, uRange;
 vec3 dec(vec3 v){ return (exp2(v * log2(1. + uRange * uK)) - 1.) / uK; }
 float dec1(float v){ return (exp2(v * log2(1. + uRange * uK)) - 1.) / uK; }
+`
+const W = WINDOW, f = x => x.toFixed(4), third = (W.z1 - W.z0 - .09) / 3, mid = (W.z0 + W.z1) / 2
+// Where the panes are, and how much of the sun reaches a point through them
+export const PANES = /* glsl */`
+float panes(vec2 q, float e){ // q: height and z on the window
+  float a = smoothstep(0., e, q.x - ${f(W.y0 + .05)}) * smoothstep(0., e, ${f(W.y1 - .05)} - q.x) * smoothstep(0., e, q.y - ${f(W.z0 + .05)}) * smoothstep(0., e, ${f(W.z1 - .05)} - q.y);
+  float m = abs(abs(q.y - ${f(mid)}) - ${f(third / 2)}), t = abs(q.x - ${f(W.y0 + (W.y1 - W.y0) * .7)});
+  return a * smoothstep(.06 - e, .06 + e * .5, m) * smoothstep(.047 - e * .5, .047 + e * .5, t);
+}
+const vec3 SUNDIR = vec3(${SUN.map(x => x.toFixed(5))});
+// closed 1: the slats let thin lines of it through
+float sunAt(vec3 p, float e, float closed){
+  vec3 q = p - SUNDIR * ((p.x + ${f(-W.x + .09)}) / SUNDIR.x);
+  return panes(vec2(q.y, q.z), e) * smoothstep(0., e, ${f(W.y1 - .15)} - q.y) * mix(1., .10 * step(.5, fract(q.y * 21.)), closed);
+}
 `
 const VERT = /* glsl */`
 precision highp float; precision highp int;
@@ -24,6 +40,9 @@ uniform vec3 uSticker[54];
 uniform mat4 uMove; // drawers, knobs, the record: one rigid piece
 #endif
 out vec3 vP; centroid out vec3 vN; out vec2 vUv; centroid out vec4 vCol;
+#ifdef MOVE
+uniform vec3 uAmb0[6]; out float vSelf; // light round its resting place, to find how much it shades itself
+#endif
 ${LIGHT}
 void main(){
   vec3 p = mix(uLo, uHi, position.xyz), n = normal;
@@ -49,6 +68,8 @@ void main(){
   vA = dec(la.rgb); vB = dec(lb.rgb); vD = vec2(dec1(lb.a), dec1(lc.a)); vH = lc.rgb * lc.rgb * 4.; vPq = dec(ls.rgb); vQq = dec(lt.rgb);
 #endif
 #ifdef MOVE
+  vec3 nn = n * n, r0 = nn.x * (n.x > 0. ? uAmb0[0] : uAmb0[1]) + nn.y * (n.y > 0. ? uAmb0[2] : uAmb0[3]) + nn.z * (n.z > 0. ? uAmb0[4] : uAmb0[5]);
+  vSelf = clamp(sqrt((dot(vA, vec3(.2, .7, .1)) + dot(vB, vec3(.6, 2.1, .3)) + .02) / (dot(r0, vec3(.2, .7, .1)) + .02)), .5, 1.1);
   p = (uMove * vec4(p, 1.)).xyz; n = mat3(uMove) * n;
 #endif
   vP = p; vN = n;
@@ -62,20 +83,31 @@ centroid in vec2 vL; uniform sampler2D lA, lB, lP, lQ, lH, lD;
 #else
 centroid in vec3 vA, vB, vH, vPq, vQq; centroid in vec2 vD;
 #endif
+#ifdef MOVE
+in float vSelf; uniform vec3 uAmb[6]; uniform float uAway;
+#endif
 uniform vec3 cameraPosition;
 uniform sampler2D tC, tN, tD; uniform samplerCube tEnv;
-uniform vec3 uTint, uProbe, uBoxLo, uBoxHi, uRef, uLamp0, uLamp1, uLamp2, uGlow, uOnP, uOnQ, uStrip, uTube, uArc;
+uniform vec3 uTint, uProbe, uBoxLo, uBoxHi, uRef, uGlow, uOnP, uOnQ, uStrip, uTube, uArc;
 uniform vec4 uMat; // rough, coat, relief, metal
 uniform vec3 uMix; // blind closed, lamps, screen
 uniform float uDetail, uEnvLod;
+uniform vec4 uLampAt[5]; uniform vec3 uLampI[5]; // desk, bed, ceiling, floor, strip: where, how large, and their strength as baked
+uniform vec3 uSunE;
+#ifdef FLOOR
+uniform sampler2D tMirror; uniform mat4 uMirrorVP; uniform vec2 uMirror; // strength, pixels per unit of angle
+#endif
 out vec4 outColor;
 ${LIGHT}
+${PANES}
+float lum(vec3 c){ return dot(c, vec3(.2126, .7152, .0722)); }
 vec3 env(vec3 R, vec3 N, float r){
   R = normalize(mix(R, N, r * r * r * r));
   // Parallax: meet the room's own walls, not infinity
   vec3 t = max((uBoxHi - vP) / R, (uBoxLo - vP) / R);
-  vec3 d = vP + R * max(min(t.x, min(t.y, t.z)), .02) - uProbe;
-  float k = 1. - r;
+  float far = max(min(t.x, min(t.y, t.z)), .02); vec3 d = vP + R * far - uProbe;
+  // What is close to the surface is reflected sharper than what is far from it
+  float k = 1. - r * clamp(sqrt(far / length(d)), .45, 1.25); k = max(k, 0.);
   return textureLod(tEnv, d, uEnvLod * (1. - k * k)).rgb;
 }
 vec2 ab(float r, float nv){
@@ -83,19 +115,50 @@ vec2 ab(float r, float nv){
   float a = min(q.x * q.x, exp2(-9.28 * nv)) * q.x + q.y;
   return vec2(-1.04, 1.04) * a + q.zw;
 }
-float lum(vec3 c){ return dot(c, vec3(.2126, .7152, .0722)); }
+// GGX highlight of a small light of angular size s
+float glint(vec3 N, vec3 V, vec3 L, float r, float s, float nv, out float vh){
+  float a = min(r * r + s, 1.), a2 = a * a, nl = clamp(dot(N, L), 0., 1.); vec3 H = normalize(V + L); float nh = clamp(dot(N, H), 0., 1.); vh = clamp(dot(V, H), 0., 1.);
+  float d = (nh * a2 - nh) * nh + 1.; float n = r * r / a; // a light with size spreads the same energy
+  return nl * n * n * a2 / (3.14159 * d * d) * .5 / max(mix(2. * nl * nv, nl + nv, a), .02);
+}
+#ifdef FLOOR
+vec3 mirror(vec3 V, vec3 N, float a, float nv, vec3 other){
+  vec4 q = uMirrorVP * vec4(vP, 1.); vec2 u = q.xy / q.w * .5 + .5;
+  float h = textureLod(tMirror, u, 3.).a, far = min(h, 2.6) / max(V.y, .08);
+  vec3 R = reflect(-V, N); R.y = abs(R.y); q = uMirrorVP * vec4(vP + R * far, 1.); u = q.xy / q.w * .5 + .5;
+  float px = 2.2 * a * far / (far + distance(cameraPosition, vP)) * uMirror.y, lod = clamp(log2(max(px, 1.)), 0., 7.);
+  vec2 o = exp2(max(lod - .6, 0.)) * .5 / vec2(textureSize(tMirror, 0)); lod = max(lod - .6, 0.);
+  // Lobes stretch towards you at a low angle
+  o.y *= mix(2., 1., nv);
+  vec3 c = textureLod(tMirror, u + o * vec2(1., .5), lod).rgb + textureLod(tMirror, u + o * vec2(-.5, 1.), lod).rgb + textureLod(tMirror, u + o * vec2(-1., -.5), lod).rgb + textureLod(tMirror, u + o * vec2(.5, -1.), lod).rgb;
+  vec2 e = min(u, 1. - u); return mix(other, c * .25, uMirror.x * smoothstep(-.02, .02, min(e.x, e.y)));
+}
+#endif
 void main(){
   vec3 V = normalize(cameraPosition - vP), Ng = normalize(vN);
   if (!gl_FrontFacing) Ng = -Ng;
   vec2 st = vec2(vUv.x, 1. - vUv.y);
-  vec4 tc = texture(tC, st);
+  vec4 tc = texture(tC, st); float cover = 1.;
 #ifdef CUTOUT
-  if (tc.a < .5) discard;
+  cover = clamp((tc.a - .5) / max(fwidth(tc.a), 1e-3) + .5, 0., 1.);
+  if (cover < .02) discard;
 #endif
 #ifdef DECAL
   if (tc.a < .02) discard;
 #endif
   vec3 alb = tc.rgb * uTint * vCol.rgb * vCol.rgb;   // tints are stored near gamma 2
+#ifdef ATLAS
+  vec3 A = dec(texture(lA, vL).rgb), Bk = dec(texture(lB, vL).rgb), P = dec(texture(lP, vL).rgb), Q = dec(texture(lQ, vL).rgb), H = texture(lH, vL).rgb; vec2 D = dec(texture(lD, vL).rgb).xy;
+  H *= H * 4.;
+#else
+  vec3 A = vA, Bk = vB, P = vPq, Q = vQq, H = vH; vec2 D = vD;
+#endif
+  // Every warm lamp keeps its own brightness and shares one colour of bounced light; the teal strip has its own
+  vec3 day = mix(A, Bk, uMix.x), lamp = H * (dot(P, uOnP) + dot(Q.xz, uOnQ.xz)) + uStrip * Q.y * uOnQ.y, scr = uTube * D.x * uMix.z + uArc * D.y;
+#ifdef CHEAP
+  // What the floor mirrors: colour and light only, and how high it is, so the reflection can blur with distance
+  outColor = vec4(alb * (day + lamp + scr) * (1. - .45 * uMat.w) + uGlow * alb, vP.y);
+#else
   float rough = uMat.x; vec3 nt = vec3(0., 0., 1.);
 #ifdef DETAIL
   vec2 du = st * uDetail; vec4 dn = texture(tN, du); vec3 dc = texture(tD, du).rgb;
@@ -119,51 +182,95 @@ void main(){
   rough = sqrt(clamp(rough * rough + min(.18, .35 * (dot(nx, nx) + dot(ny, ny))), 0., 1.));
 #endif
   rough = clamp(rough, .045, 1.);
-#ifdef ATLAS
-  vec3 A = dec(texture(lA, vL).rgb), Bk = dec(texture(lB, vL).rgb), P = dec(texture(lP, vL).rgb), Q = dec(texture(lQ, vL).rgb), H = texture(lH, vL).rgb; vec2 D = dec(texture(lD, vL).rgb).xy;
-  H *= H * 4.;
-#else
-  vec3 A = vA, Bk = vB, P = vPq, Q = vQq, H = vH; vec2 D = vD;
-#endif
-  // Every warm lamp keeps its own brightness and shares one colour of bounced light; the teal strip has its own
-  vec3 day = mix(A, Bk, uMix.x), lamp = H * (dot(P, uOnP) + dot(Q.xz, uOnQ.xz)) + uStrip * Q.y * uOnQ.y, scr = uTube * D.x * uMix.z + uArc * D.y;
+  float sunny = sunAt(vP, .03, 0.) * (1. - uMix.x), sunN = max(dot(Ng, -SUNDIR), 0.);
+  // The sun's own share of the baked light, from how bright this spot is against full sun
+  sunny *= smoothstep(.3, .75, lum(day) / max(lum(uSunE) * .3183 * sunN, .05));
+  vec3 vk = vec3(1.); vec2 vk2 = vec2(1.); // which lamps this spot can see
+  vec4 at[5];
+  for (int i = 0; i < 5; i++) { vec3 l = uLampAt[i].xyz - vP; if (i == 4) l.x = clamp(0., l.x - .6, l.x + .6); float d2 = dot(l, l); at[i] = vec4(l * inversesqrt(d2), d2); }
 #if defined(RELIEF) || defined(DETAIL)
   // The bake knows how much light arrives, not from where. The window, lamps and sun give the direction
   vec3 w = vec3(-2.5, clamp(vP.y, 1., 2.2), clamp(vP.z, -1.5, .2));
-  float sun = smoothstep(1.6, 4.5, lum(day));
-  vec3 Ld = normalize(mix(normalize(w - vP), -SUN, sun));
-  vec3 l0 = uLamp0 - vP, l1 = uLamp1 - vP, l2 = uLamp2 - vP; if (dot(l1, l1) < dot(l0, l0)) l0 = l1; if (dot(l2, l2) < dot(l0, l0)) l0 = l2; vec3 Ll = normalize(l0);
+  vec3 Ld = normalize(mix(normalize(w - vP), -SUNDIR, clamp(sunny * 1.2, 0., 1.)));
+  vec3 Ll = normalize(at[0].xyz * P.x * uOnP.x + at[1].xyz * P.y * uOnP.y + at[2].xyz * P.z * uOnP.z + at[3].xyz * Q.x * uOnQ.x + at[4].xyz * Q.y * uOnQ.y + Ng * 1e-3);
   #define REL(L) ((.42 + max(dot(N, L), 0.)) / (.42 + max(dot(Ng, L), 0.)))
   day *= clamp(REL(Ld), .3, 1.9); lamp *= clamp(REL(Ll), .3, 1.9);
 #endif
   vec3 E = day + lamp + scr;
-  float nv = clamp(dot(N, V), .001, 1.), le = lum(day + lamp + scr);
+#ifdef MOVE
+  // Away from where it was baked: the light of the place it is in now, and the sun if it is in the beam
+  vec3 nn = N * N, now = nn.x * (N.x > 0. ? uAmb[0] : uAmb[1]) + nn.y * (N.y > 0. ? uAmb[2] : uAmb[3]) + nn.z * (N.z > 0. ? uAmb[4] : uAmb[5]);
+  float beam = sunAt(vP, .03, uMix.x); E = mix(E, now * vSelf + uSunE * .3183 * max(dot(N, -SUNDIR), 0.) * beam, uAway); sunny = mix(sunny, beam, uAway);
+#endif
+  float nv = clamp(dot(N, V), .001, 1.), le = lum(E);
   // Corners that get little light also see little to reflect
   float occ = clamp(le / max(lum(uRef), .001), 0., 1.); occ = mix(occ, sqrt(occ), .5);
   vec3 R = reflect(-V, N);
   R = normalize(R + Ng * max(0., -dot(R, Ng)) * 1.2);
   vec3 F0 = mix(vec3(.04), alb, uMat.w); vec2 f = ab(rough, nv);
-  vec3 spec = env(R, N, rough) * (F0 * f.x + f.y) * occ;
-  vec3 c = alb * E * (1. - uMat.w) * (1. - .04 * f.x - f.y * .6) + spec;
+  vec3 seen = env(R, N, rough) * occ;
 #ifdef COAT
   vec3 Nc = normalize(mix(Ng, N, .25)); float ncv = clamp(dot(Nc, V), .001, 1.);
   float fc = (.04 + .96 * pow(1. - ncv, 5.)) * uMat.y;
   vec3 Rc = reflect(-V, Nc); Rc = normalize(Rc + Ng * max(0., -dot(Rc, Ng)) * 1.2);
-  c = c * (1. - fc) + env(Rc, Nc, .16) * fc * occ;
+  vec3 top = env(Rc, Nc, .16) * occ;
+#endif
+#ifdef FLOOR
+  seen = mirror(V, N, rough * rough, nv, seen); top = mirror(V, Nc, .032, ncv, top);
+#endif
+  // Highlights of the lights themselves. The bake says which of them this spot can see
+  vec3 hot = vec3(0.), hotc = vec3(0.);
+#ifndef FABRIC
+  float vh, g = glint(N, V, -SUNDIR, rough, .010, nv, vh) * sunny; hot += uSunE * g * (F0 + (1. - F0) * pow(1. - vh, 5.));
+  #ifdef COAT
+  hotc += uSunE * glint(Nc, V, -SUNDIR, .18, .010, ncv, vh) * sunny * (.04 + .96 * pow(1. - vh, 5.));
+  #endif
+  #ifndef LOW
+  float got[5] = float[5](P.x, P.y, P.z, Q.x, Q.y), on[5] = float[5](uOnP.x, uOnP.y, uOnP.z, uOnQ.x, uOnQ.y);
+  for (int i = 0; i < 5; i++) {
+    if (on[i] < .01) continue;
+    vec3 I = uLampI[i], L = at[i].xyz; float d2 = at[i].w;
+    float vis = smoothstep(.2, .8, got[i] * 3.14159 * d2 / (lum(I) * max(dot(Ng, L), .04)));
+    #ifdef MOVE
+    vis = mix(vis, 1., uAway);
+    #endif
+    I *= on[i] * vis / d2; float s = uLampAt[i].w / sqrt(d2) * .5;
+    hot += I * glint(N, V, L, rough, s, nv, vh) * (F0 + (1. - F0) * pow(1. - vh, 5.));
+    #ifdef COAT
+    hotc += I * glint(Nc, V, L, .18, s, ncv, vh) * (.04 + .96 * pow(1. - vh, 5.));
+    #endif
+  }
+  #endif
+#endif
+  vec3 c = alb * E * (1. - uMat.w) * (1. - .04 * f.x - f.y * .6) + seen * (F0 * f.x + f.y) + min(hot, vec3(24.));
+#ifdef FABRIC
+  // Loose fibres at the edge of cloth catch the light
+  c += E * mix(alb, vec3(sqrt(lum(alb))), .5) * pow(1. - nv, 3.5) * .30;
+#endif
+#ifdef COAT
+  c = c * (1. - fc) + top * fc + min(hotc * uMat.y, vec3(24.));
 #endif
   c += uGlow * alb;
 #ifdef DECAL
   outColor = vec4(c, tc.a);
 #else
-  outColor = vec4(c, 1.);
+  outColor = vec4(c, cover);
+#endif
 #endif
 }`
 
 export function surface(shared, own, defines) {
   const d = { ...defines }
   for (const k in d) if (d[k] === false) delete d[k]
-  return new THREE.RawShaderMaterial({
+  const m = new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, defines: d,
     uniforms: { ...shared, ...own }, side: d.TWOSIDE ? THREE.DoubleSide : THREE.FrontSide, transparent: !!d.DECAL
   })
+  m.alphaToCoverage = !!d.CUTOUT
+  return m
+}
+// The same thing with nothing but colour and light, for the floor's reflection
+export function plain(mat) {
+  const { FLOOR, COAT, RELIEF, DETAIL, FABRIC, LOW, ...d } = mat.defines, k = { CHEAP: true, ...d }
+  return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, defines: k, uniforms: mat.uniforms, side: mat.side })
 }

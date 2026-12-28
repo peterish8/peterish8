@@ -9,9 +9,10 @@ import { makeToys } from './toys.js'
 import { WINDOW, D, ROOM } from './layout.js'
 
 export const TIERS = {
-  high: { dpr: 1.75, msaa: 4, shafts: true, aniso: 8, screen: 896, dust: 260, light: 0 },
-  medium: { dpr: 1.35, msaa: 4, shafts: true, aniso: 4, screen: 704, dust: 160, light: 2048 },
-  low: { dpr: 1, msaa: 2, shafts: false, aniso: 2, screen: 512, dust: 0, light: 1536 }
+  // aux: dust, contact shade and shadows of moved things. mirror: size of the floor's reflection against the picture
+  high: { dpr: 1.75, msaa: 4, aux: true, mirror: .5, aniso: 8, screen: 896, dust: 260, light: 0 },
+  medium: { dpr: 1.35, msaa: 4, aux: true, mirror: .34, aniso: 4, screen: 704, dust: 160, light: 2048 },
+  low: { dpr: 1, msaa: 2, aux: false, mirror: 0, aniso: 2, screen: 512, dust: 0, light: 1536 }
 }
 export { unpack }
 export async function makeEngine({ renderer, bytes, tier, decode, canvas, projects, logos, progress }) {
@@ -77,7 +78,7 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   ]
   const color = ['#e92722', '#fffef9', '#00b56a', '#ff7011', '#ffdb16', '#176aed'].map(h => { const c = new THREE.Color().setStyle(h, THREE.LinearSRGBColorSpace); return new THREE.Vector3(c.r, c.g, c.b) })
   toys.update(0, { calm: true, dir: null, now: 0, seen: false })
-  let eye = 1, at = -9
+  let exposure = 1, at = -9; const shared_eye = new THREE.Vector3(), KEY = .17
   return {
     room, scene, cam, toys, screen, post, things, live, hover, T, S, tier,
     solids: room.solids, near,
@@ -86,15 +87,18 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
     frame(t, target) {
       shared.uTime.value = t; time.tick(new Date(), toys.s.h12); post.F.uSeed.value = t * 60 % 97; post.S.uFrame.value = Math.floor(t * 60) % 64; post.S.uClosed.value = S.closed
       cam.updateMatrixWorld(); cam.updateProjectionMatrix()
-      // Eyes adjust: a little more exposure when you face away from the window, or the blind is down
-      const m = cam.matrixWorld.elements, d = Math.max(0, Math.min(1, (-.6 * m[8] - .8 * m[10] + .1) / .85)), want = 1 + .45 * d * d * (3 - 2 * d) * (1 - S.closed) + .8 * S.closed, dt = t - at
-      at = t; eye = dt > 0 && dt < 1 ? eye + (want - eye) * (1 - Math.exp(-1.8 * dt)) : want; post.F.uExp.value = eye; T.uEye.value = Math.pow(eye, 1.08)
-      room.relight(); screen.render(room.env())
-      renderer.info.reset(); renderer.setRenderTarget(post.main); renderer.setClearColor(0, 1); renderer.clear(); renderer.render(scene, cam)
+      const dt = t - at, cut = !(dt > 0 && dt < 1), eye = shared_eye.setFromMatrixPosition(cam.matrixWorld); at = t
+      T.uEye.value = Math.pow(exposure, .9); room.relight(); room.settle(post.S, eye); screen.render(room.env())
+      renderer.info.reset(); room.mirror(cam, post.main.width, post.main.height); renderer.setRenderTarget(post.main); renderer.setClearColor(0, 1); renderer.clear(); renderer.render(scene, cam)
       const stats = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }
-      post.finish(cam, target); return stats
+      // Eyes adjust to how bright the view is, about two thirds of the way, slower into the dark than into the light
+      post.finish(cam, target, level => {
+        const want = Math.max(.62, Math.min(2.6, 1.0 * Math.pow(KEY / level, .62))); return exposure = cut ? want : exposure + (want - exposure) * (1 - Math.exp(-(want < exposure ? 3 : 1.5) * dt))
+      }, cut)
+      stats.passes = post.passes; return stats
     }
   }
 }
 export { PLACES } from './toys.js'
-export { WebGLRenderer, Texture } from 'three'
+export { quad } from './room.js'
+export { WebGLRenderer, WebGLRenderTarget, HalfFloatType, Texture } from 'three'
