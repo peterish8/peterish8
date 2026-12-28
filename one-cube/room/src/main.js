@@ -103,9 +103,31 @@ function flipLamp(k) {
 }
 $('sound').onclick = () => { const v = !sound.on; sound.mute(!v); pressed('sound', v); if (v && eng?.toys.s.play) sound.play(); say(v ? 'Sound on' : 'Sound off') }
 const say = t => { $('say').textContent = t }
-function setCalm(v) { calm = v; if (desk) { desk.web.calm = v; desk.web.dirty = true } pressed('motion', !v); if (eng) { eng.T.uCalm.value = v ? 0 : 1; eng.room.shared.uSway.value = v ? 0 : 1 } touch() }
+function setCalm(v) { calm = v; pressed('motion', !v); if (eng) { eng.T.uCalm.value = v ? 0 : 1; eng.room.shared.uSway.value = v ? 0 : 1 } touch() }
 $('motion').onclick = () => setCalm(!calm); wish.addEventListener('change', () => setCalm(wish.matches)); setCalm(calm)
-$('reset').onclick = () => { if (seat) stand(); if (view === 'walk') { walker.reset(); input.releaseAll(); say('Back at the start') } else if (view === 'room') { orbit = { ...HOME }; aimView() } else { desk?.on ? desk.home() : aimCube(...REST); zoom = 1; aimView() } touch() }
+$('reset').onclick = () => { if (seat) stand(); if (view === 'walk') { walker.reset(); input.releaseAll(); say('Back at the start') } else if (view === 'room') { orbit = { ...HOME }; aimView() } else { aimCube(...REST); zoom = 1; aimView() } touch() }
+
+// ---------- The computer's browser ----------
+// Where the pointer meets the glass, in the tube's own units
+const lit = () => $('power').getAttribute('aria-pressed') === 'true'
+function glass(e) { if (!lit()) return null; ndc.set(e.clientX / size.w * 2 - 1, 1 - e.clientY / size.h * 2); ray.setFromCamera(ndc, eng.cam); return eng.screen.at(ray.ray, eng.live.crt.geometry, eng.room.shared.uLo.value, eng.room.shared.uHi.value) }
+function startDesk(web, url, screen, changed) {
+  web.calm = calm; web.touch = body.classList.contains('touch'); canvas.setAttribute('aria-describedby', 'help webHelp')
+  $('reset').addEventListener('click', () => { if (view === 'cube' && desk.on) desk.home() }); for (const ev of ['blur', 'pagehide']) addEventListener(ev, () => desk.pause()); document.addEventListener('visibilitychange', () => desk.pause())
+  body.classList.add('desk'); desk = makePane({ $, web, say, screen, changed, hear: n => sound.fx(n), isTouch: () => web.touch, picture: async i => { const im = new Image(); im.src = url(`p/site-${i}.webp`); await im.decode(); return im } }); if (eng) eng.desk = desk
+}
+// Without 3D the browser gets a small flat screen of its own in the panel
+function flatDesk(url) {
+  const cv = Object.assign(document.createElement('canvas'), { id: 'tube', width: 1024, height: 772, tabIndex: 0 }), c = cv.getContext('2d'); if (!c) return
+  cv.setAttribute('role', 'application'); cv.setAttribute('aria-label', 'Browser screen'); cv.setAttribute('aria-describedby', 'webHelp'); c.scale(2, 2); $('webPane').prepend(cv)
+  const web = makeWeb({ canvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), seed: Date.now() }), at = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * 512, y: (e.clientY - r.top) / r.height * 386 } }
+  let t0 = 0, y0 = null, far = false; const loop = t => { if (!desk.on) { t0 = 0; return } requestAnimationFrame(loop); const dt = t0 ? Math.min(.1, (t - t0) / 1000) : 0; t0 = t; if (!modal() && !document.hidden && web.update(dt)) web.paint(c) }
+  startDesk(web, url, () => cv.focus({ preventScroll: true }), p => { if (p === 'web') requestAnimationFrame(loop) })
+  cv.onpointerdown = e => { if (e.button > 0) return; cv.setPointerCapture(e.pointerId); web.touch = e.pointerType !== 'mouse'; y0 = e.clientY; far = false; desk.press(at(e), e.clientY) }
+  cv.onpointermove = e => { if (y0 === null) { cv.style.cursor = desk.hover(at(e)) ? 'pointer' : ''; return } far ||= Math.abs(e.clientY - y0) > 6; desk.drag(at(e), e.clientY, far) }
+  cv.onpointerup = e => { y0 = null; desk.lift(at(e), far, false) }; cv.onpointercancel = () => { y0 = null; desk.lift(null, far, true) }
+  cv.addEventListener('wheel', e => { if (desk.wheel(e)) e.preventDefault() }, { passive: false }); cv.onkeydown = e => { if (e.ctrlKey || e.metaKey || e.altKey) return; const r = desk.key(e); if (r && r !== 'type') e.preventDefault() }
+}
 
 // ---------- Cameras ----------
 const pose = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 45, ox: 0, oy: 0 }, from = { p: new THREE.Vector3(), q: new THREE.Quaternion() }, to = { p: new THREE.Vector3(), q: new THREE.Quaternion() }
@@ -147,7 +169,7 @@ let locked = false, dragLook = null, noLock = false, hadLock = false
 const DRAGGING = 'Drag to look. W A S D or arrow keys to walk.'
 function hint(t) { $('ask').textContent = t; $('ask').classList.toggle('on', !!t); clearTimeout(hint.t); if (t && !(view === 'walk' && t.startsWith('Click'))) hint.t = setTimeout(() => $('ask').classList.remove('on'), 6500) }
 function askToLook() { if (view !== 'walk' || locked) return; hint(body.classList.contains('touch') ? 'Left thumb walks, right thumb looks. Tap things to use them.' : noLock ? DRAGGING : 'Click to look with the mouse. W A S D or arrow keys to walk, Esc to let go.') }
-function stopWalking() { desk?.pause(); input.releaseAll(); walker?.halt(); dragLook = null; $('stick').classList.remove('on'); canvas.classList.remove('held') }
+function stopWalking() { input.releaseAll(); walker?.halt(); dragLook = null; $('stick').classList.remove('on'); canvas.classList.remove('held') }
 // Some places (embedded previews, some browsers) refuse the mouse. Dragging works everywhere
 function refuse() { if (hadLock) { askToLook(); return } if (!noLock) { noLock = true; if (view === 'walk') hint('The mouse can\'t be held here. ' + DRAGGING) } }
 function lock() { if (noLock || modal() || locked || !canvas.requestPointerLock) { if (!canvas.requestPointerLock) refuse(); return } try { const r = canvas.requestPointerLock({ unadjustedMovement: false }); r?.catch?.(refuse) } catch { refuse() } }
@@ -200,27 +222,6 @@ function listThings() {
 }
 $('use').onclick = e => { listThings(); openDialog($('things'), e.currentTarget) }
 $('home').onclick = () => { $('things').close(); $('reset').click() }
-
-// ---------- The computer's browser ----------
-// Where the pointer meets the glass, in the tube's own units
-const lit = () => $('power').getAttribute('aria-pressed') === 'true'
-function glass(e) { if (!lit()) return null; ndc.set(e.clientX / size.w * 2 - 1, 1 - e.clientY / size.h * 2); ray.setFromCamera(ndc, eng.cam); return eng.screen.at(ray.ray, eng.live.crt.geometry, eng.room.shared.uLo.value, eng.room.shared.uHi.value) }
-function startDesk(web, url, screen, changed) {
-  web.calm = calm; web.touch = body.classList.contains('touch')
-  body.classList.add('desk'); desk = makePane({ $, web, say, screen, changed, hear: n => sound.fx(n), isTouch: () => web.touch, picture: async i => { const im = new Image(); im.src = url(`p/site-${i}.webp`); await im.decode(); return im } })
-}
-// Without 3D the browser gets a small flat screen of its own in the panel
-function flatDesk(url) {
-  const cv = Object.assign(document.createElement('canvas'), { id: 'tube', width: 1024, height: 772, tabIndex: 0 }), c = cv.getContext('2d'); if (!c) return
-  cv.setAttribute('role', 'application'); cv.setAttribute('aria-label', 'Browser screen'); cv.setAttribute('aria-describedby', 'webHelp'); c.scale(2, 2); $('webPane').prepend(cv)
-  const web = makeWeb({ canvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), seed: Date.now() }), at = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * 512, y: (e.clientY - r.top) / r.height * 386 } }
-  let t0 = 0, y0 = null, far = false; const loop = t => { if (!desk.on) { t0 = 0; return } requestAnimationFrame(loop); const dt = t0 ? Math.min(.1, (t - t0) / 1000) : 0; t0 = t; if (!modal() && !document.hidden && web.update(dt)) web.paint(c) }
-  startDesk(web, url, () => cv.focus({ preventScroll: true }), p => { if (p === 'web') requestAnimationFrame(loop) })
-  cv.onpointerdown = e => { if (e.button > 0) return; cv.setPointerCapture(e.pointerId); web.touch = e.pointerType !== 'mouse'; y0 = e.clientY; far = false; desk.press(at(e), e.clientY) }
-  cv.onpointermove = e => { if (y0 === null) { cv.style.cursor = desk.hover(at(e)) ? 'pointer' : ''; return } far ||= Math.abs(e.clientY - y0) > 6; desk.drag(at(e), e.clientY, far) }
-  cv.onpointerup = e => { y0 = null; desk.lift(at(e), far, false) }; cv.onpointercancel = () => { y0 = null; desk.lift(null, far, true) }
-  cv.addEventListener('wheel', e => { if (desk.wheel(e)) e.preventDefault() }, { passive: false }); cv.onkeydown = e => { if (e.ctrlKey || e.metaKey || e.altKey) return; const r = desk.key(e); if (r && r !== 'type') e.preventDefault() }
-}
 
 // ---------- Pointer ----------
 let held = null, pinch = null; const fingers = new Map()
@@ -315,6 +316,8 @@ function frame(now) {
   requestAnimationFrame(frame)
   if (lost || document.hidden || !eng) { last = 0; return }
   const raw = last ? (now - last) / 1000 : 1 / 60, dt = Math.min(raw, .1); last = now
+  if (desk.web.calm !== calm) { desk.web.calm = calm; desk.web.dirty = true }
+  if (modal() || view !== 'cube') desk.pause()
   if (modal()) { if (dirty <= 0) return }
   for (const [k, t] of [...tweens]) { t.t = Math.min(1, t.t + dt * 1000 / t.ms); if (t.t >= 1) tweens.delete(k); t.step(t.t); if (t.t >= 1) t.done?.(); touch() }
   if (view === 'walk' && !modal()) {
@@ -367,7 +370,7 @@ async function start() {
   if (location.hash === '#room' || location.hash === '#walk') { go(location.hash.slice(1)); tweens.delete('view'); moving = 0 }
   // Draw once behind the loading picture so the first visible frame is complete
   eng.frame(0); stats.load = performance.now() - t0; body.classList.remove('loading'); if (!calm) { eng.T.uOn.value = 0; tween('power', 1300, k => { eng.T.uOn.value = k }) }
-  window.oneCube = { stats, cube, eng, walker, sound, desk, go, use, stand, get seat() { return seatName }, get view() { return view } }
+  window.oneCube = { stats, cube, eng, walker, sound, go, use, stand, get seat() { return seatName }, get view() { return view } }
   requestAnimationFrame(frame)
 }
 start().catch(e => { console.error(e); plain('The room didn\'t load, so this is the simple version. The cube and the projects still work.') })

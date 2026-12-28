@@ -23,7 +23,7 @@ async function open({ gl = true, calm = false, touch = false, hash = '' } = {}) 
   const P = w.HTMLCanvasElement.prototype, big = new Map()
   P.getContext = function (t) {
     if (this.id === 'view') { if (!gl) return null; if (!this.gl) { this.gl = createGL(W, H, { preserveDrawingBuffer: true }, { contextType: 'webgl2' }); shim(this.gl) } return t === 'webgl2' ? this.gl : null }
-    if (!big.has(this)) { const c = createCanvas(this.width, this.height), x = c.getContext('2d'), di = x.drawImage.bind(x); x.drawImage = (i, ...a) => di(i.real || big.get(i)?.canvas || i, ...a); big.set(this, x) } return big.get(this)
+    if (!big.has(this)) { const c = createCanvas(this.width, this.height), x = c.getContext('2d'), di = x.drawImage.bind(x); x.drawImage = (i, ...a) => di(big.get(i)?.canvas || i.real || i, ...a); big.set(this, x) } return big.get(this)
   }
   P.setPointerCapture = P.releasePointerCapture = () => { }
   w.HTMLElement.prototype.setPointerCapture = () => { }
@@ -97,14 +97,14 @@ test('touch: two thumbs, cancel, tap', { skip: !ready, timeout: 200000 }, async 
 })
 test('the browser on the computer', { skip: !ready, timeout: 280000 }, async t => {
   const p = await open(), { $, d, w, key, ptr, step } = p, o = p.one; assert.ok(o, p.errors.map(String).join('\n')); await step(1.5)
-  const web = o.desk.web, form = () => $('go').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })), type = s => { $('addr').focus(); $('addr').value = s; $('addr').dispatchEvent(new w.Event('input', { bubbles: true })) }
+  const web = o.eng.desk.web, form = () => $('go').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })), type = s => { $('addr').focus(); $('addr').value = s; $('addr').dispatchEvent(new w.Event('input', { bubbles: true })) }
   // Where a point of the tube's picture is in the window
   const spot = (x, y) => { const b = o.eng.live.crt.box, v = b.min.clone().set(b.min.x + (b.max.x - b.min.x) * x / 512, b.max.y - (b.max.y - b.min.y) * y / 386, (b.min.z + b.max.z) / 2).project(o.eng.cam); return [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H] }
   const tap = (x, y) => { const q = spot(x, y); ptr('pointerdown', ...q); ptr('pointerup', ...q) }
   const net = []; for (const k of ['fetch', 'open', 'XMLHttpRequest', 'WebSocket']) w[k] = function () { net.push(k) }
   await t.test('the cube is still what starts, and a tap on the tube switches program', async () => {
-    assert.equal(o.desk.on, false); assert.equal($('webPane').hidden, true); const y = o.eng.cam.fov; tap(140, 27); await step(1); assert.equal(o.desk.on, true); assert.equal($('cubePane').hidden, true); assert.equal($('tabWeb').getAttribute('aria-selected'), 'true'); assert.ok(o.eng.cam.fov < y - 3, 'moves closer to read')
-    tap(33, 27); await step(1); assert.equal(o.desk.on, false); $('tabCube').focus(); key('ArrowRight'); assert.equal(o.desk.on, true); assert.equal(d.activeElement.id, 'tabWeb'); await step(1)
+    assert.equal(o.eng.desk.on, false); assert.equal($('webPane').hidden, true); const y = o.eng.cam.fov; tap(140, 27); await step(1); assert.equal(o.eng.desk.on, true); assert.equal($('cubePane').hidden, true); assert.equal($('tabWeb').getAttribute('aria-selected'), 'true'); assert.ok(o.eng.cam.fov < y - 3, 'moves closer to read')
+    tap(33, 27); await step(1); assert.equal(o.eng.desk.on, false); $('tabCube').focus(); key('ArrowRight'); assert.equal(o.eng.desk.on, true); assert.equal(d.activeElement.id, 'tabWeb'); await step(1)
   })
   await t.test('the link to the real site is always there', () => { const a = $('real'); assert.equal(a.href, 'https://www.prathick.pro/'); assert.equal(a.target, '_blank'); assert.equal(a.rel, 'noopener'); assert.equal(a.closest('[hidden]'), null) })
   await t.test('the shortcut on the tube opens the site, which scrolls every way', async () => {
@@ -123,8 +123,8 @@ test('the browser on the computer', { skip: !ready, timeout: 280000 }, async t =
     for (let i = 0; i < 60 && web.mode === 'run'; i++) await step(.25); assert.equal(web.mode, 'over'); assert.match($('webNote').textContent, /You bumped into .* Score \d+, best \d+\./); await step(.6); key('Space'); assert.equal(web.mode, 'run'); key('Space', true)
   })
   await t.test('looking away pauses it; Escape leaves the game, then the browser', async () => {
-    w.dispatchEvent(new w.Event('blur')); assert.equal(web.mode, 'pause'); const x = web.game.dist; await step(.5); assert.equal(web.game.dist, x); $('hop').click(); assert.equal(web.mode, 'run'); await wait(200); $('projects').click(); assert.equal(web.mode, 'pause'); $('showcase').close(); p.view.focus()
-    key('Escape'); assert.equal(web.mode, 'ready'); assert.equal(o.desk.on, true); key('Escape'); assert.equal(o.desk.on, false); assert.equal(d.body.dataset.view, 'cube'); $('cw').click(); await step(.8); assert.equal(o.cube.preview, 'F')
+    w.dispatchEvent(new w.Event('blur')); assert.equal(web.mode, 'pause'); const x = web.game.dist; await step(.5); assert.equal(web.game.dist, x); $('hop').click(); assert.equal(web.mode, 'run'); await wait(200); $('projects').click(); await step(.1); assert.equal(web.mode, 'pause'); $('showcase').close(); p.view.focus()
+    key('Escape'); assert.equal(web.mode, 'ready'); assert.equal(o.eng.desk.on, true); key('Escape'); assert.equal(o.eng.desk.on, false); assert.equal(d.body.dataset.view, 'cube'); $('cw').click(); await step(.8); assert.equal(o.cube.preview, 'F')
   })
   await t.test('a finger hops, a swipe down tucks', async () => {
     $('tabWeb').click(); await step(1); type('nowhere.example'); form(); await step(.2); const f = { pointerId: 5, pointerType: 'touch' }; ptr('pointerdown', 60, 90, f); assert.equal(web.mode, 'run'); assert.equal(web.keys.hop, true); ptr('pointerup', 60, 90, f); assert.equal(web.keys.hop, false); ptr('pointerdown', 60, 60, f); ptr('pointermove', 60, 95, f); assert.equal(web.keys.tuck, true); ptr('pointercancel', 60, 95, f); assert.equal(web.keys.tuck, false)
