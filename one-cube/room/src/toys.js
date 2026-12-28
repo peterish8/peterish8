@@ -136,6 +136,12 @@ camera() { s.photo = true; s.blink = 1.6; return { fx: 'shutter', photo: true, s
   // The pieces that move. Whatever the model lacks is simply not there
   const play = makePlay({ room, live, liveMat, meta, S, T }); things.push(...play.things)
   for (const k in play.act) act[k] = (now, c) => play.act[k](c)
+  // How far the arm has to turn for its needle to stand a given way from the middle of the record
+  const armTo = (() => {
+    if (!moves.mvArm || !P.mvPlatter) return () => 0
+    const A = P.mvArm, C = P.mvPlatter, tip = play.part('mvArm').pts.reduce((b, p) => { const l = Math.hypot(p[0] - A.x, p[2] - A.z); return l > b.l ? { l, p } : b }, { l: 0 }), l = tip.l, d = Math.hypot(C.x - A.x, C.z - A.z), turn = (x, z) => Math.atan2(-(z), x), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), rest = wrap(turn(tip.p[0] - A.x, tip.p[2] - A.z) - turn(C.x - A.x, C.z - A.z))
+    return r => Math.sign(rest) * Math.acos(Math.max(-1, Math.min(1, (d * d + l * l - r * r) / (2 * d * l)))) - rest
+  })(), armOut = armTo(.142), armIn = armTo(.062)
   const still = { p: [0, 1.6, 0], f: [0, 0, -1] }
   // What each counted thing looks like right now, as a short text. Tests and the plain list read this
   const reads = { record: () => s.play, arcade: () => playing, cards: () => s.card === null ? 'back' : 'card ' + s.card, timer: () => s.timer.on ? 'running' : 'stopped at ' + Math.round(s.timer.last), drawer: () => !!s.wantDrawer, camera: () => s.photo, clock: () => s.h12, plant: () => s.leaf > 0, door: () => s.knob > 0, switch: () => S.lamps > .5, blinds: () => S.closed > .5, screen: () => S.screen > .5 }
@@ -153,7 +159,7 @@ camera() { s.photo = true; s.blink = 1.6; return { fx: 'shutter', photo: true, s
       s.drawer = near(s.drawer, s.wantDrawer, k(6)); pose('mvDrawer', P.mvDrawer, X, 0, 0, 0, .185 * s.drawer)
       // Arm over, then down the side of the record in about four minutes
       s.arm = calm ? +s.play : Math.max(0, Math.min(1, s.arm + (s.play ? 1 : -1) * dt / 1.3)); s.speed = near(s.speed, s.play ? 1 : 0, k(2.2)); s.played = s.play ? Math.min(1, s.played + dt / 240) : s.arm ? s.played : 0; if (!calm) s.spin = (s.spin - dt * 3.49 * s.speed) % 6.28318
-      pose('mvPlatter', P.mvPlatter, Y, s.spin); pose('mvArm', P.mvArm, Y, -ease(s.arm) * (.366 + .35 * s.played), 0, Math.sin(Math.PI * s.arm) * .008); deck.value = near(deck.value, s.play ? 1 : 0, k(9))
+      pose('mvPlatter', P.mvPlatter, Y, s.spin); pose('mvArm', P.mvArm, Y, ease(s.arm) * (armOut + (armIn - armOut) * s.played), 0, Math.sin(Math.PI * s.arm) * .008); deck.value = near(deck.value, s.play ? 1 : 0, k(9))
       s.knob = Math.max(0, s.knob - dt / .55); pose('mvKnob', P.mvKnob, Z, calm ? 0 : .75 * Math.sin(s.knob * 9.42) * s.knob)
       s.sw = near(s.sw, S.lamps > .5 ? 1 : 0, k(22)); pose('mvSwitch', P.mvSwitch, X, (.5 - s.sw) * .34)
 // Brushed leaves shake quickly and settle; the fan and the open window keep them stirring

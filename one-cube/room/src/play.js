@@ -414,7 +414,7 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
 
   // ---- Air: the fan and the open window stir the curtains and leaves
   const api = Object.assign(api_, {
-    things, act, queue, levels, world, bodies, held, dust,
+    part, things, act, queue, levels, world, bodies, held, dust,
     read: n => reads[n]?.(), get busy() { return !!held.name || !!P.n || world.awake || Object.values(bodies).some(b => b.fly || b.squash && !b.squash.still) || busy.some(f => f()) },
     throwHeld: c => release(c, false), dropHeld: c => release(c, true),
     // Put every single thing back where the room had it

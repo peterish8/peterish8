@@ -87,3 +87,7 @@ test('motion off: nothing keeps moving by itself, and thrown things land at once
 test('tidy puts every piece back exactly', () => {
   const F = fake(); run(F, .05); const all = () => Object.keys(F.moves).filter(t => !/Alarm|Hour|Minute/.test(t)).map(t => at(F, t)), a = all(); for (const c of NEW) { const r = F.toys.act[c.name](0, ctx()); if (r.hold) F.toys.play.throwHeld(ctx()) } run(F, 2); F.toys.tidy(); run(F, 6); const b = all(); a.forEach((x, i) => { const p = x.split(','), q = b[i].split(','); assert.ok(p.every((v, k) => Math.abs(v - q[k]) < .002), Object.keys(F.moves)[i] + '\n' + x + '\n' + b[i]) })
 })
+test('the needle comes down on the outer groove, whichever side the arm is on', () => {
+  const F = fake(), C = F.toys.play.part('mvPlatter').at, pts = F.toys.play.part('mvArm').pts, A = F.toys.play.part('mvArm').at, tip = pts.reduce((b, p) => Math.hypot(p[0] - A[0], p[2] - A[2]) > Math.hypot(b[0] - A[0], b[2] - A[2]) ? p : b), r = () => { const v = new THREE.Vector3(...tip).applyMatrix4(F.moves.mvArm.value); return Math.hypot(v.x - C[0], v.z - C[2]) }
+  run(F, .1); const rest = r(); F.toys.act.record(); run(F, 2); assert.ok(Math.abs(r() - .142) < .003, String(r())); assert.ok(rest > .15, 'rests clear of the record ' + rest); F.toys.act.record(); run(F, 2); assert.ok(Math.abs(r() - rest) < .001)
+})
