@@ -81,7 +81,7 @@ def front(x, y, z, w, h, r=0, depth=.006, lip=.0006, n=2):
 
 def side(s, x, y, z, w, h, r=0, depth=.006, lip=.0006, n=2):
     """A hole in a cheek: w along y, h up. s is the side."""
-    return hole((x, y, z), *((AZ, AY, h, w) if s < 0 else (AY, AZ, w, h)), r, depth, lip, n)
+    return hole((x, y, z), *((AY, AZ, w, h) if s < 0 else (AZ, AY, h, w)), r, depth, lip, n)
 
 
 def above(x, y, z, w, h, r=0, depth=.006, lip=.0006, n=2):
