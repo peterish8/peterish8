@@ -435,10 +435,10 @@ WORDS = ['LOW TIDE', 'NIGHT BUS', 'TIN ROOF', 'SLOW CLOCKS', 'NINE SUNS', 'PAPER
 for i in range(14):
     im, d = new(8, 344, '#f2ece0'); dark = i % 4 != 3
     k = ['#2b2a28', '#6d2a1c', '#1d4a50', '#3b3327'][i % 4]
-    if i % 5 == 1: d.rectangle([0, 0, 16, 120], fill='#c9bfae')
-    if i % 5 == 3: d.rectangle([0, 560, 16, 688], fill='#a99f90')
+    if i % 5 == 1: d.rectangle([0, 0, 16, 30 + i * 9], fill='#c9bfae')
+    if i % 5 == 3: d.rectangle([0, 640 - i * 11, 16, 688], fill='#a99f90')
     b = Image.new('L', (420, 14), 0); e = ImageDraw.Draw(b); e.text((0, 7), WORDS[i], font=ft('SemiBold', 12), fill=255, anchor='lm'); e.text((300, 7), f'ONE {100 + i * 17}', font=ft('Medium', 10), fill=255, anchor='lm')
-    b = b.rotate(-90, expand=True); im.paste(Image.new('RGB', b.size, k), (1, 130), b)
+    b = b.rotate(-90, expand=True); im.paste(Image.new('RGB', b.size, k), (1, 40 + (i * 53) % 210), b)
     a = np.asarray(done(im)).astype(float); t = np.linspace(0, 1, 344)
     rub = np.maximum(np.exp(-t / .012), np.exp(-(1 - t) / .012))[:, None] * .5 + (cloud(8, 344, 1.4, 50 + i) > .80) * .35
     put2(f'lp{i}', mixin(Image.fromarray(a.astype('uint8')), '#d9cdb6', rub), 905 + i * 8 + (i // 14), 542)

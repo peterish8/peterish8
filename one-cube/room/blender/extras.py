@@ -242,7 +242,7 @@ def arcade(solid):
     # Glass over the tube: its polished edge and the clips that hold it
     a, b = Vector((0, .585, .990)), Vector((0, .440, 1.362)); d = (b - a).normalized(); nrm = Vector((0, d.z, -d.y)); G = axes(X, d.cross(X), d, a.lerp(b, .5) + nrm * .0010)
     for s in (-1, 1):
-        block('glassEdge', (.0022, .0046, .374), (s * .2755, -.0024, 0), 'gloss', .04, .0006, parent=G, tint='#5fa89c'); block('glassTop', (.553, .0046, .0022), (0, -.0024, s * .1860), 'gloss', .05, .0006, parent=G, tint='#5fa89c')
+        block('glassEdge', (.0022, .0046, .374), (s * .2755, -.0024, 0), 'gloss', .04, .0006, parent=G, tint='#2a514c'); block('glassTop', (.553, .0046, .0022), (0, -.0024, s * .1860), 'gloss', .05, .0006, parent=G, tint='#2a514c')
         for z_ in (-.12, .12):
             block('glassClip', (.016, .0030, .024), (s * .2715, -.0062, z_), 'steel', .02, .0008, parent=G); screw(G @ Matrix.Translation((s * .2735, -.0078, z_)) @ Matrix.Rotation(math.pi / 2, 4, 'X'), .0030)
     # Carriage bolts through the sides, knocks in the edge trim, feet

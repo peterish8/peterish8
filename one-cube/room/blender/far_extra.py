@@ -31,7 +31,10 @@ def cuts(bm, step):
 
 def block(name, size, loc, mat, step=.08, bev=.0015, seg=1, rot=(0, 0, 0), **k):
     k.setdefault('bake', 'V')
-    return make(name, cuts(cube(*size, bev, seg), step), mat, loc, rot, **k)
+    o = make(name, cuts(cube(*size, bev, seg), step), mat, loc, rot, **k)
+    if mat == 'steel':          # brushed lines at the scale of a small part
+        for q in o.data.uv_layers['uv0'].data: q.uv = (q.uv[0] * .6, q.uv[1] * 3.4)
+    return o
 
 
 def recolour(o, f):
@@ -133,7 +136,7 @@ def along(x, z=None, at=(0, 0, 0)):
     return q
 
 
-def ribbon(name, pts, side, mat, uv=None, tile=1, **k):
+def ribbon(name, pts, side, mat, uv=None, tile=1, weave=2.2, **k):
     """A flat strip along pts. side gives the half width vector at each point. uv repeats every `tile` steps."""
     bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0'); run = 0
     for i in range(len(pts) - 1):
@@ -142,7 +145,7 @@ def ribbon(name, pts, side, mat, uv=None, tile=1, **k):
         if uv:
             u0, u1 = (i % tile) / tile, (i % tile + 1) / tile; q = [(uv[0] + (uv[2] - uv[0]) * a_, uv[1] + (uv[3] - uv[1]) * b_) for a_, b_ in ((u0, 0), (u1, 0), (u1, 1), (u0, 1))]
         else:
-            q = [(run, 0), (run + d, 0), (run + d, sb.length * 2), (run, sa.length * 2)]
+            q = [(run * weave, 0), ((run + d) * weave, 0), ((run + d) * weave, sb.length * 2 * weave), (run * weave, sa.length * 2 * weave)]
         for lp, t in zip(f.loops, q): lp[l].uv = t
         run += d
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6); bm.normal_update(); k.setdefault('bake', 'V')
@@ -167,6 +170,8 @@ class Garment:
         self.piece, self.tri = cloth(name, 'piece'), cloth(name, 'tri'); self.tp = self.piece[self.tri].max(1)
         self.find = {}
         a, b, c = (self.co[self.tri[:, i]] for i in range(3)); self.fn = np.cross(b - a, c - a)
+        if self.fn[self.tp == 1][:, 1].sum() < 0:      # the front looks into the room
+            self.tri, self.fn = self.tri[:, ::-1], -self.fn
     def part(self, k):
         if k not in self.find:
             T = self.tri[self.tp == k]; n = np.zeros_like(self.co)
@@ -183,12 +188,12 @@ class Garment:
         m = np.minimum(np.minimum(w1, w2), 1 - w1 - w2); i = int(np.argmax(m)); w = np.array([1 - w1[i] - w2[i], w1[i], w2[i]])
         q, nn = w @ self.co[T[i]], w @ n[T[i]]; nn = V3(nn).normalized()
         return V3(q) + nn * off, nn
-    def mesh(self, name, ks, mat, thick=0, **k):
+    def mesh(self, name, ks, mat, thick=0, weave=1, **k):
         T = self.tri[np.isin(self.tp, ks)]; use, inv = np.unique(T, return_inverse=True); inv = inv.reshape(-1, 3)
         bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0'); vs = [bm.verts.new(p) for p in self.co[use]]; uv = self.uv[use]
         for t in inv:
             f = bm.faces.new([vs[i] for i in t])
-            for lp, i in zip(f.loops, t): lp[l].uv = uv[i]
+            for lp, i in zip(f.loops, t): lp[l].uv = uv[i] * weave
         bm.normal_update()
         o = make(name, bm, mat, uv=None, recalc=False, bake='V', smooth=80, **k)
         if thick:
@@ -208,11 +213,11 @@ class Garment:
         for a, b in zip(g, g[1:]):
             for i in range(nu + 2):
                 q = [a[i], a[i + 1], b[i + 1], b[i]]; f = bm.faces.new([x[0] for x in q])
-                for lp, x in zip(f.loops, q): lp[l].uv = x[1]
+                for lp, x in zip(f.loops, q): lp[l].uv = x[1] * 2.6
         bm.normal_update(); mid = self.at(k, o + u * .5 + v * .5)[1]
         if sum(f.normal.dot(mid) * f.calc_area() for f in bm.faces) < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
         return make(name, bm, mat, uv=None, recalc=False, bake='V', smooth=70, **kw)
-    def seam(self, k, path, w, off, mat='print2', uv=None, step=.0165, tile=8, **kw):
+    def seam(self, k, path, w, off, mat='print2', uv=None, step=.0125, tile=8, **kw):
         """A line of stitching along a path on the pattern."""
         P = [np.array(p, float) for p in path]; L = [np.linalg.norm(b - a) for a, b in zip(P, P[1:])]; n = max(1, round(sum(L) / step)); pts, sd = [], []
         for i in range(n + 1):
@@ -236,7 +241,7 @@ class Garment:
         for i, (a, b) in enumerate(zip(rows, rows[1:])):
             for j in range(6):
                 f = bm.faces.new((a[j], a[j + 1], b[j + 1], b[j]))
-                for lp, (x, y) in zip(f.loops, ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))): lp[l].uv = (x * .016, run[y])
+                for lp, (x, y) in zip(f.loops, ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))): lp[l].uv = (x * .042, run[y] * 2.6)
         bm.normal_update(); mid = self.at(k, P[0] + np.array(w) * .5)[1]
         if sum(f.normal.dot(mid) for f in list(bm.faces)[1:3]) < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
         make('hem', bm, mat, uv=None, recalc=False, bake='V', smooth=70, **kw)
@@ -246,28 +251,28 @@ def jacket(x, zpeg):
     from room import P
     G = Garment('jacket', (x, FRONT, zpeg - .056)); C, DK, CORD = '#b98a50', '#a87a43', '#5d3822'
     # Sun has taken the shoulders a shade paler, hands have darkened the pockets and the front edge
-    o = G.mesh('jacket', (0, 1, 2), 'cloth', tint=C)
+    o = G.mesh('jacket', (0, 1, 2), 'cloth', weave=2.6, tint=C)
     n_ = lambda p, s: noise.noise(V3((p.x, p.y, p.z)) * s)
     recolour(o, lambda p, n: .90 + .10 * max(0, n.z) + .07 * n_(p, 9) + .05 * n_(p, 34))
     collar(G, CORD)
     # The back seen through the open front, and the hanger loop with its woven label
-    ST = P['stitch']
+    ST, TH = P['stitch'], '#94703f'
     for s, k in ((1, 1), (-1, 2)):
         m = lambda q: [(s * a, b) for a, b in q]
         G.hem(k, m([(-.0215, .002), (-.0215, .612)]), (s * .024, 0), .0016, 'cloth', tint=DK)
         G.hem(k, m([(-.0215, .001), (.288, .001)]), (0, .022), .0013, 'cloth', tint=DK)
         G.hem(k, m([(.558, .233), (.4535, .152)]), (-s * .0235, .0305), .0014, 'cloth', tint=DK)
         for q in ([(.232, .670), (.250, .600), (.264, .520), (.277, .434)], [(.215, .664), (.090, .706)], [(.225, .600), (.10, .600), (.016, .600)]):
-            G.seam(k, m(q), .0085, .0011, uv=ST, tint=C)
-        G.seam(k, m([(-.004, .010), (-.004, .605)]), .0075, .0024, uv=ST, tint=DK)
+            G.seam(k, m(q), .0085, .0021, uv=ST, tint=TH)
+        G.seam(k, m([(-.004, .010), (-.004, .605)]), .0075, .0024, uv=ST, tint=TH)
         # Hand pocket with its flap, and a pen pocket on one side only
         for (x0, z0, pw, ph) in ((.052, .062, .165, .185),) + (((.070, .420, .115, .125),) if k == 2 else ()):
             G.patch('pocket', k, (s * x0, z0), (s * pw, 0), (0, ph), 12 if pw > .15 else 8, 12 if ph > .15 else 9, .0036, 'cloth', lambda a, b: (a, b), tint=C)
             i = .006
-            G.seam(k, m([(x0 + i, z0 + ph - .02), (x0 + i, z0 + i), (x0 + pw - i, z0 + i), (x0 + pw - i, z0 + ph - .02)]), .0075, .0044, uv=ST, tint=C)
+            G.seam(k, m([(x0 + i, z0 + ph - .02), (x0 + i, z0 + i), (x0 + pw - i, z0 + i), (x0 + pw - i, z0 + ph - .02)]), .0075, .0044, uv=ST, tint=TH)
             fh = .062 if pw > .15 else .046
             G.patch('flap', k, (s * (x0 - .003), z0 + ph - fh + .012), (s * (pw + .006), 0), (0, fh), 12 if pw > .15 else 8, 4, .0072, 'cloth', lambda a, b: (a, b - (1 - b) * .20 * (1 - abs(2 * a - 1))), tint=DK)
-            G.seam(k, m([(x0 + i, z0 + ph + .004), (x0 + pw - i, z0 + ph + .004)]), .0075, .0082, uv=ST, tint=DK)
+            G.seam(k, m([(x0 + i, z0 + ph + .004), (x0 + pw - i, z0 + ph + .004)]), .0075, .0082, uv=ST, tint=TH)
             if k == 2: button(*G.at(k, (s * (x0 + pw / 2), z0 + ph - fh + .016), .0074), .0072)
     for z in (.06, .18, .30, .42, .54):
         button(*G.at(2, (0, z), .0020), .0095)
@@ -290,7 +295,7 @@ def collar(G, tint):
         s = math.copysign(1, p[0]); q = q + np.array([s * .55, .25]) * max(0, f - .55) / .45; q = q / np.linalg.norm(q)
         w = .050 + .020 * max(0, (f - .6) / .4) ** 1.2
         P0, N = G.at(k, p); P1, N1 = G.at(k, p + q * .018); U = (P0 - P1).normalized()
-        r = [P0 - N * .0015 - U * .010, P0 - N * .0010 + U * .006, P0 + U * .017 + N * .0020, P0 + U * .0215 + N * .0060, P0 + U * .0190 + N * .0112, P0 + U * .0100 + N * .0145]
+        r = [P0 - N * .0045 - U * .012, P0 - N * .0040 + U * .004, P0 + U * .017 - N * .0005, P0 + U * .0215 + N * .0060, P0 + U * .0190 + N * .0112, P0 + U * .0100 + N * .0145]
         r += [G.at(k, p + q * w * t, h)[0] for t, h in ((.10, .0150), (.30, .0125), (.52, .0105), (.76, .0092), (1, .0086))]; rows.append(r)
     A = np.array([[list(q) for q in r] for r in rows])
     for _ in range(3): A[1:-1] = (A[:-2] + 2 * A[1:-1] + A[2:]) / 4
@@ -300,7 +305,7 @@ def collar(G, tint):
     for i in range(len(g) - 1):
         for j in range(10):
             f = bm.faces.new((g[i][j], g[i + 1][j], g[i + 1][j + 1], g[i][j + 1]))
-            for lp, (x, y) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))): lp[l].uv = (run[x], wd[y])
+            for lp, (x, y) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))): lp[l].uv = (run[x] * 2, wd[y] * 2)
     bm.normal_update()
     if sum((f.normal.y for f in bm.faces if f.verts[0].index % 1 == 0 and f.calc_center_median().y > FRONT + .07)) < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
     o = make('collar', bm, 'cloth', uv=None, recalc=False, bake='V', smooth=80, tint=tint)
@@ -323,8 +328,8 @@ def tote(x, zpeg):
     for q in l: q.uv = (u0 + (u1 - u0) * q.uv[0], v0 + (v1 - v0) * q.uv[1])
     n_ = lambda p, s: noise.noise(p * s)
     recolour(f, lambda p, n: (.93 + .07 * n_(p, 12), .92 + .07 * n_(p, 12), .89 + .08 * n_(p, 12)))
-    b = G.mesh('toteBack', (0,), 'cloth', tint='#e2d5b9')
-    s = G.mesh('toteStrap', (2, 3), 'cloth', .0022, tint='#d9c9a6')
+    b = G.mesh('toteBack', (0,), 'cloth', weave=.7, tint='#e2d5b9')
+    s = G.mesh('toteStrap', (2, 3), 'cloth', .0022, 2.2, tint='#d9c9a6')
     # Boxes of stitching where the straps are sewn on, and a turned top edge
     for u in (.24, .76):
         a = [(u - .04, .885), (u + .04, .885), (u + .04, .965), (u - .04, .965), (u - .04, .885)]
@@ -360,13 +365,13 @@ def cap(x, zpeg):
                 t = 2 * math.pi * (i + .5) / n; t = min(t, 2 * math.pi - t)
                 if j < 4 and abs(t) < .42 * math.sqrt(1 - (j / 4) ** 2 + 1e-9): continue      # the gap over the strap
                 q = (i + 1) % n; f = bm.faces.new((g[j][i], g[j + 1][i], g[j + 1][q], g[j][q]) if off == 0 else (g[j][i], g[j][q], g[j + 1][q], g[j + 1][i]))
-                for lp, (u, v) in zip(f.loops, ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)) if off == 0 else ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))): lp[l].uv = (u / n * .56, v / m * .15)
+                for lp, (u, v) in zip(f.loops, ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j)) if off == 0 else ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))): lp[l].uv = (u / n * 1.5, v / m * .40)
         bm.normal_update(); make('cap', bm, 'cloth', parent=A, uv=None, recalc=False, smooth=60, tint=tint, **k)
     for i in range(6):
         t = (i + .0) * math.pi / 3
         pts = [dome(t, q / 14 * .97, .0008) for q in range(4 if i == 0 else 0, 15)]
         sd = V3((math.cos(t), -math.sin(t), 0)) * .0045
-        ribbon('capSeam', pts, [sd] * len(pts), 'print2', P['stitch'], 8, parent=A, tint=C, **k)
+        ribbon('capSeam', pts, [sd] * len(pts), 'print2', P['stitch'], 8, parent=A, tint='#a04a2a', **k)
         lathe('capEye', [(.0018, .0002), (.0038, .0008), (.0042, 0)], 'cloth', (0, 0, 0), 10, parent=A @ along(dome(t + .52, .62) - V3((0, 0, .02)), at=dome(t + .52, .62, .0006)), tint=B, **k)
     lathe('capButton', [(0, .0055), (.005, .0048), (.0082, .002), (.0085, -.002)], 'cloth', (0, 0, h - .0008), 16, parent=A, tint=B, **k)
     # Sweatband rolled over the rim, the strap and its slider
@@ -389,7 +394,7 @@ def cap(x, zpeg):
         for j in range(mb):
             for i in range(nb):
                 q = (g[j][i], g[j][i + 1], g[j + 1][i + 1], g[j + 1][i]); f = bm.faces.new(q if w else q[::-1])
-                for lp in f.loops: lp[l].uv = (lp.vert.co.x, lp.vert.co.y)
+                for lp in f.loops: lp[l].uv = (lp.vert.co.x * 2.6, lp.vert.co.y * 2.6)
     ring = lambda g: [g[j][0] for j in range(mb + 1)] + [g[mb][i] for i in range(1, nb)] + [g[j][nb] for j in range(mb, -1, -1)]
     for (p, q), (r, s) in zip(zip(ring(gs[0]), ring(gs[0])[1:]), zip(ring(gs[1]), ring(gs[1])[1:])):
         try: bm.faces.new((p, r, s, q))
@@ -397,7 +402,7 @@ def cap(x, zpeg):
     make('capBrim', bm, 'cloth', parent=A, uv=None, smooth=50, tint=C, **k)
     for v in (.30, .50, .70, .90):
         pts = [brim(.06 + .88 * i / 24, v, .0018) for i in range(25)]
-        ribbon('capRow', pts, [(brim(.06 + .88 * i / 24, v + .06, .0018) - brim(.06 + .88 * i / 24, v - .02, .0018)).normalized() * .0022 for i in range(25)], 'print2', P['stitch'], 6, parent=A, tint=C, **k)
+        ribbon('capRow', pts, [(brim(.06 + .88 * i / 24, v + .06, .0018) - brim(.06 + .88 * i / 24, v - .02, .0018)).normalized() * .0022 for i in range(25)], 'print2', P['stitch'], 6, parent=A, tint='#a04a2a', **k)
     # A sewn patch on the front
     u0, v0, u1, v1 = P['patch']; bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0')
     g = [[bm.verts.new(dome(math.pi + (i / 6 - .5) * .72, .16 + .30 * j / 4, .0016)) for i in range(7)] for j in range(5)]
@@ -417,8 +422,8 @@ def shoe(M, side, seed, C='#a8432a'):
     from room import P
     k = dict(parent=M, bake='V'); L = .282; r = random.Random(seed)
     def half(t):
-        w = .0335 + .0125 * math.sin(math.pi * min(1, max(0, t * .98 + .06))) ** 1.4 + .0095 * math.exp(-((t - .70) / .20) ** 2)
-        e = (1 - abs(2 * t - 1) ** (6 if t < .5 else 4.2)) ** (.5 if t < .5 else .56)
+        w = .0325 + .0120 * math.sin(math.pi * min(1, max(0, t * .98 + .06))) ** 1.4 + .0095 * math.exp(-((t - .70) / .20) ** 2)
+        e = (1 - abs(2 * t - 1) ** (6.5 if t < .5 else 7.5)) ** .5
         return w * e
     mid = lambda t: side * (.0055 * math.sin(math.pi * t) - .013 * max(0, t - .55) ** 1.3 * 2)
     def top(t):
@@ -439,8 +444,8 @@ def shoe(M, side, seed, C='#a8432a'):
         lim = math.pi / 2 if g <= 0 else math.acos(min(1, (g / max(w, 1e-6))) ** (1 / .74))
         e = a * lim; cr = .0016 * math.exp(-((t - .72) / .012) ** 2) * math.sin(e) - .0013 * math.exp(-((t - .69) / .014) ** 2) * math.sin(e) + .0014 * math.exp(-((t - .755) / .010) ** 2) * math.sin(e)
         n = .0010 * noise.noise(V3((t * 14, a * 3, seed + s)))
-        return V3((mid(t) + s * (w + n) * math.cos(e) ** .74, (t - .5) * L, z0 + (H_ - z0) * math.sin(e) ** (.80 if t < .45 else .70) + (cr + n) * (t > .4)))
-    ts = [0, .006, .02, .045, .08, .13, .18, .24, .30, .36, .415, .45, .47, .505, .54, .575, .61, .645, .665, .69, .71, .73, .755, .78, .81, .85, .89, .925, .955, .978, .993, 1]
+        return V3((mid(t) + s * (w + n) * math.cos(e) ** .74, (t - .5) * (L + 2 * off), z0 + (H_ - z0) * math.sin(e) ** (.80 if t < .45 else .70) + (cr + n) * (t > .4)))
+    ts = [0, .004, .016, .040, .08, .13, .18, .24, .30, .36, .415, .45, .47, .505, .54, .575, .61, .645, .665, .69, .71, .73, .755, .78, .81, .85, .89, .925, .955, .978, .991, .9975, 1]
     m = 9
     bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0')
     for s in (-1, 1):
@@ -448,7 +453,7 @@ def shoe(M, side, seed, C='#a8432a'):
         for i in range(len(ts) - 1):
             for j in range(m):
                 q = (g[i][j], g[i + 1][j], g[i + 1][j + 1], g[i][j + 1]); f = bm.faces.new(q if s > 0 else q[::-1])
-                for lp in f.loops: lp[l].uv = (lp.vert.co.y, lp.vert.co.z + abs(lp.vert.co.x))
+                for lp in f.loops: lp[l].uv = (lp.vert.co.y * 2.4, (lp.vert.co.z + abs(lp.vert.co.x)) * 2.4)
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.00005); bm.normal_update()
     o = make('shoe', bm, 'cloth', uv=None, recalc=False, smooth=60, tint=C, **k)
     md = o.modifiers.new('s', 'SOLIDIFY'); md.thickness = .0032; md.offset = -1; apply(o); paint(o.data, C); normals(o.data, 60)
@@ -477,8 +482,8 @@ def shoe(M, side, seed, C='#a8432a'):
     o = band([(.0005, .0004), (.0035, .0010), (.0050, .0035), (.0052, .0185), (.0048, .0275), (.0036, .0300), (.0005, .0302)], '#efe4cd')
     z0 = M.translation.z; recolour(o, lambda p, n: .72 + .28 * min(1, max(0, (p.z - z0) / .024)) + .10 * noise.noise(p * 60))
     band([(.0053, .0205), (.0058, .0208), (.0058, .0228), (.0053, .0231)], '#a8432a', 'gloss', 'foxLine', False)
-    bm = bmesh.new(); tc = [.775, .79, .81, .84, .87, .90, .93, .957, .978, .993, .9996]
-    g = [[bm.verts.new(sec(t, s * j / 7, .0016 if i else .0002)) for s, jj in ((1, range(0, 8)), (-1, range(6, -1, -1))) for j in jj] for i, t in enumerate(tc)]
+    bm = bmesh.new(); tc = [.775, .79, .81, .84, .87, .90, .93, .957, .978, .991, .9975, .9998]
+    g = [[bm.verts.new(sec(t, s * j / 7, .0019 if i else .0002)) for s, jj in ((1, range(0, 8)), (-1, range(6, -1, -1))) for j in jj] for i, t in enumerate(tc)]
     for a, b in zip(g, g[1:]):
         for i in range(14): bm.faces.new((a[i], b[i], b[i + 1], a[i + 1]))
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.00005); bm.normal_update()
@@ -537,8 +542,14 @@ def skateboard(x):
     def worn(p, n):
         q = IS @ p; e = noise.noise(V3((q.x * 9, q.z * 40, 2))) + .6 * noise.noise(V3((q.x * 30, q.z * 95, 5)))
         a = math.exp(-((q.z - .40) / .10) ** 2) * .9 + math.exp(-((q.z - .10) / .05) ** 2) + math.exp(-((q.z - .71) / .05) ** 2) * .8
-        c = max(0, min(1, (a + e * .9 - .75) * 2.2)); return tuple(1 - c * w for w in (.10, .34, .52))
+        c = .45 * max(0, min(1, (a + e * .9 - .75) * 2.2)); return tuple(1 - c * w for w in (.10, .34, .52))
     recolour(deck(.0056, True, 'print2', P['skate']), worn)
+    q = random.Random(9); bm = bmesh.new()
+    for i in range(64):
+        z = q.choice((q.gauss(.40, .055), q.gauss(.40, .055), q.gauss(.085, .022), q.gauss(.725, .02))); z = min(.77, max(.03, z)); a0 = q.uniform(-.9, .7); a1 = min(.92, a0 + q.uniform(.08, .7)); sl = q.gauss(0, .010); wd = q.uniform(.00025, .0011)
+        p = [at((z + sl * f) / L, a0 + (a1 - a0) * f, .0060) for f in (0, .33, .66, 1)]
+        for (a, b), (u, v) in zip(zip(p, p[1:]), ((.2, 1), (1, .8), (.8, .1))): bm.faces.new([bm.verts.new(x) for x in (a - V3((0, 0, wd * u)), b - V3((0, 0, wd * v)), b + V3((0, 0, wd * v)), a + V3((0, 0, wd * u)))][::-1])
+    bm.normal_update(); make('slide', bm, 'honey', parent=S, recalc=False, tint='#f0d2a4', **k)
     def grit(p, n):
         q = IS @ p; a = math.exp(-((q.z - .66) / .09) ** 2 - (q.x / .08) ** 2) + math.exp(-((q.z - .12) / .07) ** 2 - (q.x / .08) ** 2); return 1 + .9 * a + .3 * noise.noise(q * 20)
     recolour(deck(-.0056, False, 'rug', None, tint='#1b1b1c'), grit)
@@ -606,7 +617,7 @@ def football(c, r, live='mvBallKick'):
     M = T_(*c) @ Euler((.5, .3, .9)).to_matrix().to_4x4()
     for c_, bm in by.items():
         bm.normal_update()
-        o = make('football', bm, 'gloss', parent=M, recalc=False, bake='V', live=live, smooth=60, tint=('#1f6468', '#ece0c6', '#d2632f', '#1d2b30')[c_])
+        o = make('football', bm, 'gloss', parent=M, recalc=False, bake='V', live=live, smooth=60, tint=('#23797d', '#eee2c8', '#d2632f', '#e0a03a')[c_])
         recolour(o, lambda p, n: .86 + .20 * noise.noise((p - V3(c)) * 24))
     pivot(live, c)
 
@@ -707,7 +718,7 @@ def fabric_bin(M, w, d, h, tint, tagRect=None, **k):
     for a, b in zip(rows, rows[1:]):
         for i in range(s):
             q = (i + 1) % s; f = bm.faces.new((a[i], a[q], b[q], b[i]))
-            for lp in f.loops: c = lp.vert.co; lp[l].uv = (c.x + c.y, c.z)
+            for lp in f.loops: c = lp.vert.co; lp[l].uv = ((c.x + c.y) * 1.7, c.z * 1.7)
     for i in range(s):
         q = (i + 1) % s; f = bm.faces.new((inn[-1][i], inn[-1][q], rr[q], rr[i]))
         for lp in f.loops: lp[l].uv = lp.vert.co.xy
@@ -741,7 +752,7 @@ def in_storage(cell, cy, c, d, h, solid):
     z0, z1 = cell(0, 0)[1], cell(0, 1)[1]
     spines([(w0[0], w1[0], z0, 0), (w0[1], w1[1] - .075, z0, .055), (w0[3], w1[3] - .012, z1, .035)], y1, r, P)
     # One left half out, as if someone had been called away
-    sleeve(T_(w1[1] - .045, y1 - .060, z0 + .001) @ R_(math.radians(-90 + 1.5), 'Z') @ R_(0, 'X'), 'sleeve2', P, back='#e6d9bf')
+    sleeve(T_(w1[1] - .040, y1 - .010, z0 + .0012) @ R_(math.radians(-90 + 4), 'Z') @ R_(-.05, 'X'), 'sleeve2', P, back='#e6d9bf')
     # Bins: the mustard one slides out
     M = T_(cell(0, 1)[0] + .002, cy + .006, z1 + .0006) @ R_(.008, 'Z'); k = dict(live='mvBin', bake='V'); w, dd, hh = .318, .312, .235
     fabric_bin(M, w, dd, hh, '#cf8a2e', **k)
@@ -884,7 +895,7 @@ def painted_board(M, w, h, t, rect, seed, P):
     q.sheet((-w / 2, -t / 2, -h / 2), (w, 0, 0), (0, 0, h), rect, nu, nv); q.sheet((w / 2, t / 2, -h / 2), (-w, 0, 0), (0, 0, h), rect, nu, nv)
     for o, a, b, n in (((-w / 2, -t / 2, h / 2), (w, 0, 0), (0, t, 0), nu * 2), ((w / 2, -t / 2, -h / 2), (0, 0, h), (0, t, 0), nv * 2), ((-w / 2, t / 2, -h / 2), (0, 0, h), (0, -t, 0), nv * 2)):
         for i in range(n):
-            o_, a_ = V3(o) + V3(a) * i / n, V3(a) / n; q.sheet(o_, a_, b, u, 1, 1, '#c29562' if r.random() < .62 else '#93301f')
+            o_, a_ = V3(o) + V3(a) * i / n, V3(a) / n; q.sheet(o_, a_, b, u, 1, 1, r.choice(('#c29562', '#a8693f', '#93301f', '#a03624')))
     q.done('crateSide', 'print2', parent=M, smooth=20)
 
 
@@ -963,9 +974,9 @@ def magic(solid):
     for s in (-1, 1): lathe('wandTip', [(.0063, 0), (.0064, .001), (.0064, .017), (.0064, .0325), (.0056, .0340), (0, .0342)], 'gloss', (0, 0, s * (L / 2 - .034)), 16, (0 if s > 0 else math.pi, 0, 0), tint='#efe4cc', **K)
     pivot('mvWandM', M @ V3((0, 0, 0)))
     # A deck fanned by one hand, and four coins
-    M = T_(1.792, FRONT + .285, TOP + .0006); n = 17
+    M = T_(1.792, FRONT + .380, TOP + .0006); n = 17
     for i in range(n):
-        a = -.80 + 1.60 * i / (n - 1); up = i in (4, 9, 13, 16); q = M @ R_(math.pi + a + .02 * math.sin(i * 5), 'Z') @ T_(0, -.052, .0003 + i * .00042) @ R_(-math.pi / 2, 'X') @ R_(math.pi, 'Z')
+        a = .80 - 1.60 * i / (n - 1); q = M @ R_(math.pi + a + .02 * math.sin(i * 5), 'Z') @ T_(0, .052, .0003 + i * .00042) @ R_(-math.pi / 2, 'X')
         f = ('face0', 'face1', 'face2', 'face3')[i % 4]
         o = panel('fanCard', .060, .084, 'print2', (0, 0, 0), uv=P[f], nx=2, ny=3, parent=q, bake='V')
         bm = bmesh.new(); vs = [bm.verts.new((x, 0, z)) for x, z in ((-.030, -.042), (.030, -.042), (.030, .042), (-.030, .042))]; v2 = [bm.verts.new((v.co.x, .0004, v.co.z)) for v in vs]
@@ -978,17 +989,22 @@ def magic(solid):
 
 
 def silk():
-    co = cloth('silk', 'co').astype(float) + np.array((1.655, FRONT + .395, TOP)); uv = cloth('silk', 'uv').astype(float)
+    """A silk square dropped over the front edge."""
+    co = cloth('silk', 'co').astype(float); uv = cloth('silk', 'uv').astype(float); T = cloth('silk', 'tri')
+    # Silk is thinner than the solver's cloth: ease out the smallest lumps, keep it off the wood
+    E = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); deg = np.bincount(E.ravel(), minlength=len(co))[:, None]
+    for _ in range(4):
+        s = np.zeros_like(co)
+        for i in range(3): s[:, i] = np.bincount(E[:, 0], co[E[:, 1], i], len(co)) + np.bincount(E[:, 1], co[E[:, 0], i], len(co))
+        co = co * .4 + s / deg * .6
+    co[:, 0] *= .84; hang = co[:, 1] > 0; co[hang, 2] *= .86; co[~hang, 2] = np.maximum(co[~hang, 2] * .8, .0016); co += np.array((1.632, FRONT + .3975, TOP))
     bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0'); vs = [bm.verts.new(p) for p in co]
-    for t in cloth('silk', 'tri'):
+    for t in T:
         f = bm.faces.new([vs[i] for i in t])
-        for lp, i in zip(f.loops, t): lp[l].uv = uv[i] * .3
-    bm.normal_update(); o = make('silk', bm, 'gloss', uv=None, recalc=False, bake='V', smooth=80, tint='#c33b2c')
-    # A paler border, rolled by hand
-    c = o.data.color_attributes['col'].data; A, B = lin('#c33b2c'), lin('#efd9a8')
-    for p in o.data.polygons:
-        for li in p.loop_indices:
-            q = uv[o.data.loops[li].vertex_index]; e = min(q[0], q[1], 1 - q[0], 1 - q[1]); c[li].color = (*(B if .045 < e < .115 else A), 1)
+        for lp, i in zip(f.loops, t): lp[l].uv = uv[i] * 1.5
+    bm.normal_update(); C, B_ = '#d8952c', '#f0dcae'; o = make('silk', bm, 'cotton', uv=None, recalc=False, bake='V', smooth=180, tint=C)
+    c = o.data.color_attributes['col'].data; A, B = lin(C), lin(B_)
+    for li, lp in enumerate(o.data.loops): q = uv[lp.vertex_index]; e = min(q[0], q[1], 1 - q[0], 1 - q[1]); c[li].color = (*(B if .04 < e < .09 else A), 1)
 
 
 def plane(at, turn, live='mvPlane'):
