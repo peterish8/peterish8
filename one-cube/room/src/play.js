@@ -249,7 +249,7 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
         if (!ring && !was && key === shown) return
         shown = key; const t = ring * 24, hop = ring > 0 && !c.calm ? 1 : 0, M = place('mvAlarm', { at: [c0[0], p.min[1], c0[2]], d: [0, .006 * hop * Math.abs(Math.sin(t * 1.7)), 0], q: qmul(qaxis(n, .07 * hop * Math.sin(t * 1.7)), qaxis(Y, .05 * hop * Math.sin(t * .61))) }); show(M)
       } })
-    api_.clockAngle = t => rest[t]
+    api_.clock = { up, right, at: hands.length ? part(hands[hands.length - 1]).at : c0 }
   }
 
   // ---- A rabbit in a hat

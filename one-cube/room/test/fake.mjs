@@ -25,16 +25,24 @@ function geometry({ c, s, q }, tag) {
   G.setAttribute('position', new THREE.BufferAttribute(u, 4, true)); G.setAttribute('col', new THREE.BufferAttribute(new Uint8Array(n * 4).fill(200), 4, true)); G.boundingBox = b; return G
 }
 const solidsFile = new URL('../../room/baked/scene.json', import.meta.url), FURNITURE = [['radiator', [-2.5, -.05, 0], [-2.3, .91, .68]], ['desk', [-2.24, 1.36, .64], [-.46, 2.08, .74]], ['pedestal', [-.97, 1.41, 0], [-.57, 2.08, .65]], ['computer', [-1.56, 1.5, .74], [-1.1, 2, 1.25]], ['chair', [-.94, .69, 0], [-.46, 1.17, .47]], ['bed', [1.21, .03, 0], [2.44, 2.1, .6]], ['bedHead', [1.21, 2, 0], [2.44, 2.1, 1.1]], ['bedside', [.66, 1.65, 0], [1.14, 2.1, .54]], ['storage', [.61, -2.1, 0], [2.13, -1.71, .81]], ['crate', [1.17, -1.19, 0], [1.63, -.77, .2]], ['pouf', [-1.6, -1, 0], [-1.1, -.5, .32]], ['plant', [-2.29, -1.18, 0], [-1.97, -.86, .9]], ['skateboard', [-.55, -2.1, 0], [-.3, -1.85, .8]], ['arcade', [-.2, -2.1, 0], [.4, -1.4, 1.68]], ['tripod', [1.9, -1.42, 0], [2.3, -1.02, 1.4]]].map(([name, min, max]) => ({ name, min, max }))
-export function fake({ without = [], only = null } = {}) {
+// model: a file with the real pieces' points (tags, pivots, solids), to try the same motions on the real shapes
+const MODEL = process.env.ROOM_MODEL ? JSON.parse(readFileSync(process.env.ROOM_MODEL, 'utf8')) : null
+export function fake({ without = [], only = null, model = MODEL } = {}) {
   const V = a => ({ value: new THREE.Vector3(...a) }), scene = new THREE.Scene(), live = {}, moves = {}, pivots = {}
   for (const [tag, p] of Object.entries({ ...PIECES, crt, art })) {
     if (without.includes(tag) || only && tag.startsWith('mv') && !only.includes(tag) && !/^mv(Knob|Drawer|Arm|Platter|Stick|Switch)$/.test(tag)) continue
     if (only && tag === 'lava' && !only.includes('lava')) continue
     const g = geometry(p, tag); if (tag.startsWith('mv')) { const m = new THREE.Mesh(g); m.name = `V_${tag}:gloss`; scene.add(m); moves[tag] = { value: new THREE.Matrix4() }; live[tag] = { mesh: m, box: g.boundingBox.clone() }; pivots[tag] = p.at || p.c } else live[tag] = { geometry: g, box: g.boundingBox.clone() }
   }
+  if (model) for (const [tag, list] of Object.entries(model.tags)) {
+    if (only && !only.includes(tag) || without.includes(tag)) continue
+    for (const m of [...scene.children]) if (m.name.startsWith(`V_${tag}:`)) scene.remove(m)
+    const box = new THREE.Box3(); for (const o of list) { const n = o.v.length / 3, u = new Uint16Array(n * 4), G = new THREE.BufferGeometry(); for (let i = 0; i < n; i++) { for (let a = 0; a < 3; a++) u[i * 4 + a] = Math.round((o.v[i * 3 + a] - LO[a]) / (HI[a] - LO[a]) * 65535); box.expandByPoint(new THREE.Vector3(o.v[i * 3], o.v[i * 3 + 1], o.v[i * 3 + 2])) } G.setAttribute('position', new THREE.BufferAttribute(u, 4, true)); G.setAttribute('col', new THREE.BufferAttribute(new Uint8Array(n * 4).fill(200), 4, true)); if (o.t) G.setIndex(o.t); const m = new THREE.Mesh(G); m.name = `V_${tag}:${o.mat}`; m.userData.c = o.c; if (tag.startsWith('mv')) scene.add(m); else live[tag] = { geometry: G } }
+    if (tag.startsWith('mv')) moves[tag] ||= { value: new THREE.Matrix4() }; live[tag] = { ...live[tag], box }; if (model.pivots[tag]) pivots[tag] = model.pivots[tag]
+  }
   const rug = new THREE.Mesh(geometry(B([.3, .006, .3], [1.6, .012, 2])), null); rug.name = 'A:printRug'; scene.add(rug)
   const S = { closed: 0, lamps: 1, screen: 1, arcade: 1, on: { desk: 1, bed: 1, ceiling: 1, floor: 1, strip: 1, fairy: 1 } }, shared = { uLo: V(LO), uHi: V(HI), uSway: { value: 1 }, uTime: { value: 0 }, uArc: V([1, 1, 1]) }
-  const room = { scene, live, moves, shared, S, solids: colliders(FURNITURE), tex: {} }, lit = {}
+  const room = { scene, live, moves, shared, S, solids: colliders(model?.solids || FURNITURE), tex: {} }, lit = {}
   const toys = makeToys({ canvas, room, live, liveMat: (t, f, u) => { lit[t] = { f, u } }, art: null, meta: { pivots }, S, T: { uEye: { value: 1 } } })
   return { toys, room, S, moves, lit, live }
 }

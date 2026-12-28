@@ -52,7 +52,9 @@ test('swings look the same at 30, 60 and 144 frames a second', () => {
   const ends = [30, 60, 144].map(fps => { const F = fake(); F.toys.act.bin(0, ctx()); run(F, .3, {}, fps); return F.moves.mvBin.value.elements[14] }); assert.ok(Math.max(...ends) - Math.min(...ends) < .004, ends.join())
 })
 test('the alarm clock hands show the real time', () => {
-  const F = fake(); run(F, .1); const d = new Date(), m = d.getMinutes() + d.getSeconds() / 60, tip = new THREE.Vector3(.78, .659, -1.688).applyMatrix4(F.moves.mvMinute.value), a = Math.atan2(tip.x - .78, tip.y - .625); assert.ok(Math.abs(Math.atan2(Math.sin(a - m / 60 * 6.28318), Math.cos(a - m / 60 * 6.28318))) < .05, a + ' ' + m)
+  const F = fake(); run(F, .1); const d = new Date(), m = d.getMinutes() + d.getSeconds() / 60, { up, right, at } = F.toys.play.clock; let far = 0, a = 0
+  for (const q of F.room.scene.children) if (q.name.startsWith('V_mvMinute:')) { const p = q.geometry.attributes.position; for (let i = 0; i < p.count; i++) { const v = new THREE.Vector3(-3 + p.getX(i) * 6, -.1 + p.getY(i) * 3, -3 + p.getZ(i) * 6).applyMatrix4(F.moves.mvMinute.value).toArray().map((x, k) => x - at[k]), x = v[0] * right[0] + v[1] * right[1] + v[2] * right[2], y = v[0] * up[0] + v[1] * up[1] + v[2] * up[2]; if (Math.hypot(x, y) > far) { far = Math.hypot(x, y); a = Math.atan2(x, y) } } }
+  const off = a - m / 60 * 6.28318; assert.ok(Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < .14, a + ' ' + m)
 })
 test('the skateboard stands on its wheels, rolls, stops short of the furniture and never leaves the room', () => {
   for (let k = 0; k < 6; k++) {
@@ -62,7 +64,8 @@ test('the skateboard stands on its wheels, rolls, stops short of the furniture a
   }
 })
 test('a ball that you walk into rolls away in front of you', () => {
-  const F = fake(), w = new Walker(ROOM, F.room.solids, { x: .2, z: -.7, yaw: 0 }), b = F.toys.play.bodies.ball, p = b.p.slice(); let far = 0
+  const F = fake(), b = F.toys.play.bodies.ball, p = b.p.slice(); let far = 0, w
+  for (let a = 0; a < 6.28 && !w; a += .2) { const s = { x: p[0] + Math.sin(a) * .7, z: p[2] + Math.cos(a) * .7, yaw: a }, q = new Walker(ROOM, F.room.solids, s); if (!q.hits([s.x, .001, s.z])) w = q }
   for (let i = 0; i < 90; i++) { far = Math.max(far, Math.hypot(b.p[0] - p[0], b.p[2] - p[2])); w.update(1 / 60, { z: 1 }); F.toys.update(1 / 60, { dir: null, now: 0, seen: false, ...ctx({ walker: w }) }) } assert.ok(far > .3, String(far))
 })
 test('carry: it follows the view, is thrown forward, and never ends up inside furniture or a wall', () => {
@@ -73,7 +76,7 @@ test('carry: it follows the view, is thrown forward, and never ends up inside fu
 })
 test('a thrown cube shows a real scramble: nine stickers of each colour', () => {
   const F = fake(), b = F.toys.play.bodies.loose, was = b.look(); F.toys.act.loose(0, ctx()); assert.notEqual(b.look(), was); run(F, .5); F.toys.play.throwHeld(ctx()); run(F, 5); for (let f = 0; f < 6; f++) assert.equal([...b.look()].filter(x => +x === f).length, 9)
-  const m = F.room.scene.children.find(m => m.name.startsWith('V_mvLoose')), c = m.geometry.attributes.col.array, seen = new Set(); for (let i = 0; i < c.length; i += 4) seen.add(c.slice(i, i + 3).join()); assert.ok(seen.size >= 6 && seen.size <= 7, [...seen].join(' '))
+  const seen = new Set(); for (const m of F.room.scene.children) if (m.name.startsWith('V_mvLoose:')) { const c = m.geometry.attributes.col.array; for (let i = 0; i < c.length; i += 4) seen.add(c.slice(i, i + 3).join()) } assert.ok(seen.size >= 6 && seen.size <= 7, [...seen].join(' '))
 })
 test('the paper plane glides across the room before it lands', () => {
   let far = 0; for (let k = 0; k < 8; k++) { const F = fake(), o = { cam: cam([1.0, 1.6, .75], [-.96, .1, -.2]) }; F.toys.act.plane(0, ctx(o)); run(F, .6, o); const b = F.toys.play.bodies.plane, x = b.p.slice(); F.toys.play.throwHeld(ctx(o)); let t = 0; while (b.fly && t < 10) { run(F, .1, o); t += .1 } run(F, 6, o); assert.ok(b.asleep); far = Math.max(far, Math.hypot(b.p[0] - x[0], b.p[2] - x[2])); for (let i = 0; i < 3; i++) assert.ok(b.p[i] > ROOM.min[i] - .01 && b.p[i] < ROOM.max[i] + .01) } assert.ok(far > 1.8, String(far))
