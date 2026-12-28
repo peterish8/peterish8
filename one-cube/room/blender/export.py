@@ -190,14 +190,9 @@ def volume(P, N, L, lo, hi):
     out = np.zeros((*VOL, 6, vals.shape[1]), np.float32)
     for ax in range(6):
         w = np.maximum(N[:, ax // 2] * (1 - 2 * (ax % 2)), 0) ** 2 * ok
-        W = np.bincount(flat, w, n.prod()).reshape(n)
-        ws = [blur(W, s) for s in (.22, .5, 1.4)]
-        for q in range(vals.shape[1]):
-            S = np.bincount(flat, w * vals[:, q], n.prod()).reshape(n)
-            num = den = 0
-            for s, w_, f in zip((.22, .5, 1.4), ws, (1, .03, .001)):
-                num = num + blur(S, s) * f; den = den + w_ * f
-            out[..., ax, q] = (num / np.maximum(den, 1e-9))[np.ix_(*pick)]
+        S = np.stack([np.bincount(flat, w, n.prod())] + [np.bincount(flat, w * vals[:, q], n.prod()) for q in range(vals.shape[1])], -1).reshape(*n, -1)
+        S = sum(blur(S, s) * f for s, f in ((.22, 1), (.5, .03), (1.4, .001)))[np.ix_(*pick)]
+        out[..., ax, :] = S[..., 1:] / np.maximum(S[..., :1], 1e-9)
     lum6, warm = out[..., 6:12], out[..., 12:15]
     return np.concatenate([enc(out[..., :6]), enc(lum6), chroma(warm), enc(out[..., 15:17])], -1)
 

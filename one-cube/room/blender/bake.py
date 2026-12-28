@@ -133,7 +133,15 @@ def prep():
             for l in np.nonzero(own[lf] == 2)[0]:
                 q = at.get(tuple(P[l])); miss += q is None
                 U[l] = q if q is not None else U[l - 1]
-            me.uv_layers['uv1'].data.foreach_set('uv', U.ravel()); say('ends', int((own == 2).sum()), 'missed', miss)
+            # One corner that found the wrong strip would stretch the face right across the page and black out all it crosses
+            wild = 0
+            for i in np.nonzero(own == 2)[0]:
+                l = np.arange(start[i], start[i] + tot[i]); far = np.abs(U[l] - np.median(U[l], 0)).max(1) > .02
+                if far.any():
+                    wild += 1; ok = l[~far]
+                    for j in l[far]:
+                        U[j] = U[ok[np.argmin(((co.reshape(-1, 3)[vi[ok]] - co.reshape(-1, 3)[vi[j]]) ** 2).sum(1))]] if len(ok) else U[l[0]]
+            me.uv_layers['uv1'].data.foreach_set('uv', U.ravel()); say('ends', int((own == 2).sum()), 'missed', miss, 'put right', wild)
         q = np.empty(len(me.loops) * 2, np.float32); me.uv_layers['uv1'].data.foreach_get('uv', q); q = q.reshape(-1, 2)
         say('unwrapped', k, q.min(0), q.max(0))
     json.dump(extra, open(WORK + '/extra.json', 'w'))
