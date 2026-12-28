@@ -134,6 +134,7 @@ const FX = {
   puton({ hiss }) { hiss(0, .16, { gain: .10, f: 1100, q: .5 }) }, putoff({ hiss }) { hiss(0, .12, { gain: .08, f: 900, q: .5 }); hiss(.6, .04, { gain: .15, f: 500 }) },
   squeak({ tone }) { tone(760, 0, .11, { type: 'triangle', gain: .13, to: 1320, attack: .015 }); tone(1180, .17, .14, { type: 'triangle', gain: .10, to: 700, attack: .015 }) },
   bin({ hiss, tone }) { hiss(0, .5, { gain: .13, f: 420, q: .6 }); tone(90, .48, .10, { gain: .24, to: 58 }) },
+  wicker({ hiss }) { for (let i = 0; i < 6; i++) hiss(i * .05 + Math.random() * .02, .04, { gain: .13, f: 1700 + Math.random() * 1400, q: 1.4 }) },
   sleeve({ hiss }) { hiss(0, .4, { gain: .10, f: 3100, q: .5 }); hiss(.34, .06, { gain: .14, f: 800 }) },
   paper({ hiss }) { for (const d of [0, .03, .08]) hiss(d, .06, { gain: .14, f: 3600 + d * 9000 }) },
   whoosh({ hiss }) { hiss(0, .24, { gain: .13, f: 900, q: .7 }); hiss(.05, .16, { gain: .07, f: 2200, q: .7 }) },

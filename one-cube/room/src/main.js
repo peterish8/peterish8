@@ -235,7 +235,7 @@ $('home').onclick = () => { $('things').close(); $('reset').click() }
 // ---------- The instant camera: a picture of this very view. It stays in this window unless you save it ----------
 let snap = false, print = ''
 function develop() {
-  const c = $('print'), k = c.getContext('2d'), v = renderer.domElement, s = Math.min(v.width, v.height); c.width = 720; c.height = 860
+  const c = $('print'), k = c.getContext('2d'), v = renderer.domElement, s = Math.min(v.width, v.height) / eng.toys.play.zoom; c.width = 720; c.height = 860
   k.fillStyle = '#f5efe1'; k.fillRect(0, 0, 720, 860); k.imageSmoothingQuality = 'high'; k.drawImage(v, (v.width - s) / 2, (v.height - s) / 2, s, s, 40, 40, 640, 640)
   // A little fade in the blacks and corners, as instant film has
   k.fillStyle = 'rgba(255,214,160,.07)'; k.fillRect(40, 40, 640, 640); const g = k.createRadialGradient(360, 360, 260, 360, 360, 470); g.addColorStop(0, 'rgba(40,20,10,0)'); g.addColorStop(1, 'rgba(40,20,10,.34)'); k.fillStyle = g; k.fillRect(40, 40, 640, 640)
@@ -357,7 +357,6 @@ function frame(now) {
   if (calm && dirty <= 0) return
   dirty--; if (!calm) clock += dt
   wanted(pose); if (moving > 0) { const k = glide(1 - moving); pose.p.lerpVectors(from.p, pose.p, k); pose.q.slerpQuaternions(from.q, pose.q.clone(), k); pose.fov = from.fov + (pose.fov - from.fov) * k; pose.ox = from.ox + (pose.ox - from.ox) * k; pose.oy = from.oy + (pose.oy - from.oy) * k }
-  if (view === 'walk' && eng.toys.play.zoom < 1) pose.fov = 2 * Math.atan(Math.tan(pose.fov * Math.PI / 360) * eng.toys.play.zoom) * 180 / Math.PI
   const c = eng.cam; c.position.copy(pose.p); c.quaternion.copy(pose.q); c.fov = pose.fov; const s = renderer.domElement.width / size.w; if (pose.ox || pose.oy) c.setViewOffset(size.w * s, size.h * s, pose.ox * s, pose.oy * s, size.w * s, size.h * s); else c.clearViewOffset()
   const info = eng.frame(clock)
   if (snap) { snap = false; try { develop() } catch (e) { console.error(e); filed(); hint('The photo did not come out here.') } }

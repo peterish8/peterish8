@@ -4,6 +4,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { COUNTED } from '../src/toys.js'
+import { ROOM } from '../src/layout.js'
+import { pick } from '../src/walk.js'
 const html = new URL('../../preview.html', import.meta.url), ready = process.env.NODE_GL && existsSync(html)
 const W = 320, H = 200, wait = ms => new Promise(r => setTimeout(r, ms))
 
@@ -23,8 +26,11 @@ async function open({ gl = true, calm = false, touch = false, hash = '' } = {}) 
   const P = w.HTMLCanvasElement.prototype, big = new Map()
   P.getContext = function (t) {
     if (this.id === 'view') { if (!gl) return null; if (!this.gl) { this.gl = createGL(W, H, { preserveDrawingBuffer: true }, { contextType: 'webgl2' }); shim(this.gl) } return t === 'webgl2' ? this.gl : null }
-    if (!big.has(this)) { const c = createCanvas(this.width, this.height), x = c.getContext('2d'), di = x.drawImage.bind(x); x.drawImage = (i, ...a) => di(i.real || i, ...a); big.set(this, x) } return big.get(this)
+    if (!big.has(this)) { const c = createCanvas(this.width, this.height), x = c.getContext('2d'), di = x.drawImage.bind(x); x.drawImage = (i, ...a) => di(i.real || (i.gl ? seen(i.gl) : big.get(i)?.canvas) || i, ...a); big.set(this, x) } return big.get(this)
   }
+  // The 3D canvas as a picture, for the instant camera
+  const seen = g => { const px = new Uint8Array(W * H * 4), c = createCanvas(W, H), x = c.getContext('2d'), im = x.createImageData(W, H); g.bindFramebuffer(g.FRAMEBUFFER, null); g.readPixels(0, 0, W, H, g.RGBA, g.UNSIGNED_BYTE, px); for (let y = 0; y < H; y++) im.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4); x.putImageData(im, 0, 0); return c }
+  P.toBlob = function (f) { f(new Blob([big.get(this).canvas.toBuffer('image/png')])) }; w.URL.revokeObjectURL = id => blobs.delete(id)
   P.setPointerCapture = P.releasePointerCapture = () => { }
   w.HTMLElement.prototype.setPointerCapture = () => { }
   const D = w.HTMLDialogElement.prototype; D.showModal = function () { this.setAttribute('open', '') }; D.close = function () { if (this.hasAttribute('open')) { this.removeAttribute('open'); this.onclose?.() } }
@@ -39,7 +45,7 @@ async function open({ gl = true, calm = false, touch = false, hash = '' } = {}) 
   const $ = id => d.getElementById(id), view = $('view')
   const key = (c, up) => { const e = new w.KeyboardEvent(up ? 'keyup' : 'keydown', { code: c, key: c, bubbles: true, cancelable: true }); (d.activeElement || view).dispatchEvent(e); return e }
   const ptr = (type, x, y, o = {}) => view.dispatchEvent(new w.PointerEvent(type, { clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', bubbles: true, cancelable: true, ...o }))
-  return { w, d, $, view, key, ptr, step, errors, get one() { return w.oneCube } }
+  return { w, d, $, view, key, ptr, step, errors, ink: c => big.get(c), get one() { return w.oneCube } }
 }
 
 test('the page: cube, walk, picture, switches', { skip: !ready, timeout: 280000 }, async t => {
@@ -87,6 +93,41 @@ test('the page: cube, walk, picture, switches', { skip: !ready, timeout: 280000 
   })
   await t.test('losing the graphics context says so and keeps the cube', () => { p.view.dispatchEvent(new p.w.Event('webglcontextlost', { cancelable: true })); assert.equal($('trouble').hidden, false); assert.match($('trouble').textContent, /Reload/) })
   await t.test('no errors along the way', () => assert.deepEqual(p.errors.map(String), []))
+})
+// Every counted object the model holds, used for real: once from the plain list, once by looking at it and pressing E
+const present = o => COUNTED.filter(c => o.eng.things.some(t => t.name === c.name))
+async function undo(p, c, was) {
+  const o = p.one, { $, step, d, key } = p; if (c.back === 'time') await step(8)
+  else if (c.back === 'leave') { if ($('photo').hasAttribute('open')) $('photo').querySelector('[data-close]').click(); if (o.seat) o.stand(); if (c.name === 'screen') d.querySelector('[data-go=walk]').click(); await step(1.2) }
+  else if (c.back === 'tidy') { if (o.holding) { key('KeyE'); await step(1); assert.equal(o.holding, null) } $('use').click(); $('tidy').click(); $('things').close(); if (o.seat) o.stand(); await step(1.5) }
+}
+test('at least thirty things answer from the plain list, and go back', { skip: !ready, timeout: 900000 }, async t => {
+  const p = await open(), { $, d, step } = p, o = p.one; await step(1.5); const list = present(o); t.diagnostic(`${list.length} of ${COUNTED.length} counted things are in this model`)
+  $('use').click(); const names = [...d.querySelectorAll('#list button')].map(b => b.dataset.name); assert.equal(new Set(names).size, names.length); for (const c of list) assert.ok(names.includes(c.name), c.name + ' is missing from the list'); $('things').close()
+  for (const c of list) await t.test(c.title + ' ' + c.does, async () => {
+    const read = () => c.name === 'screen' ? d.body.dataset.view : o.eng.toys.read(c.name); d.querySelector('[data-go=walk]').click(); await step(1); const was = read(), press = () => { $('use').click(); d.querySelector(`#list [data-name="${c.name}"]`).click(); if ($('things').hasAttribute('open')) $('things').close() }
+    press(); await step(1.7); if (c.back === 'time') { press(); await step(.2) } assert.notEqual(read(), was, 'nothing changed'); assert.ok($('say').textContent || c.back === 'leave')
+    if (c.back === 'again') { press(); await step(3) } else await undo(p, c, was); assert.equal(read(), was, 'did not go back')
+  })
+  assert.deepEqual(p.errors.map(String), [])
+})
+test('the same things answer to a look and the E key', { skip: !ready, timeout: 900000 }, async t => {
+  const p = await open({ hash: '#walk' }), { d, key, step } = p, o = p.one, w = o.walker; await step(.3)
+  // Somewhere to stand, and a way to look, from which this thing is the first you would touch
+  const aim = name => {
+    const t = o.eng.things.find(t => t.name === name); if (t) for (const eye of [1.6]) for (let r = 0; r < 700; r++) { const x = -2.2 + r % 28 * .16, z = -1.8 + (r / 28 | 0) * .15; if (w.hits([x, .001, z])) continue; for (let k = 0; k < 27; k++) { const g = [k % 3, (k / 3 | 0) % 3, k / 9 | 0], v = t.min.map((m, i) => (m + t.max[i]) / 2 + (g[i] - 1) * .4 * (t.max[i] - m) - [x, eye, z][i]), l = Math.hypot(...v); if (l < 2.55 && pick([x, eye, z], v.map(q => q / l), o.eng.things, o.eng.solids, 2.7)?.thing === t) { w.halt(); w.p = [x, 0, z]; w.yaw = Math.atan2(-v[0], -v[2]); w.pitch = Math.asin(v[1] / l); return true } } }
+    return false
+  }
+  for (const c of present(o)) await t.test(c.title, async () => {
+    const read = () => c.name === 'screen' ? d.body.dataset.view : o.eng.toys.read(c.name), was = read(); assert.ok(aim(c.name), 'cannot be reached from anywhere you can stand'); p.view.focus(); await step(.15); assert.equal(o.aimed, c.name); assert.ok(p.$('cue').textContent.length > 1); key('KeyE'); await step(c.back === 'time' ? .2 : 1.7)
+    assert.notEqual(read(), was, 'nothing changed'); if (c.back === 'again') { if (o.seat) o.stand(); await step(.8); assert.ok(aim(c.name)); p.view.focus(); await step(.15); key('KeyE'); await step(3) } else await undo(p, c, was); assert.equal(read(), was, 'did not go back')
+  })
+  assert.deepEqual(p.errors.map(String), [])
+})
+test('the photo is a real picture of the view, and stays in the page', { skip: !ready, timeout: 200000 }, async () => {
+  const p = await open(), o = p.one; await p.step(.5); p.$('use').click(); p.d.querySelector('#list [data-name=camera]').click(); await p.step(.2); assert.ok(p.$('photo').hasAttribute('open')); assert.equal(p.$('things').hasAttribute('open'), false)
+  const px = p.ink(p.$('print')).getImageData(60, 60, 600, 600).data, tones = new Set(); for (let i = 0; i < px.length; i += 4004) tones.add(px[i] >> 3); assert.ok(tones.size > 8, 'only ' + tones.size + ' tones'); assert.match(p.$('save').href, /^blob:/); assert.equal(p.$('save').getAttribute('download'), 'one-cube-room.png')
+  p.$('photo').querySelector('[data-close]').click(); await p.step(.1); assert.equal(o.eng.toys.read('camera'), 'false')
 })
 test('touch: two thumbs, cancel, tap', { skip: !ready, timeout: 200000 }, async () => {
   const p = await open({ touch: true, hash: '#walk' }), o = p.one, T = (id, o = {}) => ({ pointerId: id, pointerType: 'touch', ...o }); await p.step(.2)

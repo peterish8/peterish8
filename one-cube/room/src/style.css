@@ -62,12 +62,11 @@ h2{font-size:25px;font-weight:500;letter-spacing:-.035em;line-height:1.2}
 .touch[data-view=walk] #jump{display:flex;opacity:1;pointer-events:auto}
 #leave{position:fixed;z-index:3;left:50%;translate:-50% 0;bottom:calc(100px + var(--safe));opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}.seated #leave,.holding #leave{opacity:1;visibility:visible}
 .seated #jump,.seated #cross{display:none!important}.seated #ask,.holding #ask{bottom:calc(158px + var(--safe))}
-/* What you wear: a cap's brim, a pair of glasses, a round lens */
-#brim,#specs,#loupe{position:absolute;opacity:0;visibility:hidden;transition:opacity .35s .3s,translate .6s .2s var(--ease),visibility .35s .3s}
+/* What you wear: a cap's brim, a pair of glasses */
+#brim,#specs{position:absolute;opacity:0;visibility:hidden;transition:opacity .35s .3s,translate .6s .2s var(--ease),visibility .35s .3s}
 #brim{left:-12%;right:-12%;top:-30vh;height:44vh;border-radius:0 0 50% 50%/0 0 100% 100%;background:linear-gradient(#0f1715 60%,#1d302d 92%,#2c4a45);box-shadow:0 10px 34px #0009,inset 0 -3px 0 #3c625b;translate:0 -30%}.wear-cap #brim{opacity:1;visibility:visible;translate:0 0}
 #specs{inset:0;display:flex;justify-content:center;align-items:center;gap:3.5vmin}#specs b{flex:none;width:min(44vw,78vh);height:min(36vw,64vh);border-radius:46% 46% 50% 50%/42% 42% 58% 58%;border:1.6vmin solid #33231a;box-shadow:0 0 0 .3vmin #6d4c3466,inset 0 0 3vmin #0005,inset 0 .5vmin 2vmin #fff1d81f}.wear-glasses #specs{opacity:1;visibility:visible}
 #specs:before{content:"";position:absolute;inset:0;-webkit-backdrop-filter:blur(2.5px);backdrop-filter:blur(2.5px);-webkit-mask:radial-gradient(ellipse 48vw 40vh at 50% 50%,#0000 82%,#000);mask:radial-gradient(ellipse 48vw 40vh at 50% 50%,#0000 82%,#000)}
-#loupe{left:50%;top:50%;width:min(86vh,92vw);aspect-ratio:1;translate:-50% -50%;border-radius:50%;box-shadow:0 0 0 1.6vmin #a9803f,0 0 0 2vmin #5d4420,0 0 0 200vmax #0f0b08d9,inset 0 0 7vmin #0007}.wear-lens #loupe{opacity:1;visibility:visible}
 #load{position:fixed;z-index:3;left:50%;bottom:calc(120px + var(--safe));translate:-50% 0;display:grid;gap:10px;justify-items:center;text-shadow:0 1px 10px #000;transition:opacity .4s;pointer-events:none}body:not(.loading) #load{opacity:0;visibility:hidden}
 .bar{width:220px;height:4px;border-radius:3px;background:#fff3;overflow:hidden}.bar i{display:block;height:100%;width:100%;background:var(--amber);transform-origin:0 0;scale:0 1;transition:scale .25s}
 #trouble{position:fixed;z-index:5;left:20px;bottom:calc(110px + var(--safe));max-width:min(420px,calc(100vw - 40px));display:flex;align-items:center;gap:14px;padding:12px 12px 12px 18px;border-radius:16px;font-size:14px}
