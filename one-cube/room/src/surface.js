@@ -4,17 +4,17 @@ import * as THREE from 'three'
 import { WINDOW, SUN } from './layout.js'
 
 export const LIGHT = /* glsl */`
-uniform float uK, uRange;
+uniform float uK, uRange; uniform vec2 uFaint; // faint light is stored brighter: lamps and screens .x, blinds down .y
 vec3 dec(vec3 v){ return (exp2(v * log2(1. + uRange * uK)) - 1.) / uK; }
 float dec1(float v){ return (exp2(v * log2(1. + uRange * uK)) - 1.) / uK; }
 `
-const W = WINDOW, f = x => x.toFixed(4), third = (W.z1 - W.z0 - .09) / 3, mid = (W.z0 + W.z1) / 2
-// Where the panes are, and how much of the sun reaches a point through them
+const W = WINDOW, f = x => x.toFixed(4), bar = (W.z1 - W.z0) / 6, mid = (W.z0 + W.z1) / 2
+// Where the panes are (six casements, as blender/room.py builds them), and how much of the sun reaches a point through them
 export const PANES = /* glsl */`
 float panes(vec2 q, float e){ // q: height and z on the window
-  float a = smoothstep(0., e, q.x - ${f(W.y0 + .05)}) * smoothstep(0., e, ${f(W.y1 - .05)} - q.x) * smoothstep(0., e, q.y - ${f(W.z0 + .05)}) * smoothstep(0., e, ${f(W.z1 - .05)} - q.y);
-  float m = abs(abs(q.y - ${f(mid)}) - ${f(third / 2)}), t = abs(q.x - ${f(W.y0 + (W.y1 - W.y0) * .7)});
-  return a * smoothstep(.06 - e, .06 + e * .5, m) * smoothstep(.047 - e * .5, .047 + e * .5, t);
+  float a = smoothstep(0., e, q.x - ${f(W.y0 + .076)}) * smoothstep(0., e, ${f(W.y1 - .076)} - q.x) * smoothstep(0., e, q.y - ${f(W.z0 + .076)}) * smoothstep(0., e, ${f(W.z1 - .076)} - q.y);
+  float m = abs(abs(q.y - ${f(mid)}) - ${f(bar)}), t = abs(q.x - ${f(W.y0 + (W.y1 - W.y0) * .7)});
+  return a * smoothstep(.059 - e * .5, .059 + e * .5, m) * smoothstep(.059 - e * .5, .059 + e * .5, t);
 }
 const vec3 SUNDIR = vec3(${SUN.map(x => x.toFixed(5))});
 // closed 1: the slats let thin lines of it through
@@ -65,7 +65,7 @@ void main(){
 #else
   float sw = la.a * .02 * uSway;
   p += sw * vec3(sin(uTime * .9 + p.z * 5. + p.y * 1.3), 0., .8 * sin(uTime * .7 + p.x * 6. + p.y * 1.7));
-  vA = dec(la.rgb); vB = dec(lb.rgb); vD = vec2(dec1(lb.a), dec1(lc.a)); vH = lc.rgb * lc.rgb * 4.; vPq = dec(ls.rgb); vQq = dec(lt.rgb);
+  vA = dec(la.rgb); vB = dec(lb.rgb) * uFaint.y; vD = vec2(dec1(lb.a), dec1(lc.a)) * uFaint.x; vH = lc.rgb * lc.rgb * 4.; vPq = dec(ls.rgb) * uFaint.x; vQq = dec(lt.rgb) * uFaint.x;
 #endif
 #ifdef MOVE
   vec3 nn = n * n, r0 = nn.x * (n.x > 0. ? uAmb0[0] : uAmb0[1]) + nn.y * (n.y > 0. ? uAmb0[2] : uAmb0[3]) + nn.z * (n.z > 0. ? uAmb0[4] : uAmb0[5]);
@@ -149,7 +149,7 @@ void main(){
 #endif
   vec3 alb = tc.rgb * uTint * vCol.rgb * vCol.rgb;   // tints are stored near gamma 2
 #ifdef ATLAS
-  vec3 A = dec(texture(lA, vL).rgb), Bk = dec(texture(lB, vL).rgb), P = dec(texture(lP, vL).rgb), Q = dec(texture(lQ, vL).rgb), H = texture(lH, vL).rgb; vec2 D = dec(texture(lD, vL).rgb).xy;
+  vec3 A = dec(texture(lA, vL).rgb), Bk = dec(texture(lB, vL).rgb) * uFaint.y, P = dec(texture(lP, vL).rgb) * uFaint.x, Q = dec(texture(lQ, vL).rgb) * uFaint.x, H = texture(lH, vL).rgb; vec2 D = dec(texture(lD, vL).rgb).xy * uFaint.x;
   H *= H * 4.;
 #else
   vec3 A = vA, Bk = vB, P = vPq, Q = vQq, H = vH; vec2 D = vD;
@@ -274,9 +274,10 @@ void main(){
 export function surface(shared, own, defines) {
   const d = { ...defines }
   for (const k in d) if (d[k] === false) delete d[k]
+  const both = d.TWOSIDE; delete d.TWOSIDE
   const m = new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, defines: d,
-    uniforms: { ...shared, ...own }, side: d.TWOSIDE ? THREE.DoubleSide : THREE.FrontSide, transparent: !!d.DECAL
+    uniforms: { ...shared, ...own }, side: both ? THREE.DoubleSide : THREE.FrontSide, transparent: !!d.DECAL
   })
   m.alphaToCoverage = !!d.CUTOUT
   return m

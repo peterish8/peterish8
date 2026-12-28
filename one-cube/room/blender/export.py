@@ -16,6 +16,9 @@ def enc(L, rng=RANGE):
     return np.clip(np.log2(1 + np.maximum(L, 0) * K) / np.log2(1 + rng * K) * 255 + .5, 0, 255).astype(np.uint8)
 
 
+DIM, SHUT = 6.0, 3.0   # lamps and screens, and daylight behind the blinds, are faint: stored this much brighter, or their dark steps show
+
+
 def shift(a, dy, dx):
     r = np.zeros_like(a)
     H, W = a.shape[:2]
@@ -148,16 +151,24 @@ def half(a):
     return a.reshape(n, 2, n, 2, *a.shape[2:]).mean((1, 3))
 
 
+def gray(L, p, q):
+    """One lamp to a picture: WebP blurs colours into each other, so three lamps in one picture would come out in blocks."""
+    save(enc(L * DIM), p, q)
+
+
 def save(a, p, q):
-    Image.fromarray(a).save(p, quality=q, method=6, use_sharp_yuv=True)
+    Image.fromarray(a).save(p, quality=q, method=6, use_sharp_yuv=a.ndim == 3)
     say(p.split('/')[-1], a.shape[0], os.path.getsize(p) // 1000, 'kB')
 
 
 def atlases(work, out, size, veil):
     tint = {}
+    for q in os.listdir(out):
+        if q.startswith('lm'):
+            os.remove(f'{out}/{q}')
     for k in 'AB':
-        for st in 'ab':
-            save(enc(tidy(work, k, st, size(k, st), veil)), f'{out}/lm{k}_{st}.webp', 90)
+        save(enc(tidy(work, k, 'a', size(k, 'a'), veil)), f'{out}/lm{k}_a.webp', 90)
+        save(enc(tidy(work, k, 'b', size(k, 'b'), veil) * SHUT), f'{out}/lm{k}_b.webp', 90)
         Y, C = {}, 0
         for st in light.LAMPS:
             L = tidy(work, k, st, size(k, st), veil); Y[st] = L @ LUM
@@ -166,13 +177,14 @@ def atlases(work, out, size, veil):
                     c = L.reshape(-1, 3).mean(0); tint['strip'] = [float(x) for x in c / (c @ LUM)]
             else:
                 C = C + L
-        save(enc(np.stack([Y[q] for q in light.LAMPS[:3]], -1)), f'{out}/lm{k}_p.webp', 90)
-        save(enc(np.stack([Y[q] for q in light.LAMPS[3:]], -1)), f'{out}/lm{k}_q.webp', 90)
+        for i, st in enumerate(light.LAMPS):
+            gray(Y[st], f"{out}/lm{k}_{'pq'[i // 3]}{i % 3}.webp", 88)
         save(chroma(half(C)), f'{out}/lm{k}_h.webp', 88)
         D = [tidy(work, k, st, size(k, st), veil) for st in ('crt', 'arcade')]
         if k == 'A':
             c = D[0].reshape(-1, 3).mean(0); tint['crt'] = [float(x) for x in c / (c @ LUM)]
-        save(enc(np.stack([D[0] @ LUM, D[1] @ LUM, np.zeros_like(D[0][..., 0])], -1)), f'{out}/lm{k}_d.webp', 88)
+        for i in (0, 1):
+            gray(D[i] @ LUM, f'{out}/lm{k}_d{i}.webp', 86)
     return tint
 
 
@@ -231,7 +243,7 @@ def volume(P, N, L, lo, hi):
         S = sum(blur(S, s) * f for s, f in ((.22, 1), (.5, .03), (1.4, .001)))[np.ix_(*pick)]
         out[..., ax, :] = S[..., 1:] / np.maximum(S[..., :1], 1e-9)
     lum6, warm = out[..., 6:12], out[..., 12:15]
-    return np.concatenate([enc(out[..., :6]), enc(lum6), chroma(warm), enc(out[..., 15:17])], -1)
+    return np.concatenate([enc(out[..., :3]), enc(out[..., 3:6] * SHUT), enc(lum6 * DIM), chroma(warm), enc(out[..., 15:17] * DIM)], -1)
 
 
 def arr(col, name, n, t=np.float32):
@@ -376,7 +388,7 @@ def run(work, out, size):
                 if s == 'ceiling':
                     # Lamplight through the lantern's paper: even, a little stronger low down
                     r = g['p'] - np.array(light.LANTERN); on = np.linalg.norm(r, axis=1) < .21
-                    g['lceiling'][on] = np.array([.35, .231, .129]) * (1 - 1.8 * r[on, 2:3])
+                    g['lceiling'][on] = np.array([.17, .106, .056]) * (1 - 2.6 * r[on, 2:3])
         return g
 
     def emit(kind, name, g, tris):
@@ -419,8 +431,8 @@ def run(work, out, size):
             sw = np.clip(g['sw'][li] / .02 * 255, 0, 255).astype(np.uint8)
             pack4 = lambda rgb, w: np.concatenate([rgb, w[:, None]], 1)
             o0 = np.zeros(len(li), np.uint8)
-            parts += [('x', pack4(enc(G_['a']), sw)), ('y', pack4(enc(G_['b']), enc(Y['crt']))), ('z', pack4(chroma(sum(G_[k] for k in WARM)), enc(Y['arcade']))),
-                      ('s', pack4(enc(np.stack([Y[k] for k in light.LAMPS[:3]], 1)), o0)), ('t', pack4(enc(np.stack([Y[k] for k in light.LAMPS[3:]], 1)), o0))]
+            parts += [('x', pack4(enc(G_['a']), sw)), ('y', pack4(enc(G_['b'] * SHUT), enc(Y['crt'] * DIM))), ('z', pack4(chroma(sum(G_[k] for k in WARM)), enc(Y['arcade'] * DIM))),
+                      ('s', pack4(enc(np.stack([Y[k] for k in light.LAMPS[:3]], 1) * DIM), o0)), ('t', pack4(enc(np.stack([Y[k] for k in light.LAMPS[3:]], 1) * DIM), o0))]
         raw = np.concatenate([a.view(np.uint8).reshape(len(li), -1) for _, a in parts], 1)
         v = np.ascontiguousarray(raw).view(np.dtype((np.void, raw.shape[1]))).ravel()
         _, first, inv = np.unique(v, return_index=True, return_inverse=True)
@@ -554,7 +566,7 @@ def run(work, out, size):
     vlo, vhi = np.array([-2.5, 0, -2.1]), np.array([2.5, 2.65, 2.1])
     vol = volume(turn(np.concatenate(P)), turn(np.concatenate(N)), {s: np.concatenate(v) for s, v in Ls.items()}, vlo, vhi)
     vat = len(raw); raw += vol.tobytes()
-    meta = dict(lo=[float(LO[0]), float(LO[2]), float(-HI[1])], hi=[float(HI[0]), float(HI[2]), float(-LO[1])], k=K, range=RANGE, groups=groups, city=city, solids=extra['solids'], near=near, ph=phm, tris=tt, verts=tv,
+    meta = dict(lo=[float(LO[0]), float(LO[2]), float(-HI[1])], hi=[float(HI[0]), float(HI[2]), float(-LO[1])], k=K, range=RANGE, faint=[1 / DIM, 1 / SHUT], groups=groups, city=city, solids=extra['solids'], near=near, ph=phm, tris=tt, verts=tv,
                 tint=tint, pivots=pivots, free=extra.get('free', []), lamps=lamps, raw=len(raw), rest=city['p'], vol=dict(at=vat, n=VOL, per=vol.shape[-1], lo=vlo.tolist(), hi=vhi.tolist()), fairy=[flip(v) for v in extra['fairyAt']])
     open(out + '/scene.bin.gz', 'wb').write(gzip.compress(planes(groups, raw, city['p']), 9))
     json.dump(meta, open(out + '/scene.json', 'w'), separators=(',', ':'))

@@ -131,19 +131,21 @@ CAMS = {
 }
 
 
-def aces(a, exposure=1.0):
-    """The ACES fit used by three.js ACESFilmicToneMapping, so previews match the live page."""
+def film(a, exposure=None):
+    """The page's camera (src/post.js and the metering in src/engine.js), so previews can be judged as the page will show them."""
     import numpy as np
-    a = a * exposure / .6
-    m1 = np.array([[.59719, .35458, .04823], [.07600, .90834, .01566], [.02840, .13383, .83777]])
-    m2 = np.array([[1.60475, -.53108, -.07367], [-.10208, 1.10813, -.00605], [-.00327, -.07276, 1.07602]])
-    v = a @ m1.T
-    v = (v * (v + .0245786) - .000090537) / (v * (.983729 * v + .4329510) + .238081)
-    v = np.clip(v @ m2.T, 0, 1)
-    return np.where(v <= .0031308, v * 12.92, 1.055 * v ** (1 / 2.4) - .055)
+    lum = np.array([.2126, .7152, .0722])
+    if exposure is None:
+        exposure = np.clip((.23 / 2 ** np.log2(np.maximum(a @ lum, 1e-4)).mean()) ** .62, .62, 2.6)
+    m1 = np.array([[.842479062253094, .0784335999999992, .0792237451477643], [.0423282422610123, .878468636469772, .0791661274605434], [.0423756549057051, .0784336, .879142973793104]])
+    m2 = np.array([[1.19687900512017, -.0980208811401368, -.0990297440797205], [-.0528968517574562, 1.15190312990417, -.0989611768448433], [-.0529716355144438, -.0980434501171241, 1.15107367264116]])
+    x = np.clip((np.log2(np.maximum(a * exposure @ m1.T, 1e-10)) + 12.47393) / 16.5, 0, 1)
+    x = np.maximum(15.5 * x ** 6 - 40.14 * x ** 5 + 31.96 * x ** 4 - 6.868 * x ** 3 + .4298 * x ** 2 + .1191 * x - .00232, 0) ** 1.42
+    m = (x @ lum)[..., None]
+    return np.clip((m + (x - m) * 1.10) @ m2.T, 0, 1)
 
 
-def render(name, path, spp=48, w=960, h=540, exposure=1.0):
+def render(name, path, spp=48, w=960, h=540, exposure=None):
     import numpy as np
     from PIL import Image
     sc = bpy.context.scene
@@ -159,4 +161,4 @@ def render(name, path, spp=48, w=960, h=540, exposure=1.0):
     im = bpy.data.images.load(exr); im.colorspace_settings.name = 'Non-Color'
     W, H = im.size; q = np.empty(W * H * im.channels, np.float32); im.pixels.foreach_get(q); bpy.data.images.remove(im)
     q = q.reshape(H, W, -1)[::-1, :, :3].astype(float)
-    Image.fromarray((aces(q, exposure) * 255).astype('uint8')).save(path)
+    Image.fromarray((film(q, exposure) * 255).astype('uint8')).save(path)

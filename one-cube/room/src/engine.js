@@ -11,9 +11,9 @@ import { WINDOW, D, ROOM } from './layout.js'
 
 export const TIERS = {
   // aux: dust, contact shade and shadows of moved things. mirror: size of the floor's reflection against the picture
-  high: { dpr: 1.75, msaa: 4, aux: true, mirror: .5, aniso: 8, screen: 896, dust: 260, light: 0 },
-  medium: { dpr: 1.35, msaa: 4, aux: true, mirror: .34, aniso: 4, screen: 704, dust: 160, light: 2048 },
-  low: { dpr: 1, msaa: 2, aux: false, mirror: 0, aniso: 2, screen: 512, dust: 0, light: 1536 }
+  high: { dpr: 1.75, msaa: 4, aux: true, mirror: .5, aniso: 8, screen: 896, dust: 260, light: 0, lamp: 0 },
+  medium: { dpr: 1.35, msaa: 4, aux: true, mirror: .34, aniso: 4, screen: 704, dust: 160, light: 2048, lamp: 1536 },
+  low: { dpr: 1, msaa: 2, aux: false, mirror: 0, aniso: 2, screen: 512, dust: 0, light: 1536, lamp: 1024 }
 }
 export { unpack }
 export async function makeEngine({ renderer, bytes, tier, decode, canvas, projects, logos, progress }) {
@@ -82,6 +82,7 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   ]
   const color = ['#e92722', '#fffef9', '#00b56a', '#ff7011', '#ffdb16', '#176aed'].map(h => { const c = new THREE.Color().setStyle(h, THREE.LinearSRGBColorSpace); return new THREE.Vector3(c.r, c.g, c.b) })
   toys.update(0, { calm: true, dir: null, now: 0, seen: false })
+  await room.warm(cam, post.main)
   let exposure = 1, at = -9; const shared_eye = new THREE.Vector3(), KEY = .23
   return {
     room, scene, cam, toys, screen, post, liveMat, things, live, hover, T, S, tier,

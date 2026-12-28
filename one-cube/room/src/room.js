@@ -64,7 +64,7 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
   const list = pack.names.filter(k => k.endsWith('.webp') && !k.startsWith('p/'))
   let done = 0
   await Promise.all(list.map(async k => {
-    const name = k.slice(0, -5), t = await decode(pack.file(k), name === 'lmA_a' ? tier.light : 0), light = /^(lm|probe|city|sky)/.test(name)
+    const name = k.slice(0, -5), t = await decode(pack.file(k), name === 'lmA_a' ? tier.light : /^lmA/.test(name) ? tier.lamp : 0), light = /^(lm|probe|city|sky)/.test(name)
     t.flipY = false; t.wrapS = t.wrapT = light ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping
     t.colorSpace = /_c$|^prints/.test(name) ? THREE.SRGBColorSpace : THREE.NoColorSpace
     const mips = !/^(lm|probe|sky)/.test(name)
@@ -73,10 +73,17 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
     tex[name] = t; progress(++done / list.length)
   }))
 
+  // Each lamp's light is a grey picture of its own; three go into the channels of one
+  for (const page of 'AB') for (const [k, n] of [['p', 3], ['q', 3], ['d', 2]]) {
+    const s = Array.from({ length: n }, (_, i) => tex[`lm${page}_${k}${i}`]), w = s[0].image.width, rt = new THREE.WebGLRenderTarget(w, s[0].image.height, { depthBuffer: false })
+    const q = quad('uniform sampler2D a, b, c; void main(){ o = vec4(texture(a, v).g, texture(b, v).g, texture(c, v).g, 1.); }', { a: { value: s[0] }, b: { value: s[1] }, c: { value: s[2] || s[1] } })
+    renderer.setRenderTarget(rt); q.render(renderer); renderer.setRenderTarget(null); q.mat.dispose(); for (let i = 0; i < n; i++) { s[i].dispose(); delete tex[`lm${page}_${k}${i}`] } tex[`lm${page}_${k}`] = rt.texture
+  }
+
   // lamps is the switch for all of them; each also has its own
   const S = { closed: 0, lamps: 1, screen: 1, arcade: 1, on: Object.fromEntries(LAMPS.map(k => [k, 1])) }
   const shared = {
-    uK: { value: meta.k }, uRange: { value: meta.range }, uLo: { value: V3(meta.lo) }, uHi: { value: V3(meta.hi) },
+    uFaint: { value: new THREE.Vector2(...meta.faint) }, uK: { value: meta.k }, uRange: { value: meta.range }, uLo: { value: V3(meta.lo) }, uHi: { value: V3(meta.hi) },
     uClosed: { value: 0 }, uTime: { value: 0 }, uSway: { value: 1 }, uMix: { value: new THREE.Vector3(0, 1, 1) },
     tEnv: { value: null }, uEnvLod: { value: 5 }, uProbe: { value: V3(PROBE) }, uBoxLo: { value: new THREE.Vector3(-W / 2 - .02, 0, -D / 2) }, uBoxHi: { value: new THREE.Vector3(W / 2, H, D / 2) },
     uRef: { value: new THREE.Vector3(1, 1, 1) },
@@ -133,7 +140,7 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
   for (let i = 0; i < nq; i++) ci.set([0, 1, 2, 0, 2, 3].map(k => i * 4 + k), i * 6)
   cg.setAttribute('position', new THREE.BufferAttribute(buf(meta.city.p, Float32Array, meta.city.nv * 3), 3))
   cg.setAttribute('uv', new THREE.BufferAttribute(buf(meta.city.u, Uint16Array, meta.city.nv * 2), 2, true)); cg.setIndex(new THREE.BufferAttribute(ci, 1))
-  const out = { uK: shared.uK, uRange: shared.uRange, uOut: { value: .7 }, uGlow: { value: new THREE.Vector3() } } // The eye settles between the room and the street; so does this
+  const out = { uFaint: shared.uFaint, uK: shared.uK, uRange: shared.uRange, uOut: { value: .7 }, uGlow: { value: new THREE.Vector3() } } // The eye settles between the room and the street; so does this
   // Seen by the floor, the window glows; nothing outside shows but through the panes
   const THROUGH = `${LIGHT}${PANES} uniform float uOut; uniform vec3 uGlow, cameraPosition; vec3 shine(vec3 c, vec3 d){ if (uGlow.x <= 0.) return c * uOut; vec3 q = cameraPosition + d * ((${(WINDOW.x - .06).toFixed(3)} - cameraPosition.x) / min(d.x, -1e-4)); return (c * uOut + uGlow) * panes(q.yz, .02); }`
   const city = new THREE.Mesh(cg, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, side: THREE.DoubleSide, uniforms: { ...out, t: { value: tex.city } },
@@ -186,7 +193,7 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
       for (let c = 0; c < 8; c++) {
         const w = (c & 1 ? f[0] : 1 - f[0]) * (c & 2 ? f[1] : 1 - f[1]) * (c & 4 ? f[2] : 1 - f[2]); if (!w) continue
         const o = ((((i0[0] + (c & 1)) * vol.n[1] + i0[1] + (c >> 1 & 1)) * vol.n[2] + i0[2] + (c >> 2)) * 6 + a) * vol.per
-        for (let q = 0; q < 17; q++) { const v = V[o + q]; sum[q] += w * (q > 11 && q < 15 ? v * v / 65025 * 4 : lut[v]) }
+        for (let q = 0; q < 17; q++) { const v = V[o + q]; sum[q] += w * (q > 11 && q < 15 ? v * v / 65025 * 4 : lut[v] * (q < 3 ? 1 : q < 6 ? meta.faint[1] : meta.faint[0])) }
       }
       const L = sum[6] * on.x + sum[7] * on.y + sum[8] * on.z + sum[9] * oq.x + sum[11] * oq.z, S_ = sum[10] * oq.y, c = m.x, t = sum[15] * m.z, r = sum[16], g = k => sum[k] * (1 - c) + sum[k + 3] * c + sum[12 + k] * L
       out[a].set(g(0) + strip.x * S_ + tube.x * t + arc.x * r, g(1) + strip.y * S_ + tube.y * t + arc.y * r, g(2) + strip.z * S_ + tube.z * t + arc.z * r)
@@ -240,7 +247,13 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
     renderer.setRenderTarget(pool); renderer.setClearColor(0, 1); renderer.clear(); draw(under, fr)
     swap.forEach(([m], i) => { [m.material, m.visible] = keep[i] }); out.uGlow.value.set(0, 0, 0); renderer.setRenderTarget(was)
   }
-  return { mirror, draw, settle, lightAt, shade, scene, S, moves, relight, shared, live, stickers, tex, meta, solids: colliders(meta.solids), equi, city, sky, env: () => env.texture }
+  // Let the browser compile every shader at once, off the main thread where it can, before the first picture
+  async function warm(cam, target) {
+    if (!renderer.extensions.has('KHR_parallel_shader_compile')) return
+    const all = async () => { renderer.setRenderTarget(target); const p = renderer.compileAsync(scene, cam); renderer.setRenderTarget(null); await p }
+    try { await all(); for (const x of swap) if (x[1]) [x[0].material, x[1]] = [x[1], x[0].material]; const p = all(); for (const x of swap) if (x[1]) [x[0].material, x[1]] = [x[1], x[0].material]; await p } catch (e) { console.warn(e) }
+  }
+  return { warm, mirror, draw, settle, lightAt, shade, scene, S, moves, relight, shared, live, stickers, tex, meta, solids: colliders(meta.solids), equi, city, sky, env: () => env.texture }
 }
 
 export function quad(body, uniforms, defines) {
