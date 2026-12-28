@@ -348,6 +348,17 @@ def run(work, out, size):
         return g
 
     def emit(kind, name, g, tris):
+        """One draw call, or four where one material is scattered over the whole room, so what is behind you is skipped."""
+        c = g['p'][tris].mean(1)
+        if kind == 'V' and len(tris) > 2500 and np.ptp(c[:, 0]) > 2 and np.ptp(c[:, 1]) > 1.5:
+            q = (c[:, 0] > 0) * 2 + (c[:, 1] > 0)
+            for i in range(4):
+                if (q == i).any():
+                    emit_(kind, name, g, tris[q == i])
+        else:
+            emit_(kind, name, g, tris)
+
+    def emit_(kind, name, g, tris):
         nonlocal tv, tt
         li = tris.ravel()
         cols = []
@@ -492,6 +503,8 @@ def run(work, out, size):
         veil.append((c.min(0) - .004, c.max(0) + .004))
     flip = lambda v: [v[0], v[2], -v[1]]
     pivots = {k: flip(v) for k, v in extra['pivots'].items()}
+    at = lambda k, d: flip([float(x) for x in extra.get(k) or d])
+    lamps = dict(desk=at('lampHead', (-1.80, 1.76, 1.16)), bed=at('lamp2', (0, 0, 0)), ceiling=flip(light.LANTERN), floor=at('floorLamp', (0, 0, 0)), strip=flip([-1.33, 2.055, 1.640]))
     tint = atlases(work, out, size, veil)
     raw = b''.join(blob)
     say('light for moved things')
@@ -510,7 +523,7 @@ def run(work, out, size):
     vol = volume(turn(np.concatenate(P)), turn(np.concatenate(N)), {s: np.concatenate(v) for s, v in Ls.items()}, vlo, vhi)
     vat = len(raw); raw += vol.tobytes()
     meta = dict(lo=[float(LO[0]), float(LO[2]), float(-HI[1])], hi=[float(HI[0]), float(HI[2]), float(-LO[1])], k=K, range=RANGE, groups=groups, city=city, solids=extra['solids'], near=near, ph=phm, tris=tt, verts=tv,
-                tint=tint, pivots=pivots, raw=len(raw), rest=city['p'], vol=dict(at=vat, n=VOL, per=vol.shape[-1], lo=vlo.tolist(), hi=vhi.tolist()), fairy=[flip(v) for v in extra['fairyAt']])
+                tint=tint, pivots=pivots, free=extra.get('free', []), lamps=lamps, raw=len(raw), rest=city['p'], vol=dict(at=vat, n=VOL, per=vol.shape[-1], lo=vlo.tolist(), hi=vhi.tolist()), fairy=[flip(v) for v in extra['fairyAt']])
     open(out + '/scene.bin.gz', 'wb').write(gzip.compress(planes(groups, raw, city['p']), 9))
     json.dump(meta, open(out + '/scene.json', 'w'), separators=(',', ':'))
     say('geometry', len(raw) / 1e6, 'MB raw', os.path.getsize(out + '/scene.bin.gz') / 1e6, 'MB gzipped')

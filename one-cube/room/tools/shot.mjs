@@ -10,7 +10,7 @@ export async function start({ w = 960, h = 540, tier = 'high' } = {}) {
   const out = new URL('build/engine.node.mjs', root).pathname
   await build({ entryPoints: [new URL('src/engine.js', root).pathname], bundle: true, format: 'esm', outfile: out, platform: 'node', loader: { '.json': 'json' }, logLevel: 'error' })
   // DEBUG='E' shows one term of the surface shader on its own
-  if (process.env.DEBUG) writeFileSync(out, readFileSync(out, 'utf8').replaceAll('outColor = vec4(c, cover);', `outColor = vec4(vec3(${process.env.DEBUG}), 1.);`))
+  if (process.env.DEBUG) writeFileSync(out, readFileSync(out, 'utf8').replaceAll('c = c * (1. - fc) +', 'fcc = fc; cc = top * fc + min(hotc * uMat.y, vec3(24.)); c = c * (1. - fc) +').replaceAll('float sunny = ', 'float fcc = 0.; vec3 cc = vec3(0.); float sunny = ').replaceAll('outColor = vec4(c, cover);', `outColor = vec4(vec3(${process.env.DEBUG}), 1.);`))
   const E = await import(out + '?' + Date.now())
   const font = new URL('assets/plex.ttf', root).pathname; try { GlobalFonts.registerFromPath(font, 'ibm-plex-sans') } catch {}
   const gl = createGL(w, h, { antialias: false, preserveDrawingBuffer: true }, { contextType: 'webgl2' })
@@ -24,7 +24,7 @@ export async function start({ w = 960, h = 540, tier = 'high' } = {}) {
   const eng = await E.makeEngine({ renderer, bytes: new Uint8Array(readFileSync(new URL('build/room.pack', root))), tier: { ...E.TIERS[tier] }, projects, logos, canvas: (a, b) => createCanvas(a, b),
     decode: async b => { const { data, info } = await sharp(Buffer.from(b)).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); const t = new E.Texture({ width: info.width, height: info.height, pixels: data }); return t } })
   // The picture before exposure and film, as 32-bit floats, for comparing with a path-traced one
-  const linear = p => { const t = eng.post.main, one = new E.WebGLRenderTarget(t.width, t.height, { type: E.HalfFloatType, depthBuffer: false }), q = E.quad('uniform sampler2D t; void main(){ o = texture(t, v); }', { t: { value: t.texture } }); renderer.setRenderTarget(one); q.render(renderer); const f = new Float32Array(t.width * t.height * 4); gl.readPixels(0, 0, t.width, t.height, gl.RGBA, gl.FLOAT, f); writeFileSync(p, f); renderer.setRenderTarget(null) }
+  const linear = (p, t = eng.post.main) => { const one = new E.WebGLRenderTarget(t.width, t.height, { type: E.HalfFloatType, depthBuffer: false }), q = E.quad('uniform sampler2D t; void main(){ o = texture(t, v); }', { t: { value: t.texture } }); renderer.setRenderTarget(one); q.render(renderer); const f = new Float32Array(t.width * t.height * 4); gl.readPixels(0, 0, t.width, t.height, gl.RGBA, gl.FLOAT, f); writeFileSync(p, f); renderer.setRenderTarget(null) }
   return { E, eng, renderer, gl, linear, save: async p => { const px = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); await sharp(Buffer.from(px), { raw: { width: w, height: h, channels: 4 } }).flip().removeAlpha().png().toFile(p) } }
 }
 // Teach the context to take canvases and decoded pictures the way a browser does
@@ -46,6 +46,6 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
   const [out, views = 'room', w = 960, h = 540, closed = 0, lamps = 1, screen = 1] = process.argv.slice(2)
   const t0 = Date.now(), s = await start({ w: +w, h: +h }), { Cube } = await import(new URL('src/cube.js', root)); console.log('loaded', Date.now() - t0, 'ms')
   const cube = new Cube(); s.eng.stick(cube); s.eng.screen.draw(cube); s.eng.screen.text(cube, 'Drag to turn', '0 moves'); s.eng.size(+w, +h); Object.assign(s.eng.S, { closed: +closed, lamps: +lamps, screen: +screen })
-  for (const v of views.split(',')) { aim(s.eng, v); const t = Date.now(), st = s.eng.frame(3.2); await s.save(out.replace('.png', views.includes(',') ? `-${v}.png` : '.png')); if (process.env.LINEAR) s.linear(out.replace('.png', `-${v}.f32`)); console.log(v, st, Date.now() - t, 'ms', 'gl error', s.gl.getError()) }
+  for (const v of views.split(',')) { aim(s.eng, v); const t = Date.now(), st = s.eng.frame(3.2); await s.save(out.replace('.png', views.includes(',') ? `-${v}.png` : '.png')); if (process.env.LINEAR) { s.linear(out.replace('.png', `-${v}.f32`)); if (process.env.LINEAR === 'mirror') s.linear(out.replace('.png', '-mirror.f32'), { width: s.eng.post.main.width >> 1, height: s.eng.post.main.height >> 1, texture: s.eng.room.shared.tMirror.value }) } console.log(v, st, Date.now() - t, 'ms', 'gl error', s.gl.getError()) }
   process.exit(0)
 }

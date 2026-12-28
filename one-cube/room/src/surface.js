@@ -122,16 +122,17 @@ float glint(vec3 N, vec3 V, vec3 L, float r, float s, float nv, out float vh){
   return nl * n * n * a2 / (3.14159 * d * d) * .5 / max(mix(2. * nl * nv, nl + nv, a), .02);
 }
 #ifdef FLOOR
-vec3 mirror(vec3 V, vec3 N, float a, float nv, vec3 other){
-  vec4 q = uMirrorVP * vec4(vP, 1.); vec2 u = q.xy / q.w * .5 + .5;
-  float h = textureLod(tMirror, u, 3.).a, far = min(h, 2.6) / max(V.y, .08);
-  vec3 R = reflect(-V, N); R.y = abs(R.y); q = uMirrorVP * vec4(vP + R * far, 1.); u = q.xy / q.w * .5 + .5;
-  float px = 2.2 * a * far / (far + distance(cameraPosition, vP)) * uMirror.y, lod = clamp(log2(max(px, 1.)), 0., 7.);
-  vec2 o = exp2(max(lod - .6, 0.)) * .5 / vec2(textureSize(tMirror, 0)); lod = max(lod - .6, 0.);
-  // Lobes stretch towards you at a low angle
-  o.y *= mix(2., 1., nv);
-  vec3 c = textureLod(tMirror, u + o * vec2(1., .5), lod).rgb + textureLod(tMirror, u + o * vec2(-.5, 1.), lod).rgb + textureLod(tMirror, u + o * vec2(-1., -.5), lod).rgb + textureLod(tMirror, u + o * vec2(.5, -1.), lod).rgb;
-  vec2 e = min(u, 1. - u); return mix(other, c * .25, uMirror.x * smoothstep(-.02, .02, min(e.x, e.y)));
+// The lobe of the varnish, sampled by tilting the surface: so it is long towards you and narrow across, as on a real floor.
+// Things that touch the floor stay sharp where they touch and dissolve with height
+vec3 mirror(vec3 V, vec3 N, float a, int n, vec3 other){
+  vec4 q = uMirrorVP * vec4(vP, 1.); float h = textureLod(tMirror, q.xy / q.w * .5 + .5, 3.).a, far = min(h, 2.6) / max(V.y, .10) + .01;
+  float lod = clamp(log2(max(a * far / (far + distance(cameraPosition, vP)) * uMirror.y * (n > 4 ? 1.1 : 1.6), 1.)), 0., 6.); vec3 c = vec3(0.);
+  for (int i = 0; i < n; i++) {
+    float u = (float(i) + .5) / float(n), t = a * sqrt(u / (1.06 - u)), f = float(i) * 2.39996 + .6;
+    vec3 R = reflect(-V, normalize(N + vec3(cos(f), 0., sin(f)) * t)); R.y = max(R.y, .03); q = uMirrorVP * vec4(vP + R * min(far * max(V.y, .10) / R.y, 6.), 1.);
+    vec2 p = q.xy / q.w * .5 + .5, e = min(p, 1. - p); c += mix(other, textureLod(tMirror, p, lod).rgb, smoothstep(-.01, .03, min(e.x, e.y)));
+  }
+  return mix(other, c / float(n), uMirror.x);
 }
 #endif
 void main(){
@@ -204,7 +205,7 @@ void main(){
 #endif
   float nv = clamp(dot(N, V), .001, 1.), le = lum(E);
   // Corners that get little light also see little to reflect
-  float occ = clamp(le / max(lum(uRef), .001), 0., 1.); occ = mix(occ, sqrt(occ), .5);
+  float occ = pow(clamp(le / max(lum(uRef), .001), .001, 1.), .35);
   vec3 R = reflect(-V, N);
   R = normalize(R + Ng * max(0., -dot(R, Ng)) * 1.2);
   vec3 F0 = mix(vec3(.04), alb, uMat.w); vec2 f = ab(rough, nv);
@@ -216,7 +217,7 @@ void main(){
   vec3 top = env(Rc, Nc, .16) * occ;
 #endif
 #ifdef FLOOR
-  seen = mirror(V, N, rough * rough, nv, seen); top = mirror(V, Nc, .032, ncv, top);
+  seen = mirror(V, N, rough * rough, 8, seen); top = mirror(V, Nc, .032, 4, top);
 #endif
   // Highlights of the lights themselves. The bake says which of them this spot can see
   vec3 hot = vec3(0.), hotc = vec3(0.);

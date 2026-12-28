@@ -211,8 +211,14 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
 
   // What the varnished floor mirrors: the room once more from below the floor, in colour and light only
   const pool = tier.mirror > 0 && new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter })
-  const floor = new THREE.Box3(new THREE.Vector3(-W / 2, -.01, -D / 2), new THREE.Vector3(W / 2, .01, D / 2)), under = new THREE.PerspectiveCamera(), fr = new THREE.Frustum(), pv = new THREE.Matrix4(), swap = [], a3 = new THREE.Vector3(), up3 = new THREE.Vector3()
-  if (pool) { shared.tMirror.value = pool.texture; for (const m of scene.children) if (m.name.includes(':')) swap.push([m, m.name === 'A:floor' ? null : plain(m.material)]) }
+  const floor = new THREE.Box3(new THREE.Vector3(-W / 2, -.01, -D / 2), new THREE.Vector3(W / 2, .01, D / 2)), under = new THREE.PerspectiveCamera(), fr = new THREE.Frustum(), pv = new THREE.Matrix4(), swap = [], a3 = new THREE.Vector3(), up3 = new THREE.Vector3(), c4 = new THREE.Vector4(), crop = new THREE.Matrix4()
+  if (pool) { shared.tMirror.value = pool.texture; for (const m of scene.children) if (m.name.includes(':')) swap.push([m, m.name === 'A:floor' || m.geometry.boundingBox.max.y < .04 ? null : plain(m.material)]) }
+  // Boxes fit furniture far better than the spheres three.js tests, so fewer pieces are drawn for nothing
+  function draw(cam, f) {
+    if (!f) (f = fr).setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
+    const off = scene.children.filter(m => m.visible && m.frustumCulled && m.geometry?.boundingBox && !f.intersectsBox(m.geometry.boundingBox)); for (const m of off) m.visible = false
+    renderer.render(scene, cam); for (const m of off) m.visible = true
+  }
   function mirror(cam, w, h) {
     if (!pool) return
     fr.setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); if (!fr.intersectsBox(floor)) return
@@ -221,11 +227,17 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
     const e = cam.matrixWorld.elements; under.position.set(e[12], -e[13], e[14]); a3.set(e[12] - e[8], -(e[13] - e[9]), e[14] - e[10]); up3.set(e[4], -e[5], e[6]).negate(); under.up.copy(up3); under.lookAt(a3)
     under.near = cam.near; under.far = cam.far; under.updateMatrixWorld(); under.projectionMatrix.copy(cam.projectionMatrix); under.projectionMatrix.elements[9] *= -1; under.projectionMatrixInverse.copy(under.projectionMatrix).invert()
     shared.uMirrorVP.value.multiplyMatrices(under.projectionMatrix, under.matrixWorldInverse); shared.uMirror.value.set(1, th / (2 * Math.tan(cam.fov * Math.PI / 360)))
+    // Only what can show in the part of the picture the floor covers
+    let x0 = 1, x1 = -1, y0 = 1, y1 = -1; for (let i = 0; i <= 12; i++) for (let j = 0; j <= 12; j++) { c4.set(-W / 2 + W * i / 12, 0, -D / 2 + D * j / 12, 1).applyMatrix4(pv); if (c4.w < .05) { if (c4.w > -.6) { x0 = y0 = -1; x1 = 1 } continue } const x = c4.x / c4.w, y = c4.y / c4.w; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y) }
+    x0 = Math.max(-1, x0) - .2; x1 = Math.min(1, x1) + .2; y0 = Math.max(-1, y0) - .5; y1 = Math.min(1, y1) + .1; if (x1 <= x0 || y1 <= y0) return
+    // Room beyond the picture's edge, mostly towards you: blurred reflections reach for what is above the frame
+    // The second eye is upside down, so top and bottom trade places
+    const sx = 2 / (x1 - x0), sy = 2 / (y1 - y0); crop.set(sx, 0, 0, -(x0 + x1) / 2 * sx, 0, sy, 0, (y0 + y1) / 2 * sy, 0, 0, 1, 0, 0, 0, 0, 1); under.projectionMatrix.premultiply(crop); under.projectionMatrixInverse.copy(under.projectionMatrix).invert(); shared.uMirrorVP.value.premultiply(crop); shared.uMirror.value.y *= Math.sqrt(sx * sy); fr.setFromProjectionMatrix(shared.uMirrorVP.value)
     const keep = swap.map(([m, p]) => { const k = [m.material, m.visible]; if (p) m.material = p; else m.visible = false; return k }), was = renderer.getRenderTarget(); out.uGlow.value.set(...GLOW).multiplyScalar(1 - S.closed)
-    renderer.setRenderTarget(pool); renderer.setClearColor(0, 1); renderer.clear(); renderer.render(scene, under)
+    renderer.setRenderTarget(pool); renderer.setClearColor(0, 1); renderer.clear(); draw(under, fr)
     swap.forEach(([m], i) => { [m.material, m.visible] = keep[i] }); out.uGlow.value.set(0, 0, 0); renderer.setRenderTarget(was)
   }
-  return { mirror, settle, lightAt, shade, scene, S, moves, relight, shared, live, stickers, tex, meta, solids: colliders(meta.solids), equi, city, sky, env: () => env.texture }
+  return { mirror, draw, settle, lightAt, shade, scene, S, moves, relight, shared, live, stickers, tex, meta, solids: colliders(meta.solids), equi, city, sky, env: () => env.texture }
 }
 
 export function quad(body, uniforms, defines) {

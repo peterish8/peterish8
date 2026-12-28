@@ -93,7 +93,7 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
       cam.updateMatrixWorld(); cam.updateProjectionMatrix()
       const dt = t - at, cut = !(dt > 0 && dt < 1), eye = shared_eye.setFromMatrixPosition(cam.matrixWorld); at = t
       T.uEye.value = Math.pow(exposure, .9); wax?.step(cut ? 0 : dt, S.lava, T.uEye.value); room.relight(); room.settle(post.S, eye); screen.render(room.env())
-      renderer.info.reset(); room.mirror(cam, post.main.width, post.main.height); renderer.setRenderTarget(post.main); renderer.setClearColor(0, 1); renderer.clear(); renderer.render(scene, cam)
+      renderer.info.reset(); room.mirror(cam, post.main.width, post.main.height); renderer.setRenderTarget(post.main); renderer.setClearColor(0, 1); renderer.clear(); room.draw(cam)
       const stats = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }
       // Eyes adjust to how bright the view is, about two thirds of the way, slower into the dark than into the light
       post.finish(cam, target, level => {
