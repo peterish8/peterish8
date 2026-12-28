@@ -72,7 +72,7 @@ def drop(o, frames, mass=.15, tension=15, shear=5, bend=.5, pressure=0, quality=
         if on:
             on(f, s)
         if f % 20 == 0:
-            print(o.name, f, round(time.time() - t, 1), 's', flush=True)
+            e = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); q = np.empty(len(e.data.vertices) * 3); e.data.vertices.foreach_get('co', q); q = q.reshape(-1, 3); print(o.name, f, round(time.time() - t, 1), 's', q.min(0).round(2), q.max(0).round(2), flush=True)
     dg = bpy.context.evaluated_depsgraph_get(); e = o.evaluated_get(dg)
     v = np.empty(len(e.data.vertices) * 3); e.data.vertices.foreach_get('co', v); v = v.reshape(-1, 3)
     o.modifiers.clear()
@@ -132,7 +132,7 @@ def pillows(D):
 
 def cushion(D):
     reset(); put(D, 'pillow0', thick=.006); put(D, 'pillow1', thick=.006); put(D, 'duvet', thick=.006); put(D, 'turn', thick=.006)
-    w = .37; M = Matrix.Translation((CX - .06, YH - .50, Z + .27)) @ Matrix.Rotation(.10, 4, 'Z') @ Matrix.Rotation(.95, 4, 'X') @ Matrix.Rotation(.09, 4, 'Z')
+    w = .37; M = Matrix.Translation((CX - .10, YH - .50, Z + .29)) @ Matrix.Rotation(.10, 4, 'Z') @ Matrix.Rotation(1.12, 4, 'X') @ Matrix.Rotation(.09, 4, 'Z')
     V, F, S, U = bag(32, 32, lambda u, v, s: M @ Vector(((u - .5) * w, (v - .5) * w, s * .02)))
     o = mesh('cushion', V, F)
     v = drop(o, 110, mass=.03, tension=30, shear=18, bend=.4, pressure=16, quality=7, shrink=-.02, self_=0, fric=30, damp=8)
@@ -140,8 +140,9 @@ def cushion(D):
 
 
 def put(D, name, o=None, thick=.004):
-    """A finished piece, standing still for the next one to lie on."""
-    return solid(o or mesh(name, D[name + '_v'], D[name + '_f']), thick, 25)
+    """A finished piece, standing still for the next one to lie on. Of the duvet only the upper layer matters."""
+    f = D[name + '_f'] if name != 'duvet' else D['duvet_f'][D['duvet_s'] == 0][:, ::-1]
+    return solid(mesh(name, D[name + '_v'], f), thick, 25)
 
 
 def sheet(nx, ny, place):
@@ -183,41 +184,55 @@ def duvet(D):
     D['duvet_v'], D['duvet_f'], D['duvet_s'], D['duvet_u'] = v, F, S, U * np.array([w / NX, h / NY])
 
 
+def ease(v, nx, ny, i0, j1, rounds=90):
+    """Let a knot of cloth go: even out the corner of a sheet beyond column i0 and below row j1, leaving the rest alone."""
+    G = v.reshape(ny + 1, nx + 1, 3).copy(); j, i = np.mgrid[0:ny + 1, 0:nx + 1]
+    w = (np.clip((i - i0) / 5, 0, 1) * np.clip((j1 - j) / 5, 0, 1))[..., None]
+    for _ in range(rounds):
+        P = np.pad(G, ((1, 1), (1, 1), (0, 0)), 'edge'); G += (( P[:-2, 1:-1] + P[2:, 1:-1] + P[1:-1, :-2] + P[1:-1, 2:]) / 4 - G) * w * .8
+    return G.reshape(-1, 3)
+
+
 def turn(D):
-    """The top sheet comes out from under the duvet and folds back over it."""
-    reset(); put(D, 'under', thick=.003); put(D, 'pillow0'); put(D, 'pillow1'); d = put(D, 'duvet', thick=.003)
-    solid(block('wall', 2.488, 2.6, -1, 2.2, 0, 2, 0), .002)
-    dv = D['duvet_v']; head = np.percentile(dv[:, 1], 99.6); top = lambda x: float(np.percentile(dv[(abs(dv[:, 0] - x) < .05) & (dv[:, 1] > head - .10), 2], 97)) if x > X0 + .08 else Z + .06
-    nx, ny, w = 100, 40, 1.46
-    L = [0]
-    pts = [(-.060, -.012), (.012, -.010), (.036, .030), (.014, .082), (-.05, .096), (-.265, .100)]
-    for a, b in zip(pts, pts[1:]):
-        L.append(L[-1] + math.dist(a, b))
-    def at(q):
-        q *= L[-1]
-        for i in range(len(pts) - 1):
-            if q <= L[i + 1] or i == len(pts) - 2:
-                t = (q - L[i]) / (L[i + 1] - L[i]); return [pts[i][k] + (pts[i + 1][k] - pts[i][k]) * t for k in (0, 1)]
+    """The top sheet comes out from under the duvet and folds back over it. It starts laid along the duvet's own surface."""
+    reset(); put(D, 'under', thick=.003)
+    f = D['duvet_f'][D['duvet_s'] == 0][:, ::-1]; f = f[D['duvet_v'][f][:, :, 1].max(1) > 1.0]; dv = D['duvet_v'][D['duvet_f'][D['duvet_s'] == 0]].reshape(-1, 3)
+    solid(mesh('duvet', D['duvet_v'], f), .004, 40); solid(block('wall', 2.488, 2.6, -1, 2.2, 0, 2, 0), .002)
+    # Where the duvet's head end is, and how high it stands, at each place across the bed
+    xs = np.linspace(X0 - .02, X1 + .08, 40); hd, hi = [], []
+    for x in xs:
+        q = dv[(abs(dv[:, 0] - min(max(x, X0 + .10), X1 - .06)) < .05) & (dv[:, 2] > Z - .02)]
+        hd.append(q[:, 1].max()); hi.append(np.percentile(q[q[:, 1] > q[:, 1].max() - .30][:, 2], 98))
+    sm = lambda a: np.convolve(np.pad(a, 4, 'edge'), np.ones(9) / 9, 'valid'); hd, hi = sm(np.array(hd)), sm(np.array(hi))
+    nx, ny, w = 100, 34, 1.42; pts = [(-.03, -1), (.018, -1), (.050, .0), (.030, 1), (-.05, 1), (-.26, 1)]
+    at = np.interp(np.linspace(0, 1, ny + 1), [0, .12, .28, .42, .58, 1], range(6))
     def place(u, v):
-        x = X1 + .085 - u * w * .975; dy, dz = at(v)
-        return Vector((x, head + dy + .012 * math.sin(u * 8 + 1) * v, Z + .025 + dz + .006 * math.sin(u * 37 + v * 9)))
+        x = X1 + .075 - u * w; i = at[min(ny, round(v * ny))]; a, t = int(min(4, i)), i - int(min(4, i)); dy, k = pts[a][0] + (pts[a + 1][0] - pts[a][0]) * t, pts[a][1] + (pts[a + 1][1] - pts[a][1]) * t
+        y0, top = np.interp(x, xs, hd), np.interp(x, xs, hi) + .022; lo = Z + .008; c, h = (top + lo) / 2, (top - lo) / 2
+        return Vector((x, y0 + dy + .010 * math.sin(u * 8 + 1) * v, c + h * k + .005 * math.sin(u * 37 + v * 9)))
     V, F, U = sheet(nx, ny, place)
     o = mesh('turn', V, F)
-    pins = [1 if i // (nx + 1) < 3 and 1.30 < V[i][0] < 2.28 else 0 for i in range(len(V))]
-    v = drop(o, 110, mass=.02, tension=20, shear=5, bend=.05, quality=7, self_=.004, pins=pins, air=1.5, damp=4)
-    D['turn_v'], D['turn_f'], D['turn_u'] = v, F, U * np.array([w / nx, L[-1] / ny])
+    ln = np.linalg.norm(np.diff(V.reshape(ny + 1, nx + 1, 3)[:, nx // 2], axis=0), axis=1); g = np.r_[0, np.cumsum(ln)]
+    pins = [1 if i // (nx + 1) < 5 and 1.28 < V[i][0] < 2.30 else 0 for i in range(len(V))]
+    v = drop(o, 80, mass=.02, tension=20, shear=5, bend=.12, quality=7, self_=0, pins=pins, air=2, damp=6)
+    row = np.array([[u[1] for u in q] for q in U]).astype(int)
+    D['turn_v'], D['turn_f'], D['turn_u'] = ease(v, nx, ny, 73, 15), F, np.stack([U[..., 0] * w / nx, g[row]], -1)
 
 
 def throw(D):
-    reset(); put(D, 'under', thick=.003); put(D, 'duvet'); solid(block('wall', 2.488, 2.6, -1, 2.2, 0, 2, 0), .002)
-    nx, ny, w, h = 96, 46, 1.50, .66
+    reset(); put(D, 'under', thick=.003)
+    # Only the part of the duvet it can touch
+    f = D['duvet_f'][D['duvet_s'] == 0][:, ::-1]; f = f[D['duvet_v'][f][:, :, 1].min(1) < 1.05]
+    solid(mesh('duvet', D['duvet_v'], f), .005, 40)
+    nx, ny, w, h = 72, 34, 1.50, .66
     top = np.percentile(D['duvet_v'][:, 2], 99.8)
     def place(u, v):
-        x, y = X1 + .06 - u * w * .97, YF + .16 + v * h * .90 + .13 * (u - .35)
-        return Vector((x, y, top + .035 + .010 * math.sin(v * 15 + u * 6) + .010 * math.sin(u * 14 - v * 4)))
+        x, y = X1 + .03 - u * w * .97, YF + .11 + v * h * .92 + .13 * (u - .35)
+        return Vector((x, y, top + .030 + .010 * math.sin(v * 15 + u * 6) + .010 * math.sin(u * 14 - v * 4)))
     V, F, U = sheet(nx, ny, place)
     o = mesh('throw', V, F)
-    v = drop(o, 120, mass=.05, tension=16, shear=3, bend=.6, quality=7, self_=.010, dist=.009, air=1, damp=6, shrink=-.04, fric=10)
+    v = drop(o, 90, mass=.05, tension=16, shear=3, bend=.8, quality=6, self_=0, dist=.007, air=2, damp=6, shrink=-.03)
+    print('throw', v.min(0), v.max(0))
     D['throw_v'], D['throw_f'], D['throw_u'] = v, F, U * np.array([w / nx, h / ny])
 
 
