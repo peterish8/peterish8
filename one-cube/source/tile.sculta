@@ -1,0 +1,1 @@
+tile = box(17.8,17.8,1.2) | bevel(vertical, 1.65, segs=6) | bevel(top_rim, 0.28, segs=3)

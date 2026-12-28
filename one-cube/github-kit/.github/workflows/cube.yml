@@ -1,0 +1,40 @@
+name: Shared cube
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: write
+  issues: write
+jobs:
+  play:
+    if: startsWith(github.event.issue.title, 'One Cube / ')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Check position and render board
+        id: move
+        run: node cube/play.cjs
+      - name: Publish only if main still matches
+        if: steps.move.outputs.valid == 'yes'
+        id: publish
+        run: |
+          git config user.name github-actions[bot]
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add cube/board.svg cube/state.json
+          git commit -m "Play cube move from issue #${{ github.event.issue.number }}"
+          if git push origin HEAD:main; then
+            echo 'accepted=yes' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Report outcome
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+          ACCEPTED: ${{ steps.publish.outputs.accepted }}
+        run: |
+          if [ "$ACCEPTED" = yes ]; then
+            gh issue close "$NUMBER" --comment "Move accepted. Refresh the cube to see the new position."
+          else
+            gh issue close "$NUMBER" --comment "Move not applied. The position changed, the move was invalid, or the update could not be saved. Refresh the board before trying again."
+          fi

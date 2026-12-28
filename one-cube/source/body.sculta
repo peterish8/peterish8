@@ -1,0 +1,1 @@
+body = box(18.9,18.9,18.9) | bevel(all, 1.1, segs=4)

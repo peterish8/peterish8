@@ -1,0 +1,7 @@
+{
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "sculta-3d": "^0.5.1",
+    "three": "^0.188.0"
+  }
+}
