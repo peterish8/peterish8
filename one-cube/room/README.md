@@ -1,0 +1,68 @@
+# One Cube room
+
+A bedroom and workspace you can look around and walk through in a browser. The computer on the desk runs the cube, and the framed picture opens selected work.
+
+Open `../preview.html`. It is one file and needs no server.
+
+| Address | Does |
+|---|---|
+| `preview.html` | Starts at the cube |
+| `#room`, `#walk` | Starts in that view |
+| `?quality=high`, `medium`, `low` | Picks the quality instead of guessing |
+| `?stats` | Shows frame time, size and draw calls |
+| `?flat` | Shows the version without 3D |
+
+## Controls
+
+| View | Mouse or keyboard | Touch |
+|---|---|---|
+| Cube | Drag the screen or use the arrow keys to look around the cube, wheel to zoom | Drag, pinch |
+| Room | Drag or arrow keys to look, wheel to zoom, click the picture, screen, lamps or blinds | Drag, pinch, tap |
+| Walk | Click, then look with the mouse. W A S D or up and down to walk, left and right to turn, Shift to hurry, Space to jump, E to use, R to start over, C for the cube, Esc to let go of the mouse | Left thumb walks, right thumb looks, tap to use, Jump button |
+
+If a page may not hold the mouse, as in many embedded previews, walking falls back to dragging.
+
+## Rebuild
+
+The page only:
+
+```sh
+cd one-cube/room
+npm ci
+npm test
+npm run build
+```
+
+That uses `baked/`, which holds the finished room and its light. To make those again from nothing, with Python 3.13 and about an hour on four cores:
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install bpy==5.2.6 pillow
+export ROOM_TEX=$PWD/build/tex WORK=$PWD/build/work && mkdir -p $ROOM_TEX $WORK
+node sculta.mjs
+.venv/bin/python blender/textures.py $ROOM_TEX
+.venv/bin/python blender/prints.py $ROOM_TEX
+.venv/bin/python blender/sky.py $WORK
+.venv/bin/python blender/city.py $WORK 48
+.venv/bin/python blender/bake.py prep $WORK
+.venv/bin/python blender/bake.py light $WORK guide 1
+for s in a b c d; do .venv/bin/python blender/bake.py light $WORK $s 64; .venv/bin/python blender/bake.py probe $WORK $s 64; done
+.venv/bin/python blender/bake.py export $WORK $PWD/baked
+npm run build
+```
+
+`node tools/shot.mjs OUT.png room,desk,crt` draws the live renderer without a browser. It needs the packages `gl`, `sharp` and `@napi-rs/canvas`.
+
+## How the light works
+
+Blender's Cycles traces the light once, with real bounces, in four separate groups: daylight with the blind up, daylight with the blind down, the lamps, and the screen. The page mixes them, so lowering the blind or switching a lamp changes the bounced light and shadows as well. One sun direction is used for the room, the sky, the city and the light shafts (`blender/light.py`, `src/layout.js`).
+
+| Effect | How | Limit |
+|---|---|---|
+| Bounced light, soft shadows, contact shading | Path traced ahead of time. Two light maps (about 8 mm per texel in the room, 1.5 mm at the computer), per vertex on dense props | Fixed. Nothing that moves casts a new shadow, apart from the blind's two poses |
+| Reflections | Panoramas of the same room, filtered by roughness and corrected for the room's walls | Approximate. Nearby objects do not appear in a gloss surface where they should. There is no ray tracing in the page |
+| Fine relief | Normal and roughness maps. The bake has no direction, so relief is shaded from the window, the sun or the nearest lamp | An estimate |
+| Cloth and leaves lit from behind | Translucent in the bake | Curtains and leaves that sway keep their resting light |
+| Varnish | A second, weaker reflection | |
+| Light shafts | Marched through the window opening along the sun. Medium and high quality | Ignores furniture |
+| Bloom, tone curve | Bloom from the brightest parts only, then the ACES fit used by three.js | |
+| Fill light | One soft sky-coloured light at the window lifts the room to what a camera would record | The only lighting cheat in the bake |

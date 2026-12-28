@@ -2,13 +2,15 @@
 //   node tools/shot.mjs OUT.png view [w h] [closed lamps screen]
 // Needs the packages gl, sharp and @napi-rs/canvas (NODE_GL points at their folder).
 import { createRequire } from 'node:module'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { build } from 'esbuild'
 const need = createRequire((process.env.NODE_GL || new URL('..', import.meta.url).pathname) + '/x.js'), createGL = need('gl'), sharp = need('sharp'), { createCanvas, GlobalFonts, loadImage } = need('@napi-rs/canvas')
 const root = new URL('..', import.meta.url)
 export async function start({ w = 960, h = 540, tier = 'high' } = {}) {
   const out = new URL('build/engine.node.mjs', root).pathname
   await build({ entryPoints: [new URL('src/engine.js', root).pathname], bundle: true, format: 'esm', outfile: out, platform: 'node', loader: { '.json': 'json' }, logLevel: 'error' })
+  // DEBUG='E' shows one term of the surface shader on its own
+  if (process.env.DEBUG) writeFileSync(out, readFileSync(out, 'utf8').replaceAll('outColor = vec4(c, 1.);', `outColor = vec4(vec3(${process.env.DEBUG}), 1.);`))
   const E = await import(out + '?' + Date.now())
   const font = new URL('assets/plex.ttf', root).pathname; try { GlobalFonts.registerFromPath(font, 'ibm-plex-sans') } catch {}
   const gl = createGL(w, h, { antialias: false, preserveDrawingBuffer: true }, { contextType: 'webgl2' })
@@ -24,7 +26,7 @@ export async function start({ w = 960, h = 540, tier = 'high' } = {}) {
   return { E, eng, renderer, gl, save: async p => { const px = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); await sharp(Buffer.from(px), { raw: { width: w, height: h, channels: 4 } }).flip().removeAlpha().png().toFile(p) } }
 }
 // Teach the context to take canvases and decoded pictures the way a browser does
-function shim(gl) {
+export function shim(gl) {
   let flip = false; const ps = gl.pixelStorei.bind(gl); gl.pixelStorei = (k, v) => { if (k === gl.UNPACK_FLIP_Y_WEBGL) { flip = !!v; return } if (k === gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL || k === gl.UNPACK_COLORSPACE_CONVERSION_WEBGL) return; ps(k, v) }
   const px = s => { let d = s.pixels; if (!d) d = s.getContext('2d').getImageData(0, 0, s.width, s.height).data; if (!flip) return new Uint8Array(d.buffer, d.byteOffset, d.byteLength); const r = s.width * 4, o = new Uint8Array(d.length); for (let y = 0; y < s.height; y++) o.set(d.subarray(y * r, y * r + r), (s.height - 1 - y) * r); return o }
   const t = gl.texImage2D.bind(gl), s = gl.texSubImage2D.bind(gl)

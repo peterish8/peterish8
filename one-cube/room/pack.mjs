@@ -2,7 +2,7 @@
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 const here = new URL('.', import.meta.url)
-export function pack({ build = new URL('build/', here), tex = process.env.ROOM_TEX ? new URL('file://' + process.env.ROOM_TEX + '/') : new URL('build/tex/', here) } = {}) {
+export function pack({ build = new URL('baked/', here), tex = new URL('baked/tex/', here) } = {}) {
   const files = {}, mats = JSON.parse(readFileSync(new URL('materials.json', here))), need = new Set()
   files['scene.json.gz'] = gzipSync(readFileSync(new URL('scene.json', build)), { level: 9 }); files['scene.bin.gz'] = readFileSync(new URL('scene.bin.gz', build))
   for (const f of readdirSync(build)) if (f.endsWith('.webp') && f !== 'poster.webp') files[f] = readFileSync(new URL(f, build))

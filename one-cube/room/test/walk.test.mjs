@@ -51,7 +51,7 @@ test('things behind furniture or out of reach cannot be used', () => {
   assert.equal(pick([0, 1.6, 1], d, [frame], [], 2.6), null)
   assert.equal(rayBox(o, [0, 1, 0], frame.min, frame.max), Infinity)
 })
-const file = new URL('../build/scene.json', import.meta.url)
+const file = new URL('../baked/scene.json', import.meta.url)
 test('the real room: spawn is free, and no walk from it ends inside furniture', { skip: !existsSync(file) }, async () => {
   const { colliders, SPAWN, ROOM } = await import('../src/layout.js')
   const solids = colliders(JSON.parse(readFileSync(file)).solids), w = new Walker(ROOM, solids, SPAWN)

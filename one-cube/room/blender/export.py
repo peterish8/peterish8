@@ -25,7 +25,7 @@ def shift(a, dy, dx):
     return r
 
 
-def denoise(L, pos, nrm, mask, texel, its=4, sig=.55):
+def denoise(L, pos, nrm, mask, texel, its=5, sig=.75):
     """Edge-aware a-trous filter in light space: only mixes texels that are neighbours in the room."""
     e = np.log2(1 + np.maximum(L, 0) * K).astype(np.float32)
     m = mask.astype(np.float32)
@@ -33,6 +33,11 @@ def denoise(L, pos, nrm, mask, texel, its=4, sig=.55):
         s = 1 << it
         num, den = e * m[..., None], m.copy()
         lum = e.mean(-1)
+        # Compare smoothed brightness, so single noisy texels are not mistaken for shadow edges
+        b, w = lum * m, m.copy()
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            sm = shift(m, dy, dx); b += shift(lum, dy, dx) * sm; w += sm
+        lum = b / np.maximum(w, 1e-6)
         for dy in (-1, 0, 1):
             for dx in (-1, 0, 1):
                 if not (dx or dy):
@@ -40,7 +45,7 @@ def denoise(L, pos, nrm, mask, texel, its=4, sig=.55):
                 q, sm = shift(e, dy * s, dx * s), shift(m, dy * s, dx * s)
                 d2 = ((shift(pos, dy * s, dx * s) - pos) ** 2).sum(-1)
                 c = np.maximum((shift(nrm, dy * s, dx * s) * nrm).sum(-1), 0)
-                w = sm * m * (.5 if dx and dy else .75) * np.exp(-d2 / (2.2 * s * texel) ** 2) * c ** 24 * np.exp(-((q.mean(-1) - lum) / (sig / (1 + .8 * it))) ** 2)
+                w = sm * m * (.5 if dx and dy else .75) * np.exp(-d2 / (2.2 * s * texel) ** 2) * c ** 24 * np.exp(-((shift(lum, dy * s, dx * s) - lum) / (sig / (1 + .8 * it))) ** 2)
                 num += q * w[..., None]; den += w
         e = np.where(m[..., None] > 0, num / np.maximum(den, 1e-6)[..., None], 0)
     return (2 ** e - 1) / K
@@ -69,10 +74,36 @@ def fill(L, mask):
 
 
 def atlas(job):
-    work, out, k, st, texel = job
+    work, out, k, st, texel, veil = job
     L = np.load(f'{work}/lm_{k}_{st}.npy').astype(np.float32)
     pos, nrm, mask = np.load(f'{work}/pos_{k}.npy'), np.load(f'{work}/nrm_{k}.npy').astype(np.float32), np.load(f'{work}/mask_{k}.npy')
     L[~np.isfinite(L)] = 0
+    # Stick-on badges are drawn as see-through pictures, so the shade they cast on the case is healed over
+    # The outermost texel of each face is sampled right on an edge, often from inside the neighbour. Take the next one in
+    ring = np.zeros_like(mask)
+    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, -1), (1, -1), (-1, 1)):
+        ring |= mask & ~shift(mask, dy, dx)
+    core = mask & ~ring
+    num, den = np.zeros_like(L), np.zeros(mask.shape, np.float32)
+    for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, -1), (1, -1), (-1, 1)):
+        sm = shift(core, dy, dx) * np.maximum((shift(nrm, dy, dx) * nrm).sum(-1), 0) ** 8
+        num += shift(L, dy, dx) * sm[..., None]; den += sm
+    g = ring & (den > .2)
+    L[g] = (num / np.maximum(den, 1e-6)[..., None])[g]
+    hid = np.zeros_like(mask)
+    for lo, hi in veil:
+        hid |= mask & ((pos > lo) & (pos < hi)).all(-1)
+    if hid.any():
+        m = mask & ~hid
+        while (hid & ~m).any():
+            num, den = np.zeros_like(L), np.zeros(m.shape, np.float32)
+            for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                sm = shift(m, dy, dx); num += shift(L, dy, dx) * sm[..., None]; den += sm
+            g = hid & ~m & (den > 0)
+            if not g.any():
+                break
+            L[g] = (num / np.maximum(den, 1)[..., None])[g]; m |= g
+        L[hid & ~m] = 0
     L = denoise(L, pos, nrm, mask, texel)
     # A few texels sit inside other objects and bake black: borrow from neighbours instead
     L = fill(L, mask)
@@ -109,6 +140,65 @@ def run(work, out, size):
     slats = [o for o in objs if o.name.startswith('S_')]
     ph = {}
 
+    def slim(g, mask, lit):
+        """Slivers thinner than a texel have no light of their own: they borrow from the face beside them."""
+        N = mask.shape[0]
+        q = g['uv1'][g['tri']] * N
+        e = [np.linalg.norm(q[:, i] - q[:, (i + 1) % 3], axis=1) for i in range(3)]
+        a = np.abs((q[:, 1, 0] - q[:, 0, 0]) * (q[:, 2, 1] - q[:, 0, 1]) - (q[:, 2, 0] - q[:, 0, 0]) * (q[:, 1, 1] - q[:, 0, 1]))
+        thin = a / np.maximum(np.max(e, 0), 1e-6) < .8
+        c = q.mean(1).astype(int).clip(0, N - 1)
+        thin |= ~mask[N - 1 - c[:, 1], c[:, 0]]
+        uv, vi, tri = g['uv1'].copy(), g['vi'], g['tri']
+        span = np.max(e, 0) + 2
+        todo, total = np.nonzero(thin)[0], int(thin.sum())
+        good = {}
+        for t in np.nonzero(~thin)[0]:
+            for l in tri[t]:
+                good.setdefault(vi[l], []).append(l)
+        # Work outwards from well-lit faces, one row of slivers at a time
+        dim = True
+        for _ in range(24):
+            left, fresh = [], []
+            for t in todo:
+                L = tri[t]
+                n = g['n'][L].mean(0)
+                cand = [m for l in L for m in good.get(vi[l], ())]
+                if not cand:
+                    left.append(t); continue
+                # An edge belongs to the face you can see, not to one hidden behind it
+                xy = (uv[cand] * N).astype(int).clip(0, N - 1)
+                b = lit[N - 1 - xy[:, 1], xy[:, 0]]
+                # Let light from visible faces spread first; hidden faces only fill what nothing else reaches
+                if dim and b.max() < .04:
+                    left.append(t); continue
+                best = max((float(g['n'][m] @ n) + (.25 if b[i] > .3 * b.max() else 0), m) for i, m in enumerate(cand))
+                ref = uv[best[1]]
+                near = {}
+                for l in L:
+                    for m in good.get(vi[l], ()):
+                        # Only corners on the same face as the best match, or the light would smear across the page
+                        if np.abs(uv[m] - ref).max() * N < span[t]:
+                            near[l] = uv[m].copy()
+                for l in L:
+                    if l not in near:
+                        near[l] = min((float(((g['p'][l] - g['p'][k]) ** 2).sum()), k) for k in near if k != l)[1]
+                        near[l] = near[near[l]] if not isinstance(near[l], np.ndarray) else near[l]
+                fresh.append((L, near))
+            for L, near in fresh:
+                for l in L:
+                    uv[l] = near[l]
+            for L, near in fresh:
+                for l in L:
+                    good.setdefault(vi[l], []).append(l)
+            todo = left
+            if not fresh:
+                if not dim:
+                    break
+                dim = False
+        g['uv1'] = uv
+        say('slivers', total, 'of', len(tri), 'left', len(todo))
+
     def gather(o):
         me = o.data
         me.calc_loop_triangles()
@@ -122,6 +212,11 @@ def run(work, out, size):
         g['tag'] = arr(me.attributes['tag'].data, 'value', len(co))[g['vi']]
         if 'uv1' in me.uv_layers:
             g['uv1'] = arr(me.uv_layers['uv1'].data, 'uv', nl * 2).reshape(-1, 2)
+            k = o.name[-1]
+            msk = np.load(f'{work}/mask_{k}.npy').astype(np.float32)
+            lit = sum(np.load(f'{work}/lm_{k}_{s}.npy').astype(np.float32).mean(-1) for s in states if s in 'ac') * msk
+            box = lambda a: sum(shift(a, y, x) for y in range(-2, 3) for x in range(-2, 3))
+            slim(g, msk > 0, box(np.minimum(lit, 4)) / np.maximum(box(msk), 1))
         if o.name in vl[states[0]]:
             key = np.concatenate([g['vi'][:, None], np.round(g['n'] * 6).astype(np.int32)], 1)
             _, inv = np.unique(key, axis=0, return_inverse=True); inv = inv.ravel()
@@ -146,7 +241,7 @@ def run(work, out, size):
         q = g['p'][li]
         p = np.round((np.stack([q[:, 0], q[:, 2], -q[:, 1]], 1) - LO3) / (HI3 - LO3) * 65535).astype(np.uint16)
         n = g['n'][li]; n = np.round(np.stack([n[:, 0], n[:, 2], -n[:, 1]], 1) * 127).astype(np.int8)
-        d = lib.MATS.get(name, {})
+        d = {} if kind.startswith('N_') else lib.MATS.get(name, {})
         uv = g['uv'][li] / d.get('tile', 1)
         # Bring each triangle's tile close to the origin, keeping neighbours joined where they already are
         if 'tile' in d:
@@ -177,7 +272,7 @@ def run(work, out, size):
         groups.append(rec); tv += len(first); tt += len(idx) // 3
 
     for o in objs:
-        if not o.name.startswith('G_'):
+        if not o.name.startswith('G_') or o['bake'] == 'H':
             continue
         g = gather(o)
         kind = o['bake']
@@ -239,20 +334,32 @@ def run(work, out, size):
                     r = find(s)
                     if r:
                         return r
-        for k, s in (('c', 'Base Color'), ('n', 'Normal'), ('r', 'Roughness')):
+        for k, s in (('c', 'Base Color'), ('n', 'Normal'), ('r', 'Roughness'), ('a', 'Alpha')):
             im = find(P.inputs[s])
             if im:
-                q = arr(im, 'pixels', im.size[0] * im.size[1] * im.channels).reshape(im.size[1], im.size[0], -1)[::-1]
-                T[k] = Image.fromarray((np.clip(q[..., :3], 0, 1) * 255 + .5).astype(np.uint8)).resize((512, 512), Image.LANCZOS)
+                q = np.empty(im.size[0] * im.size[1] * im.channels, np.float32); im.pixels.foreach_get(q); q = q.reshape(im.size[1], im.size[0], -1)[::-1]
+                q = q[..., 3:] .repeat(3, 2) if k == 'a' and q.shape[2] == 4 else q[..., :3]
+                T[k] = Image.fromarray((np.clip(q, 0, 1) * 255 + .5).astype(np.uint8)).resize((512, 512), Image.LANCZOS)
         al = P.inputs['Alpha'].links
         key = name.split('.')[0]
+        if al and 'a' in T:
+            T['c'].putalpha(T['a'].convert('L'))
         T['c'].save(f'{out}/{key}_c.webp', quality=84, method=6)
         n = np.array(T['n']).copy(); n[..., 2] = np.array(T['r'])[..., 1]
         Image.fromarray(n).save(f'{out}/{key}_n.webp', quality=84, method=6)
         phm[name] = dict(key=key, alpha=bool(al), metal=not P.inputs['Metallic'].links and P.inputs['Metallic'].default_value or 0)
+    # The surface pictures the page needs
+    import shutil
+    os.makedirs(out + '/tex', exist_ok=True)
+    for n in {t for d in lib.MATS.values() for t in ([d['tex'] + '_c', d['tex'] + '_n'] if 'tex' in d else []) + ([d['atlas']] if 'atlas' in d else []) + ([d['detail'] + '_c', d['detail'] + '_n'] if 'detail' in d else [])}:
+        shutil.copy(f'{lib.TEX}/{n}.webp', f'{out}/tex/{n}.webp')
     # Denoise and write lightmaps in parallel
     texel = {'A': .0085, 'B': .0015}
-    jobs = [(work, out, k, s, texel[k]) for k in 'AB' for s in states]
+    veil = []
+    for n in ('G_V_cat', 'G_V_brand'):
+        c = arr(bpy.data.objects[n].data.vertices, 'co', 12).reshape(-1, 3)
+        veil.append((c.min(0) - .004, c.max(0) + .004))
+    jobs = [(work, out, k, s, texel[k], veil) for k in 'AB' for s in states]
     with Pool(4) as p:
         for r in p.imap(atlas, jobs):
             say(*r)

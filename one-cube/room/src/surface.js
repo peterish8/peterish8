@@ -11,9 +11,9 @@ const VERT = /* glsl */`
 precision highp float; precision highp int;
 in vec4 position; in vec3 normal; in vec2 uv; in vec4 col;
 #ifdef ATLAS
-in vec2 luv; out vec2 vL;
+in vec2 luv; centroid out vec2 vL;   // centroid: thin faces must not read light from beyond their edge
 #else
-in vec4 la; in vec4 lb; in vec4 lc; out vec3 vA, vB, vC; out float vD;
+in vec4 la; in vec4 lb; in vec4 lc; centroid out vec3 vA, vB, vC; centroid out float vD;
 #endif
 uniform mat4 viewMatrix, projectionMatrix;
 uniform vec3 uLo, uHi; uniform vec4 uUv; uniform float uClosed, uTime, uSway;
@@ -39,7 +39,7 @@ void main(){
   vCol.rgb = uSticker[int(col.a * 255. + .5)];
 #endif
 #ifdef ATLAS
-  vL = luv;
+  vL = vec2(luv.x, 1. - luv.y);
 #else
   float sw = la.a * .02 * uSway;
   p += sw * vec3(sin(uTime * .9 + p.z * 5. + p.y * 1.3), 0., .8 * sin(uTime * .7 + p.x * 6. + p.y * 1.7));
@@ -52,9 +52,9 @@ const FRAG = /* glsl */`
 precision highp float; precision highp int; precision highp samplerCube;
 in vec3 vP, vN; in vec2 vUv; in vec4 vCol;
 #ifdef ATLAS
-in vec2 vL; uniform sampler2D lA, lB, lC, lD;
+centroid in vec2 vL; uniform sampler2D lA, lB, lC, lD;
 #else
-in vec3 vA, vB, vC; in float vD;
+centroid in vec3 vA, vB, vC; centroid in float vD;
 #endif
 uniform vec3 cameraPosition;
 uniform sampler2D tC, tN, tD; uniform samplerCube tEnv;

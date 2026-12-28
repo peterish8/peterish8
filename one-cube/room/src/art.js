@@ -14,7 +14,6 @@ export function monogram(c, name, x, y, s) {
   c.beginPath(); c.roundRect(x + s * .04, y + s * .04, s * .92, s * .92, s * .2); c.stroke()
   c.fillStyle = '#6d6455'; c.font = `500 ${s * .42}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(name[0], x + s / 2, y + s * .53); c.restore()
 }
-function fit(c, text, w, size, weight) { do c.font = `${weight} ${size}px ${FONT}`; while (c.measureText(text).width > w && (size -= 1) > 8) }
 
 // The same projects, names and marks as the showcase dialog, from the same list
 export function poster(canvas, projects, logos) {
@@ -33,7 +32,7 @@ export function poster(canvas, projects, logos) {
     if (im) { c.shadowColor = '#5a452a55'; c.shadowBlur = 16; c.shadowOffsetY = 7; c.fillStyle = p.id === 'prodit' ? '#fdfaf2' : '#10131c'; c.fill(); c.shadowColor = 'transparent'; c.clip()
       const k = ['allegra', 'cineblock', 'prodit', 'classdrop'].includes(p.id) ? 26 : 0; c.drawImage(im, x + k, y + k, s - 2 * k, s - 2 * k); c.restore() }
     else { c.restore(); monogram(c, p.name, x, y, s) }
-    c.fillStyle = '#2a2620'; c.textAlign = 'center'; fit(c, p.name, gx - 14, 31, 500); c.fillText(p.name, x + s / 2, y + s + 44); c.textAlign = 'left'
+    c.fillStyle = '#2a2620'; c.textAlign = 'center'; c.font = `500 31px ${FONT}`; const wide = c.measureText(p.name).width > gx - 14, lines = wide ? p.name.split(' ') : [p.name]; if (wide) c.font = `500 28px ${FONT}`; lines.forEach((t, k) => c.fillText(t, x + s / 2, y + s + 42 + k * 30)); c.textAlign = 'left'
   })
   return texture(cv)
 }

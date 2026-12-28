@@ -228,6 +228,26 @@ def slat_box(name, size, loc, bevel, seg, i):
     make(name, bm, 'honey', loc, grain='y', bake='S', slat=i)
 
 
+def shell():
+    """Masonry behind the finishes. Never drawn: it only stops daylight leaking through joints in the bake."""
+    a, b, c = W / 2 + .19, D / 2 + .19, H + .12
+    y0, y1, z0, z1 = WY0 - .004, WY1 + .004, WZ0 - .004, WZ1 + .004
+    bm = bmesh.new()
+    def q(*v):
+        bm.faces.new([bm.verts.new(p) for p in v])
+    q((a, -b, -.12), (a, b, -.12), (a, b, c), (a, -b, c))
+    for y in (-b, b):
+        q((-a, y, -.12), (a, y, -.12), (a, y, c), (-a, y, c))
+    for z in (-.12, c):
+        q((-a, -b, z), (a, -b, z), (a, b, z), (-a, b, z))
+    for u0, u1, w0, w1 in ((-b, y0, -.12, c), (y1, b, -.12, c), (y0, y1, -.12, z0), (y0, y1, z1, c)):
+        q((-a, u0, w0), (-a, u1, w0), (-a, u1, w1), (-a, u0, w1))
+    # Close the slot between masonry and reveal
+    for p, r in (((y0, z0), (y1, z0)), ((y1, z0), (y1, z1)), ((y1, z1), (y0, z1)), ((y0, z1), (y0, z0))):
+        q((-a, *p), (-a, *r), (-W / 2 - .02, *r), (-W / 2 - .02, *p))
+    make('shell', bm, 'ceiling', bake='H')
+
+
 def pose_blinds(closed):
     """Same formula as src/room.js, so baked light and live geometry agree."""
     for o in bpy.data.objects:
@@ -732,6 +752,7 @@ def cloth_bed(b):
                     for lp in f.loops:
                         lp[l].uv = (lp.vert.co.x, lp.vert.co.y)
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.0008)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         bm.normal_update()
         ob = make('pillow', bm, mat, (px, py, z + .075 + ph * .5 * math.sin(tilt) * .72), (tilt, 0, rz), uv=None, bake='V', tint=tint, smooth=80)
         pil.append(ob)
@@ -1148,5 +1169,6 @@ def build(cloth=True, ext=True):
     speedcube(-1.0, D / 2 - .105, zz + .0287, .057, .35, [1] * 0 + [i // 9 for i in range(54)], 'cubeSolved')
     solid('wall', 0, 0, 0, 0, 0, 0)
     solids.pop()
+    shell()
     pose_blinds(0)
     return solids

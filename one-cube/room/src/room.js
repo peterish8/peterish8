@@ -100,13 +100,16 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
   const equi = new THREE.WebGLRenderTarget(1024, 512, { type: THREE.HalfFloatType, depthBuffer: false, wrapS: THREE.RepeatWrapping }); equi.texture.mapping = THREE.EquirectangularReflectionMapping
   const mixer = quad(`uniform sampler2D a, b, c, e; uniform vec3 m; ${LIGHT} void main(){ vec2 u = vec2(v.x, 1. - v.y); o = vec4(mix(dec(texture(a, u).rgb), dec(texture(b, u).rgb), m.x) + dec(texture(c, u).rgb) * m.y + dec(texture(e, u).rgb) * m.z, 1.); }`,
     { ...out, a: { value: tex.probe_a }, b: { value: tex.probe_b }, c: { value: tex.probe_c }, e: { value: tex.probe_d }, m: shared.uMix })
-  const pmrem = new THREE.PMREMGenerator(renderer); let env = null, envAt = [NaN, NaN, NaN]
+  const pmrem = new THREE.PMREMGenerator(renderer); let env = null, envAt = [NaN, NaN, NaN], seen = '', skip = 0
   // Typical light level in each group, used to judge how sheltered a point is
   const REF = [.42, .16, .10, .03]
   function relight(force) {
     const m = shared.uMix.value; m.set(S.closed, S.lamps, S.screen); shared.uClosed.value = S.closed
     const r = (REF[0] + (REF[1] - REF[0]) * S.closed + REF[2] * S.lamps + REF[3] * S.screen); shared.uRef.value.setScalar(r)
     if (!force && envAt.every((x, i) => Math.abs(x - m.getComponent(i)) < .004)) return
+    // Filtering reflections is the dearest step, so while a switch is moving it runs every fifth frame, then once it settles
+    const at = m.toArray().join(), settled = at === seen; seen = at
+    if (!force && !settled && skip++ % 5) return
     envAt = m.toArray()
     const was = renderer.getRenderTarget()
     renderer.setRenderTarget(equi); mixer.render(renderer)
@@ -118,7 +121,7 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
 }
 
 export function quad(body, uniforms, defines) {
-  const mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms, defines,
+  const mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, uniforms, defines: defines || {},
     vertexShader: 'in vec3 position; out vec2 v; void main(){ v = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }',
     fragmentShader: 'precision highp float; precision highp int; in vec2 v; out vec4 o; ' + body.replace(/^/, '\n') })
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3))

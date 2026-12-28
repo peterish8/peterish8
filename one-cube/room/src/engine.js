@@ -28,7 +28,7 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
     vec3 env(vec3 R, float r){ vec3 t = max((uBoxHi - vP) / R, (uBoxLo - vP) / R); float k = 1. - r; return textureLod(tEnv, vP + R * max(min(t.x, min(t.y, t.z)), .02) - uProbe, uEnvLod * (1. - k * k)).rgb; }
     vec3 here(){ return mix(uL[0], uL[1], uMix.x) + uL[2] * uMix.y + uL[3] * uMix.z; }
     float fres(vec3 N, vec3 V){ return .04 + .96 * pow(1. - clamp(dot(N, V), 0., 1.), 5.); }\n`
-  const L4 = (k, d) => ({ value: (near[k] || d).map(x => new THREE.Vector3(...x)) }), DEF = [[.3, .28, .26], [.1, .1, .1], [.08, .06, .04], [0, 0, 0]]
+  const L4 = (k, d) => ({ value: d.map((x, i) => new THREE.Vector3(...(near[k]?.[i] || x))) }), DEF = [[.3, .28, .26], [.1, .1, .1], [.08, .06, .04], [0, 0, 0]]
   const liveMat = (tag, body, u = {}, extra = {}) => put(tag, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VTX, fragmentShader: HEAD + body, uniforms: { ...shared, uUv: { value: live[tag].uv }, uL: L4(tag, DEF), ...u }, ...extra }), extra.transparent ? 5 : 0)
 
   // The tube
@@ -60,8 +60,8 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
     dust = new THREE.Points(g, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: shared.uTime, uClosed: shared.uClosed, uPx: { value: 1 } },
       vertexShader: `precision highp float; in vec3 position; uniform mat4 viewMatrix, projectionMatrix; uniform float uTime, uClosed, uPx; out float a; const vec3 s = vec3(${s_ ? '' : ''}${sunVec()});
         void main(){ vec3 p = position + vec3(sin(uTime * .11 + position.y * 9.), sin(uTime * .07 + position.z * 7.), cos(uTime * .09 + position.x * 5.)) * .16; vec3 q = p - s * ((p.x - ${WINDOW.x.toFixed(2)}) / s.x);
-        a = step(${(WINDOW.y0 + .06).toFixed(2)}, q.y) * step(q.y, ${(WINDOW.y1 - .15).toFixed(2)}) * step(${(WINDOW.z0 + .06).toFixed(2)}, q.z) * step(q.z, ${(WINDOW.z1 - .06).toFixed(2)}) * (1. - uClosed); vec4 e = viewMatrix * vec4(p, 1.); a *= smoothstep(.15, .5, -e.z) * smoothstep(4.5, 1., -e.z); gl_Position = projectionMatrix * e; gl_PointSize = clamp(uPx * .0032 / -e.z, 1., 5.); }`,
-      fragmentShader: 'precision highp float; in float a; out vec4 o; void main(){ vec2 p = gl_PointCoord * 2. - 1.; o = vec4(vec3(1., .74, .46) * .34 * a * max(0., 1. - dot(p, p)), 1.); }' }))
+        a = step(${(WINDOW.y0 + .06).toFixed(2)}, q.y) * step(q.y, ${(WINDOW.y1 - .15).toFixed(2)}) * step(${(WINDOW.z0 + .06).toFixed(2)}, q.z) * step(q.z, ${(WINDOW.z1 - .06).toFixed(2)}) * (1. - uClosed); vec4 e = viewMatrix * vec4(p, 1.); a *= smoothstep(.15, .5, -e.z) * smoothstep(4.5, 1., -e.z); gl_Position = projectionMatrix * e; gl_PointSize = clamp(uPx * .0026 / -e.z, 1., 3.5); }`,
+      fragmentShader: 'precision highp float; in float a; out vec4 o; void main(){ vec2 p = gl_PointCoord * 2. - 1.; o = vec4(vec3(1., .74, .46) * .13 * a * max(0., 1. - dot(p, p)), 1.); }' }))
     dust.frustumCulled = false; dust.matrixAutoUpdate = false; dust.renderOrder = 6; scene.add(dust)
   }
   function sunVec() { const e = 18.5 * Math.PI / 180, a = 17 * Math.PI / 180; return [Math.cos(e) * Math.cos(a), -Math.sin(e), -Math.cos(e) * Math.sin(a)].map(x => x.toFixed(5)).join(',') }

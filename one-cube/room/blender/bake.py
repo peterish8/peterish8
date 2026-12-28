@@ -2,6 +2,8 @@
 
   python bake.py prep  WORK            model, join, unwrap
   python bake.py light WORK a|b|c|d SPP   one light group
+  python bake.py light WORK a SPP dense  only the light stored per vertex
+  python bake.py light WORK guide 1    where texels are, needed once
   python bake.py probe WORK a|b|c|d SPP   one reflection panorama
   python bake.py export WORK OUT       denoise, quantize, write scene.bin and images
 
@@ -109,6 +111,8 @@ def open_scene(st, for_bake):
     for o in bpy.data.objects:
         if o.name == 'G_N_glass':
             o.hide_render = True
+        if o.name in ('G_V_cat', 'G_V_brand'):
+            o.visible_shadow = o.visible_diffuse = o.visible_glossy = False
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.max_bounces = 10; sc.cycles.diffuse_bounces = 8
     sc.cycles.sample_clamp_indirect = 5; sc.cycles.caustics_reflective = False; sc.cycles.caustics_refractive = False
@@ -132,7 +136,9 @@ def pixels(im):
 
 
 def bake_light(st, spp):
-    sc = open_scene(st, True)
+    """st 'guide' bakes where each texel is and which way it faces, for the clean-up in export.py."""
+    guide = st == 'guide'
+    sc = open_scene('d' if guide else st, True)
     b = sc.render.bake
     b.use_pass_direct = b.use_pass_indirect = True; b.use_pass_color = False; b.margin = 0; b.use_clear = True
     out = {}
@@ -141,8 +147,9 @@ def bake_light(st, spp):
         for q in bpy.context.view_layer.objects:
             q.select_set(q == o)
         bpy.ops.object.bake(type=kind, target=target, use_clear=True, margin=0)
-    vs = [o for o in bpy.data.objects if o.type == 'MESH' and (o.name.startswith('G_V') or o.name.startswith('S_'))]
-    sc.cycles.samples = max(8, int(spp * 5))
+    b.normal_space = 'OBJECT'
+    vs = [] if guide else [o for o in bpy.data.objects if o.type == 'MESH' and (o.name.startswith('G_V') or o.name.startswith('S_'))]
+    sc.cycles.samples = max(8, int(spp * 2.5))
     for o in vs:
         me = o.data
         a = me.color_attributes.new('lit', 'FLOAT_COLOR', 'CORNER'); me.color_attributes.active_color = a
@@ -151,7 +158,10 @@ def bake_light(st, spp):
         q = np.empty(len(me.loops) * 4, np.float32); me.color_attributes['lit'].data.foreach_get('color', q)
         out[o.name] = q.reshape(-1, 4)[:, :3].astype(np.float16)
     say('vertex light', len(vs))
-    np.savez(f'{WORK}/v_{st}.npz', **out)
+    if not guide:
+        np.savez(f'{WORK}/v_{st}.npz', **out)
+    if sys.argv[-1] == 'dense':
+        return
     for k in 'BA':
         o = bpy.data.objects['G_' + k]
         im = bpy.data.images.new('lm', SIZE[k], SIZE[k], float_buffer=True, alpha=True); im.colorspace_settings.name = 'Non-Color'
@@ -163,12 +173,12 @@ def bake_light(st, spp):
             sc.cycles.samples = s
             go(o, kind, 'IMAGE_TEXTURES')
             return pixels(im)
-        np.save(f'{WORK}/lm_{k}_{st}.npy', shot('DIFFUSE', spp).astype(np.float16))
-        if st == 'a':
-            np.save(f'{WORK}/pos_{k}.npy', shot('POSITION', 1).astype(np.float32))
+        if guide:
+            p = shot('POSITION', 1)
+            np.save(f'{WORK}/pos_{k}.npy', p); np.save(f'{WORK}/mask_{k}.npy', np.abs(p).sum(-1) > 0)
             np.save(f'{WORK}/nrm_{k}.npy', (shot('NORMAL', 1) * 2 - 1).astype(np.float16))
-            q = np.empty(im.size[0] * im.size[1] * 4, np.float32); im.pixels.foreach_get(q)
-            np.save(f'{WORK}/mask_{k}.npy', q.reshape(im.size[1], im.size[0], 4)[::-1, :, 3] > .5)
+        else:
+            np.save(f'{WORK}/lm_{k}_{st}.npy', shot('DIFFUSE', spp).astype(np.float16))
         for m in o.data.materials:
             m.node_tree.nodes.remove(m.node_tree.nodes['BAKE'])
         say('atlas', k, st)
