@@ -17,10 +17,19 @@ Open `../preview.html`. It is one file and needs no server.
 | View | Mouse or keyboard | Touch |
 |---|---|---|
 | Cube | Drag the screen or use the arrow keys to look around the cube, wheel to zoom | Drag, pinch |
+| Browser (the computer's second program) | Tabs in the panel or the buttons on the tube. Wheel, arrow keys, Page Up/Down or drag to scroll. On a blocked page Space or up hops, down tucks, Esc leaves the game, then the browser | Drag to scroll. Tap to hop, hold for a higher hop, swipe down to tuck |
 | Room | Drag or arrow keys to look, wheel to zoom, click the picture, screen, lamps or blinds | Drag, pinch, tap |
 | Walk | Click, then look with the mouse. W A S D or up and down to walk, left and right to turn, Shift to hurry, Space to jump, E to use, R to start over, C for the cube, Esc to let go of the mouse | Left thumb walks, right thumb looks, tap to use, Jump button |
 
 If a page may not hold the mouse, as in many embedded previews, walking falls back to dragging.
+
+## The browser on the computer
+
+`src/web.js` holds the program and `src/pane.js` its controls in the panel. It opens one site, prathick.pro, and shows it as five pictures (`projects/site-1.webp` to `site-5.webp`, 1060 by 760, taken from the public page on 28 December 2026). Nothing is fetched or framed: the real site is an ordinary link beside it. When the site changes, take five new pictures at the same size.
+
+`allowed()` decides what opens. The whole text must be `prathick.pro`, with an optional `http(s)://`, `www.`, path, capitals or stray spaces. It is a list of one, so everything else is blocked, including look-alikes, other schemes, ports and `user@` parts. What somebody types is only ever drawn as text.
+
+A blocked page has a small running game. `src/hop.js` holds its rules, with no drawing in them: a seed and the keys give the same run every time. The best score is forgotten on reload.
 
 ## Rebuild
 

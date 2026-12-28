@@ -12,7 +12,7 @@ export async function start({ w = 960, h = 540, tier = 'high' } = {}) {
   // DEBUG='E' shows one term of the surface shader on its own
   if (process.env.DEBUG) writeFileSync(out, readFileSync(out, 'utf8').replaceAll('c = c * (1. - fc) +', 'fcc = fc; cc = top * fc + min(hotc * uMat.y, vec3(24.)); c = c * (1. - fc) +').replaceAll('float sunny = ', 'float fcc = 0.; vec3 cc = vec3(0.); float sunny = ').replaceAll('outColor = vec4(c, cover);', `outColor = vec4(vec3(${process.env.DEBUG}), 1.);`))
   const E = await import(out + '?' + Date.now())
-  const font = new URL('assets/plex.ttf', root).pathname; try { GlobalFonts.registerFromPath(font, 'ibm-plex-sans') } catch {}
+  const font = new URL('assets/plex-sans.woff2', root).pathname; try { GlobalFonts.registerFromPath(font, 'ibm-plex-sans') } catch {}
   const gl = createGL(w, h, { antialias: false, preserveDrawingBuffer: true }, { contextType: 'webgl2' })
   if (!gl) throw new Error('no WebGL2')
   shim(gl)
@@ -27,6 +27,8 @@ export async function start({ w = 960, h = 540, tier = 'high' } = {}) {
   const linear = (p, t = eng.post.main) => { const one = new E.WebGLRenderTarget(t.width, t.height, { type: E.HalfFloatType, depthBuffer: false }), q = E.quad('uniform sampler2D t; void main(){ o = texture(t, v); }', { t: { value: t.texture } }); renderer.setRenderTarget(one); q.render(renderer); const f = new Float32Array(t.width * t.height * 4); gl.readPixels(0, 0, t.width, t.height, gl.RGBA, gl.FLOAT, f); writeFileSync(p, f); renderer.setRenderTarget(null) }
   return { E, eng, renderer, gl, linear, save: async p => { const px = new Uint8Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); await sharp(Buffer.from(px), { raw: { width: w, height: h, channels: 4 } }).flip().removeAlpha().png().toFile(p) } }
 }
+// What the browser on the computer shows
+export const pictures = () => Promise.all([1, 2, 3, 4, 5].map(async i => loadImage(await sharp(readFileSync(new URL(`projects/site-${i}.webp`, root))).png().toBuffer())))
 // Teach the context to take canvases and decoded pictures the way a browser does
 export function shim(gl) {
   let flip = false; const ps = gl.pixelStorei.bind(gl); gl.pixelStorei = (k, v) => { if (k === gl.UNPACK_FLIP_Y_WEBGL) { flip = !!v; return } if (k === gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL || k === gl.UNPACK_COLORSPACE_CONVERSION_WEBGL) return; ps(k, v) }

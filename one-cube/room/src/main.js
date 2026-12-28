@@ -3,6 +3,8 @@ import * as THREE from 'three'
 import { makeEngine, unpack, TIERS } from './engine.js'
 import { Cube, FACES, KEYS, COLORS, COLOR_NAMES, axisOf, angleOf, inverse } from './cube.js'
 import { FRONT_ON, REST } from './screen.js'
+import { makeWeb } from './web.js'
+import { makePane } from './pane.js'
 import { Walker, pick } from './walk.js'
 import { Input } from './input.js'
 import { ROOM, SPAWN } from './layout.js'
@@ -14,6 +16,7 @@ const $ = s => document.getElementById(s), body = document.body, canvas = $('vie
 const cube = new Cube(), input = new Input(), sound = new Sound(), query = new URLSearchParams(location.search)
 const wish = matchMedia('(prefers-reduced-motion:reduce)'), coarse = matchMedia('(pointer:coarse)')
 let eng, walker, view = 'cube', calm = wish.matches, selected = 2, turning = null, dirty = 4, lost = false
+let desk = null // the computer's browser, once the room is there
 if (coarse.matches) body.classList.add('touch')
 const me = $('me').querySelector('img'); me.onerror = () => { me.onerror = null; me.src = me.dataset.copy }
 if (me.complete && !me.naturalWidth) me.onerror() // It may have failed before this ran
@@ -85,7 +88,7 @@ function toggle(what) {
   const S = eng.S
   if (what === 'blinds') { const v = $('blinds').getAttribute('aria-pressed') !== 'true', a = S.closed; pressed('blinds', v); tween('blinds', 1500, k => { S.closed = a + ((v ? 1 : 0) - a) * ease(k) }); say(v ? 'Blinds down' : 'Blinds up') }
   if (what === 'lamps') { const v = $('lamps').getAttribute('aria-pressed') !== 'true', a = S.lamps; if (v && !Object.values(S.on).some(Boolean)) for (const k in S.on) S.on[k] = 1; pressed('lamps', v); tween('lamps', 320, k => { S.lamps = a + ((v ? 1 : 0) - a) * k }); sound.fx('click'); say(v ? 'Lamps on' : 'Lamps off') }
-  if (what === 'power') { const v = $('power').getAttribute('aria-pressed') !== 'true', a = eng.T.uOn.value; pressed('power', v); $('panel').inert = !v; $('panel').style.opacity = v ? '' : .45; tween('power', v ? 1100 : 380, k => { eng.T.uOn.value = a + ((v ? 1 : 0) - a) * k; S.screen = Math.max(0, eng.T.uOn.value * 1.4 - .4) }); say(v ? 'Screen on' : 'Screen off') }
+  if (what === 'power') { desk?.pause(); const v = $('power').getAttribute('aria-pressed') !== 'true', a = eng.T.uOn.value; pressed('power', v); $('panel').inert = !v; $('panel').style.opacity = v ? '' : .45; tween('power', v ? 1100 : 380, k => { eng.T.uOn.value = a + ((v ? 1 : 0) - a) * k; S.screen = Math.max(0, eng.T.uOn.value * 1.4 - .4) }); say(v ? 'Screen on' : 'Screen off') }
   touch()
 }
 for (const id of ['blinds', 'lamps', 'power']) $(id).onclick = () => toggle(id)
@@ -103,13 +106,35 @@ function setCalm(v) { calm = v; body.classList.toggle('calm', v); pressed('motio
 $('motion').onclick = () => setCalm(!calm); wish.addEventListener('change', () => setCalm(wish.matches)); setCalm(calm)
 $('reset').onclick = () => { letGo(true); if (seat) stand(); if (view === 'walk') { walker.reset(); input.releaseAll(); say('Back at the start') } else if (view === 'room') { orbit = { ...HOME }; aimView() } else { aimCube(...REST); zoom = 1; aimView() } touch() }
 
+// ---------- The computer's browser ----------
+// Where the pointer meets the glass, in the tube's own units
+const lit = () => $('power').getAttribute('aria-pressed') === 'true'
+function glass(e) { if (!lit()) return null; ndc.set(e.clientX / size.w * 2 - 1, 1 - e.clientY / size.h * 2); ray.setFromCamera(ndc, eng.cam); return eng.screen.at(ray.ray, eng.live.crt.geometry, eng.room.shared.uLo.value, eng.room.shared.uHi.value) }
+function startDesk(web, url, screen, changed) {
+  web.calm = calm; web.touch = body.classList.contains('touch'); canvas.setAttribute('aria-describedby', 'help webHelp')
+  $('reset').addEventListener('click', () => { if (view === 'cube' && desk.on) desk.home() }); for (const ev of ['blur', 'pagehide']) addEventListener(ev, () => desk.pause()); document.addEventListener('visibilitychange', () => desk.pause())
+  body.classList.add('desk'); desk = makePane({ $, web, say, screen, changed, hear: n => sound.fx(n), isTouch: () => web.touch, picture: async i => { const im = new Image(); im.src = url(`p/site-${i}.webp`); await im.decode(); return im } }); if (eng) eng.desk = desk
+}
+// Without 3D the browser gets a small flat screen of its own in the panel
+function flatDesk(url) {
+  const cv = Object.assign(document.createElement('canvas'), { id: 'tube', width: 1024, height: 772, tabIndex: 0 }), c = cv.getContext('2d'); if (!c) return
+  cv.setAttribute('role', 'application'); cv.setAttribute('aria-label', 'Browser screen'); cv.setAttribute('aria-describedby', 'webHelp'); c.scale(2, 2); $('webPane').prepend(cv)
+  const web = makeWeb({ canvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), seed: Date.now() }), at = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * 512, y: (e.clientY - r.top) / r.height * 386 } }
+  let t0 = 0, y0 = null, far = false; const loop = t => { if (!desk.on) { t0 = 0; return } requestAnimationFrame(loop); const dt = t0 ? Math.min(.1, (t - t0) / 1000) : 0; t0 = t; if (!modal() && !document.hidden && web.update(dt)) web.paint(c) }
+  startDesk(web, url, () => cv.focus({ preventScroll: true }), p => { if (p === 'web') requestAnimationFrame(loop) })
+  cv.onpointerdown = e => { if (e.button > 0) return; cv.setPointerCapture(e.pointerId); web.touch = e.pointerType !== 'mouse'; y0 = e.clientY; far = false; desk.press(at(e), e.clientY) }
+  cv.onpointermove = e => { if (y0 === null) { cv.style.cursor = desk.hover(at(e)) ? 'pointer' : ''; return } far ||= Math.abs(e.clientY - y0) > 6; desk.drag(at(e), e.clientY, far) }
+  cv.onpointerup = e => { y0 = null; desk.lift(at(e), far, false) }; cv.onpointercancel = () => { y0 = null; desk.lift(null, far, true) }
+  cv.addEventListener('wheel', e => { if (desk.wheel(e)) e.preventDefault() }, { passive: false }); cv.onkeydown = e => { if (e.ctrlKey || e.metaKey || e.altKey) return; const r = desk.key(e); if (r && r !== 'type') e.preventDefault() }
+}
+
 // ---------- Cameras ----------
 // Moves start and stop without a jolt, and take longer the farther they go
 const glide = t => t * t * t * (10 - 15 * t + 6 * t * t)
 const pose = { p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 45, ox: 0, oy: 0 }, from = { p: new THREE.Vector3(), q: new THREE.Quaternion() }, to = { p: new THREE.Vector3(), q: new THREE.Quaternion() }
 let orbit = { ...HOME }, zoom = 1, par = { x: 0, y: 0, tx: 0, ty: 0 }, moving = 0
 const size = { w: 1, h: 1 }
-const wanted = o => cameraFor(view, { ...size, panel: view === 'cube' ? $('panel').getBoundingClientRect() : null, box: eng.live.crt.box, par, zoom, orbit, walker, calm, seat, turn: seat?.free ? glance : null }, o)
+const wanted = o => cameraFor(view, { ...size, panel: view === 'cube' ? $('panel').getBoundingClientRect() : null, box: eng.live.crt.box, par, zoom, orbit, walker, calm, seat, turn: seat?.free ? glance : null, near: desk?.on }, o)
 function aimView() { touch() }
 function depart(ms = 950) { from.p.copy(pose.p); from.q.copy(pose.q); from.fov = pose.fov; from.ox = pose.ox; from.oy = pose.oy; moving = calm ? 0 : 1; wanted(to); const far = from.p.distanceTo(to.p), turn = 2 * Math.acos(Math.min(1, Math.abs(from.q.dot(to.q)))); tween('view', ms * Math.max(.75, Math.min(1.5, .5 + far * .22 + turn * .28)), k => { moving = 1 - k }) }
 // Sitting down, or leaning in to look at something. Moving, Esc or Step back gets you up again
@@ -139,7 +164,7 @@ function go(v) {
   say({ cube: 'Cube view', room: 'Room view. Drag to look around.', walk: 'Walk view' }[v]); hint(v === 'room' ? 'Drag to look around. Tap the lamps, the record player, the arcade or anything else that looks useful.' : '')
   if (v === 'walk') { canvas.focus({ preventScroll: true }); askToLook() }
 }
-for (const b of all('[data-go]')) b.onclick = () => { go(b.dataset.go); if (b.dataset.go === 'walk' && !coarse.matches) lock() }
+for (const b of all('[data-go]')) b.onclick = () => { if (b.dataset.go === 'cube') desk?.run('cube'); go(b.dataset.go); if (b.dataset.go === 'walk' && !coarse.matches) lock() }
 
 // ---------- Walking ----------
 let locked = false, dragLook = null, noLock = false, hadLock = false
@@ -259,8 +284,8 @@ canvas.addEventListener('pointerdown', e => {
     return
   }
   try { canvas.setPointerCapture(e.pointerId) } catch {}
-  fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 2) { const [a, b] = fingers.values(); pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: view === 'cube' ? zoom : orbit.fov }; held = null; return }
-  held = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: false, on: view === 'cube' && !turning }; canvas.classList.add('held'); if (held.on) tweens.delete('aim')
+  fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 2) { const [a, b] = fingers.values(); pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: view === 'cube' ? zoom : orbit.fov }; held = null; desk?.lift(null, true, true); return }
+  held = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: false, on: view === 'cube' && !turning }; if (e.pointerType !== 'mouse') desk.web.touch = true; if (view === 'cube' && lit() && desk?.press(glass(e), e.clientY)) { held.on = false; held.desk = true; touch(); return } canvas.classList.add('held'); if (held.on) tweens.delete('aim')
 })
 canvas.addEventListener('pointermove', e => {
   if (!eng) return
@@ -273,13 +298,14 @@ canvas.addEventListener('pointermove', e => {
   if (pinch && fingers.size === 2) { const [a, b] = fingers.values(), k = Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d; setZoom(view === 'cube' ? pinch.z * k : pinch.z / k); return }
   if (held) {
     const dx = e.clientX - held.x, dy = e.clientY - held.y; held.x = e.clientX; held.y = e.clientY; if (Math.hypot(e.clientX - held.x0, e.clientY - held.y0) > 6) held.moved = true
+    if (held.desk) { desk.drag(glass(e), e.clientY, held.moved); touch(); return }
     if (!held.moved) return
     if (view === 'cube') { if (held.on && !eng.screen.flat) { eng.screen.yaw += dx / 105; eng.screen.pitch = Math.max(-1.57, Math.min(1.57, eng.screen.pitch + dy / 105)); drawScreen() } }
     else swing(-dx * .0042, -dy * .003)
     touch(); return
   }
   if (e.pointerType === 'mouse') {
-    if (view === 'cube') { par.tx = e.clientX / size.w * 2 - 1; par.ty = e.clientY / size.h * 2 - 1; canvas.classList.toggle('point', false) }
+    if (view === 'cube') { par.tx = e.clientX / size.w * 2 - 1; par.ty = e.clientY / size.h * 2 - 1; canvas.classList.toggle('point', !!desk?.hover(glass(e))) }
     else { const t = under(e.clientX, e.clientY); cue(t); canvas.classList.toggle('point', !!t); if (t) { $('cue').style.left = Math.max(90, Math.min(size.w - 90, e.clientX)) + 'px'; $('cue').style.top = Math.min(size.h - 130, e.clientY + 24) + 'px' } }
     touch()
   }
@@ -299,11 +325,12 @@ function release(e, cancelled) {
   }
   fingers.delete(e.pointerId); if (fingers.size < 2) pinch = null
   const h = held; held = null; canvas.classList.remove('held')
+  if (h?.desk) { desk.lift(glass(e), h.moved, cancelled); touch(); return }
   if (h && !h.moved && !cancelled) { const t = under(e.clientX, e.clientY); if (view === 'room') use(t); else if (t?.name === 'screen' && $('power').getAttribute('aria-pressed') !== 'true') toggle('power') }
 }
 canvas.addEventListener('pointerup', e => release(e, false)); canvas.addEventListener('pointercancel', e => release(e, true)); canvas.addEventListener('lostpointercapture', e => { if (held || dragLook || input.touches.has(e.pointerId) || fingers.has(e.pointerId)) release(e, true) })
 canvas.addEventListener('contextmenu', e => e.preventDefault())
-canvas.addEventListener('wheel', e => { e.preventDefault(); if (!eng || view === 'walk') return; const k = Math.exp(Math.max(-80, Math.min(80, e.deltaY)) * .0016); setZoom(view === 'cube' ? zoom / k : orbit.fov * k) }, { passive: false })
+canvas.addEventListener('wheel', e => { e.preventDefault(); if (!eng || view === 'walk') return; if (view === 'cube' && desk.wheel(e)) { touch(); return } const k = Math.exp(Math.max(-80, Math.min(80, e.deltaY)) * .0016); setZoom(view === 'cube' ? zoom / k : orbit.fov * k) }, { passive: false })
 function setZoom(z) { if (view === 'cube') zoom = Math.max(.62, Math.min(1.75, z)); else orbit.fov = Math.max(.5, Math.min(1.15, z)); touch() }
 function swing(y, p) { orbit.yaw = Math.max(-.62, Math.min(.42, orbit.yaw + y)); orbit.pitch = Math.max(-.42, Math.min(.20, orbit.pitch + p)); touch() }
 function stick(x, y, sx, sz) { const s = $('stick'); s.classList.add('on'); s.style.left = x + 'px'; s.style.top = y + 'px'; s.firstElementChild.style.translate = `${sx * 40}px ${-sz * 40}px` }
@@ -314,6 +341,7 @@ jump.addEventListener('click', e => { if (!e.detail) { input.jumpHeld = true; se
 canvas.addEventListener('keydown', e => {
   if (!eng || e.ctrlKey || e.metaKey || e.altKey || modal()) return
   const k = e.code, arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[k]; let did = true
+  if (view === 'cube') { const r = desk?.key(e); if (r) { if (r !== 'type') e.preventDefault(); touch(); return } }
   if (view === 'walk') {
     if (seat && (k === 'Escape' || seatName === 'arcade' && k === 'KeyE')) stand()
     else if (input.key(k, true)) { }
@@ -328,7 +356,7 @@ canvas.addEventListener('keydown', e => {
   else did = false
   if (did) { e.preventDefault(); touch() }
 })
-addEventListener('keyup', e => { if (input.key(e.code, false)) touch() })
+addEventListener('keyup', e => { desk?.keyup(e); if (input.key(e.code, false)) touch() })
 
 // ---------- Frame loop ----------
 let stir = 0, renderer, tier, scale, last = 0, clock = 0, slow = 0, acc = 0, count = 0
@@ -338,6 +366,8 @@ function frame(now) {
   requestAnimationFrame(frame)
   if (lost || document.hidden || !eng) { last = 0; return }
   const raw = last ? (now - last) / 1000 : 1 / 60, dt = Math.min(raw, .1); last = now
+  if (desk.web.calm !== calm) { desk.web.calm = calm; desk.web.dirty = true }
+  if (modal() || view !== 'cube') desk.pause()
   if (modal()) { if (dirty <= 0) return }
   for (const [k, t] of [...tweens]) { t.t = Math.min(1, t.t + dt * 1000 / t.ms); if (t.t >= 1) tweens.delete(k); t.step(t.t); if (t.t >= 1) t.done?.(); touch() }
   if (view === 'walk' && !modal()) {
@@ -350,6 +380,7 @@ function frame(now) {
     const ev = eng.toys.update(dt, { calm, dir: heading, now, seen: view !== 'cube', cam: sight(), walker: seat ? null : walker, view, px: renderer.domElement.height }); if (ev && seatName === 'arcade') sound.fx(ev); if (eng.toys.busy) touch()
     const p = eng.toys.play; for (const e of p.queue.splice(0)) told(e); for (const k in p.levels) sound.bed(k, p.levels[k] * heard(p.spot(k)).gain)
   }
+  if (!modal() && (view === 'cube' || desk.web.dirty || desk.web.page === 'site') && eng.screen.tick(dt)) touch()
   { const p = eng.cam.position, e = eng.cam.matrixWorld.elements, d = [.935 - p.x, .92 - p.y, 1.89 - p.z], l = Math.hypot(...d); sound.update(l, (d[0] * e[0] + d[1] * e[1] + d[2] * e[2]) / (l + .5)) }
   const pk = 1 - Math.exp(-5 * dt); if (view === 'cube' && !calm && Math.abs(par.tx - par.x) + Math.abs(par.ty - par.y) > .002) { par.x += (par.tx - par.x) * pk; par.y += (par.ty - par.y) * pk; touch() }
   // With motion off nothing moves by itself, so nothing needs drawing until something changes
@@ -380,13 +411,14 @@ async function start() {
   const raw = atob(text), bytes = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
   const pack = await unpack(bytes), urls = {}, url = k => urls[k] ||= URL.createObjectURL(new Blob([pack.file(k)], { type: 'image/webp' }))
   showcase(PROJECTS, url)
-  if (query.has('flat')) return plain('Showing the simple version.')
+  if (query.has('flat')) { flatDesk(url); return plain('Showing the simple version.') }
   const mem = navigator.deviceMemory || 8, name = query.get('quality') || (coarse.matches || mem <= 4 ? 'medium' : 'high'); tier = { ...(TIERS[name] || TIERS.high), name }; scale = +query.get('scale') || 1
-  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' }) } catch { return plain('This browser can\'t draw 3D here, so this is the simple version. The cube and the projects still work.') }
+  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' }) } catch { flatDesk(url); return plain('This browser can\'t draw 3D here, so this is the simple version. The cube and the projects still work.') }
   const logos = {}; await Promise.all([document.fonts.load('500 40px ibm-plex-sans').catch(() => { }), ...PROJECTS.filter(p => p.logo !== false).map(async p => { const i = new Image(); i.src = url(`p/${p.id}-logo.webp`); try { await i.decode(); logos[p.id] = i } catch { } })])
   const built = await makeEngine({ renderer, bytes: pack, tier, projects: PROJECTS, logos, canvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), progress: k => { $('load').querySelector('i').style.scale = .15 + .75 * k + ' 1' },
     decode: async (b, max) => { const im = await createImageBitmap(new Blob([b], { type: 'image/webp' }), { ...(max ? { resizeWidth: max, resizeHeight: max, resizeQuality: 'high' } : {}), colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); return new THREE.Texture(im) } })
-  eng = built; walker = new Walker(ROOM, eng.solids, SPAWN); setCalm(calm); resize(); sync(); wanted(pose)
+  eng = built; walker = new Walker(ROOM, eng.solids, SPAWN)
+  startDesk(eng.screen.web, url, () => canvas.focus({ preventScroll: true }), p => { eng.screen.run(p); zoom = 1; if (view === 'cube') depart(650); drawScreen() }); Object.assign(eng.things.find(t => t.name === 'screen'), { title: 'Computer, cube and browser', label: () => desk.on ? 'Use the browser' : 'Use the cube' }); setCalm(calm); resize(); sync(); wanted(pose)
   if (location.hash === '#room' || location.hash === '#walk') { go(location.hash.slice(1)); tweens.delete('view'); moving = 0 }
   // Draw once behind the loading picture so the first visible frame is complete
   eng.frame(0); stats.load = performance.now() - t0; body.classList.remove('loading'); if (!calm) { eng.T.uOn.value = 0; tween('power', 1300, k => { eng.T.uOn.value = k }) }
