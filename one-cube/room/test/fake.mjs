@@ -41,7 +41,7 @@ export function fake({ without = [], only = null, model = MODEL } = {}) {
     if (tag.startsWith('mv')) moves[tag] ||= { value: new THREE.Matrix4() }; live[tag] = { ...live[tag], box }; if (model.pivots[tag]) pivots[tag] = model.pivots[tag]
   }
   const rug = new THREE.Mesh(geometry(B([.3, .006, .3], [1.6, .012, 2])), null); rug.name = 'A:printRug'; scene.add(rug)
-  const S = { closed: 0, lamps: 1, screen: 1, arcade: 1, on: { desk: 1, bed: 1, ceiling: 1, floor: 1, strip: 1, fairy: 1 } }, shared = { uLo: V(LO), uHi: V(HI), uSway: { value: 1 }, uTime: { value: 0 }, uArc: V([1, 1, 1]) }
+  const S = { lava: 1, closed: 0, lamps: 1, screen: 1, arcade: 1, on: { desk: 1, bed: 1, ceiling: 1, floor: 1, strip: 1, fairy: 1 } }, shared = { uLo: V(LO), uHi: V(HI), uSway: { value: 1 }, uTime: { value: 0 }, uArc: V([1, 1, 1]) }
   const room = { scene, live, moves, shared, S, solids: colliders(model?.solids || FURNITURE), tex: {} }, lit = {}
   const toys = makeToys({ canvas, room, live, liveMat: (t, f, u) => { lit[t] = { f, u } }, art: null, meta: { pivots }, S, T: { uEye: { value: 1 } } })
   return { toys, room, S, moves, lit, live }

@@ -1,5 +1,5 @@
 """Turn the baked scene into compact buffers and images for the page."""
-import bpy, numpy as np, json, os, time, gzip
+import bpy, numpy as np, json, os, time, gzip, hashlib, tempfile
 from PIL import Image
 import lib, light, clean
 
@@ -62,6 +62,17 @@ def fill(L, mask):
 
 
 def tidy(work, k, st, n, veil):
+    """tidy_, remembered: denoising takes minutes and rarely changes when only the model or its materials did."""
+    src = [f'{work}/{q}' for q in (f'lm_{k}_{st}.npy', f'nrm_{k}{n}.npy', f'mask_{k}{n}.npy')]
+    key = hashlib.sha1(repr([(os.path.realpath(q), os.stat(q).st_mtime_ns, os.stat(q).st_size) for q in src] + [np.round(veil, 4).tolist()]).encode()).hexdigest()[:16]
+    at = os.path.join(tempfile.gettempdir(), f'onecube_{os.getuid()}'); os.makedirs(at, exist_ok=True); at += f'/{key}.npy'
+    if os.path.exists(at):
+        return np.load(at).astype(np.float32)
+    L = tidy_(work, k, st, n, veil); np.save(at, L.astype(np.float16))
+    return L
+
+
+def tidy_(work, k, st, n, veil):
     """One light group of one atlas, cleaned."""
     L = np.load(f'{work}/lm_{k}_{st}.npy').astype(np.float32)
     pos, nrm, mask = np.load(f'{work}/pos_{k}{n}.npy'), np.load(f'{work}/nrm_{k}{n}.npy').astype(np.float32), np.load(f'{work}/mask_{k}{n}.npy')
@@ -128,6 +139,69 @@ def atlases(work, out, size, veil):
     return tint
 
 
+# Vertex data as the page stores it: bytes per number, numbers per vertex, numbers worth coding (the rest is padding)
+STREAMS = dict(p=(2, 4, 3), n=(1, 4, 3), u=(2, 2, 2), c=(1, 4, 4), l=(2, 2, 2), x=(1, 4, 4), y=(1, 4, 4), z=(1, 4, 4), s=(1, 4, 3), t=(1, 4, 3))
+
+
+def planes(groups, raw, rest):
+    """Neighbouring vertices differ little, so each number is stored as the step from the vertex before it, low bytes
+    apart from high bytes, one kind of number after another. gzip then finds half as much to write. undelta() in room.js undoes it."""
+    out = []
+    for k, (size_, per, use) in STREAMS.items():
+        part = [[] for _ in range(size_)]
+        for g in groups:
+            if k in g:
+                a = np.frombuffer(raw, np.uint8 if size_ == 1 else np.uint16, g['nv'] * per, g[k]).reshape(-1, per)[:, :use].astype(np.int32)
+                d = np.diff(a, axis=0, prepend=0)
+                if size_ == 2:
+                    d = (d + 32768 & 65535) - 32768; d = d << 1 ^ d >> 31
+                for b in range(size_):
+                    part[b].append((d.T >> 8 * b & 255).astype(np.uint8).tobytes())
+        out += [b''.join(q) for q in part]
+    # Corners mostly repeat a recent vertex: store how far back from the newest one
+    part = [[], [], []]
+    for g in groups:
+        i = np.frombuffer(raw, np.uint16 if g['i16'] else np.uint32, g['ni'], g['idx']).astype(np.int64)
+        z = np.concatenate([[0], np.maximum.accumulate(i)[:-1] + 1]) - i
+        assert z.min() >= 0 and z.max() < 1 << 24
+        for b in range(3):
+            part[b].append((z >> 8 * b & 255).astype(np.uint8).tobytes())
+    return b''.join(out + [b''.join(q) for q in part]) + raw[rest:]
+
+
+VOL = (14, 8, 12)   # cells along three.js x, y, z
+
+
+def volume(P, N, L, lo, hi):
+    """A coarse grid of the light that reaches surfaces facing each of six ways, for things that are moved.
+    P, N: samples in three.js axes. L: {state: rgb per sample}. Sunlit samples are left out; the page adds the sun itself."""
+    h = .1
+    n = np.ceil((hi - lo) / h).astype(int)
+    c = np.clip(((P - lo) / h).astype(int), 0, n - 1); flat = np.ravel_multi_index(c.T, n)
+    seen = sum(v @ LUM for v in L.values()) > .012
+    vals = np.concatenate([L['a'], L['b'], np.stack([L[s] @ LUM for s in light.LAMPS], 1), sum(L[s] for s in WARM), np.stack([L['crt'] @ LUM, L['arcade'] @ LUM], 1)], 1)
+    ok = seen & (L['a'] @ LUM < 1.6)
+
+    def blur(a, sig):
+        for ax in range(3):
+            i = np.arange(a.shape[ax]); a = np.moveaxis(np.tensordot(np.exp(-.5 * ((i[:, None] - i) * h / sig) ** 2), a, (1, ax)), 0, ax)
+        return a
+    pick = [np.clip(((np.arange(m) + .5) / m * n[i]).astype(int), 0, n[i] - 1) for i, m in enumerate(VOL)]
+    out = np.zeros((*VOL, 6, vals.shape[1]), np.float32)
+    for ax in range(6):
+        w = np.maximum(N[:, ax // 2] * (1 - 2 * (ax % 2)), 0) ** 2 * ok
+        W = np.bincount(flat, w, n.prod()).reshape(n)
+        ws = [blur(W, s) for s in (.22, .5, 1.4)]
+        for q in range(vals.shape[1]):
+            S = np.bincount(flat, w * vals[:, q], n.prod()).reshape(n)
+            num = den = 0
+            for s, w_, f in zip((.22, .5, 1.4), ws, (1, .03, .001)):
+                num = num + blur(S, s) * f; den = den + w_ * f
+            out[..., ax, q] = (num / np.maximum(den, 1e-9))[np.ix_(*pick)]
+    lum6, warm = out[..., 6:12], out[..., 12:15]
+    return np.concatenate([enc(out[..., :6]), enc(lum6), chroma(warm), enc(out[..., 15:17])], -1)
+
+
 def arr(col, name, n, t=np.float32):
     a = np.empty(n, t); col.foreach_get(name, a); return a
 
@@ -151,7 +225,7 @@ def run(work, out, size):
     tv = tt = 0
     objs = sorted([o for o in bpy.data.objects if o.type == 'MESH'], key=lambda o: o.name)
     slats = [o for o in objs if o.name.startswith('S_')]
-    ph = {}
+    ph, pool = {}, []
 
     def slim(g, mask, lit):
         """Slivers thinner than a texel have no light of their own: they borrow from the face beside them."""
@@ -274,6 +348,17 @@ def run(work, out, size):
         return g
 
     def emit(kind, name, g, tris):
+        """One draw call, or four where one material is scattered over the whole room, so what is behind you is skipped."""
+        c = g['p'][tris].mean(1)
+        if kind == 'V' and len(tris) > 2500 and np.ptp(c[:, 0]) > 2 and np.ptp(c[:, 1]) > 1.5:
+            q = (c[:, 0] > 0) * 2 + (c[:, 1] > 0)
+            for i in range(4):
+                if (q == i).any():
+                    emit_(kind, name, g, tris[q == i])
+        else:
+            emit_(kind, name, g, tris)
+
+    def emit_(kind, name, g, tris):
         nonlocal tv, tt
         li = tris.ravel()
         cols = []
@@ -287,7 +372,9 @@ def run(work, out, size):
         if 'tile' in d:
             uv = uv - np.floor(uv.min(0))
         us, uo = np.maximum(np.ptp(uv, 0), 1e-6), uv.min(0)
-        uvq = np.round((uv - uo) / us * 65535).astype(np.uint16)
+        # An eighth of a texel is fine enough; the bits below that only cost bytes
+        step = np.exp2(16 - np.clip(np.ceil(np.log2(us * 8192)), 9, 16))
+        uvq = np.clip(np.round((uv - uo) / us * 65535 / step) * step, 0, 65535).astype(np.uint16)
         c = np.round(np.clip(g['col'][li], 0, 1) * 255).astype(np.uint8)
         c[:, 3] = np.where(g['tag'][li] >= 0, g['tag'][li], 255).astype(np.uint8)
         parts = [('p', np.concatenate([p, np.zeros((len(p), 1), np.uint16)], 1)), ('n', np.concatenate([n, np.zeros((len(n), 1), np.int8)], 1)), ('u', uvq), ('c', c)]
@@ -318,6 +405,8 @@ def run(work, out, size):
         if not o.name.startswith('G_') or o['bake'] == 'H':
             continue
         g = gather(o)
+        if 'la' in g:
+            pool.append({k: g[k] for k in ['p', 'n'] + ['l' + s for s in states]})
         kind = o['bake']
         for i, m in enumerate(o.data.materials):
             t = g['tri'][g['mat'] == i]
@@ -414,10 +503,27 @@ def run(work, out, size):
         veil.append((c.min(0) - .004, c.max(0) + .004))
     flip = lambda v: [v[0], v[2], -v[1]]
     pivots = {k: flip(v) for k, v in extra['pivots'].items()}
+    at = lambda k, d: flip([float(x) for x in extra.get(k) or d])
+    lamps = dict(desk=at('lampHead', (-1.80, 1.76, 1.16)), bed=at('lamp2', (0, 0, 0)), ceiling=flip(light.LANTERN), floor=at('floorLamp', (0, 0, 0)), strip=flip([-1.33, 2.055, 1.640]))
     tint = atlases(work, out, size, veil)
     raw = b''.join(blob)
+    say('light for moved things')
+    P, N, Ls = [], [], {s: [] for s in states}
+    for g in [G] + pool:
+        i = np.arange(0, len(g['p']), 3); P.append(g['p'][i]); N.append(g['n'][i])
+        for s in states:
+            Ls[s].append(g['l' + s][i])
+    m_ = np.load(f'{work}/mask_A1024.npy'); at = np.argwhere(m_)[::5]
+    P.append(np.load(f'{work}/pos_A1024.npy')[at[:, 0], at[:, 1]]); N.append(np.load(f'{work}/nrm_A1024.npy')[at[:, 0], at[:, 1]])
+    for s in states:
+        n_ = size('A', s); q = np.load(f'{work}/lm_A_{s}.npy').astype(np.float32); e = at * n_ // 1024
+        Ls[s].append(np.nan_to_num(q[e[:, 0], e[:, 1]]))
+    turn = lambda v: np.stack([v[:, 0], v[:, 2], -v[:, 1]], 1).astype(np.float32)
+    vlo, vhi = np.array([-2.5, 0, -2.1]), np.array([2.5, 2.65, 2.1])
+    vol = volume(turn(np.concatenate(P)), turn(np.concatenate(N)), {s: np.concatenate(v) for s, v in Ls.items()}, vlo, vhi)
+    vat = len(raw); raw += vol.tobytes()
     meta = dict(lo=[float(LO[0]), float(LO[2]), float(-HI[1])], hi=[float(HI[0]), float(HI[2]), float(-LO[1])], k=K, range=RANGE, groups=groups, city=city, solids=extra['solids'], near=near, ph=phm, tris=tt, verts=tv,
-                tint=tint, pivots=pivots, fairy=[flip(v) for v in extra['fairyAt']])
-    open(out + '/scene.bin.gz', 'wb').write(gzip.compress(raw, 9))
+                tint=tint, pivots=pivots, free=extra.get('free', []), lamps=lamps, raw=len(raw), rest=city['p'], vol=dict(at=vat, n=VOL, per=vol.shape[-1], lo=vlo.tolist(), hi=vhi.tolist()), fairy=[flip(v) for v in extra['fairyAt']])
+    open(out + '/scene.bin.gz', 'wb').write(gzip.compress(planes(groups, raw, city['p']), 9))
     json.dump(meta, open(out + '/scene.json', 'w'), separators=(',', ':'))
     say('geometry', len(raw) / 1e6, 'MB raw', os.path.getsize(out + '/scene.bin.gz') / 1e6, 'MB gzipped')

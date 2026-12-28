@@ -27,6 +27,8 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
     return cache[tag] = { tag, meshes, pts, min, max, c, size: max.map((x, i) => x - min[i]), at: meta.pivots[tag] || c, get spread() { return this._s ||= spread(pts) } }
   }
   const join = (...tags) => { const l = tags.filter(t => has(t)).map(part); return { min: [0, 1, 2].map(i => Math.min(...l.map(p => p.min[i]))), max: [0, 1, 2].map(i => Math.max(...l.map(p => p.max[i]))) } }
+  // How much shadow a piece throws where it is now: none while it is in your hand or on your head
+  const veil = (tag, k) => { if (moves[tag]) moves[tag].shade = k }
   // Place a piece: turned by q about its own point, moved by d, sized by s. `on` carries it along with another piece
   const place = (tag, { at = part(tag).at, q = ONE, d = [0, 0, 0], s = [1, 1, 1], on = null } = {}) => {
     const u = moves[tag]; if (!u) return null
@@ -120,7 +122,7 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
         if (t >= 1) return
         const b = t; t = Math.min(1, t + dt / 2.6); if (b < .42 && t >= .42) tell({ fx: 'sip', at: p.c }); if (b < .97 && t >= .97) tell({ fx: 'clink', gain: .5, at: p.c })
         const up = smooth(t / .36) - smooth((t - .62) / .36), tilt = smooth((t - .34) / .1) - smooth((t - .56) / .1), f = c.cam.f, close = len(sub(c.cam.p, p.c)) < 1.6, to = close ? add(add(c.cam.p, f, .30), Y, -.15) : add(p.c, [0, .16, 0])
-        place('mvMug', { at: p.c, d: mul(sub(to, p.c), up), q: qaxis(unit(cross(f, Y)), .75 * tilt) }); now.mug = t < 1 ? add(top, sub(to, p.c), up) : null
+        place('mvMug', { at: p.c, d: mul(sub(to, p.c), up), q: qaxis(unit(cross(f, Y)), .75 * tilt) }); veil('mvMug', 1 - up); now.mug = t < 1 ? add(top, sub(to, p.c), up) : null
       } })
   }
   if (has('mvBookOut')) { const { p, o, deep } = slide('mvBookOut'), side = cross(Y, o), l = .62 * deep; const b = swing('book', ['mvBookOut'], { title: 'Loose book', group: 'Desk', hz: 1.5, label: () => b.to ? 'Push the book back' : 'Pull the book out', on: { fx: 'book', say: 'A book slides out of the row' }, off: { fx: 'bookIn', say: 'Book back in its place' }, pose: x => place('mvBookOut', { at: add(p.c, o, -.3 * l), d: mul(o, l * x), q: qaxis(side, .16 * smooth((x - .4) / .6)) }) }) }
@@ -137,7 +139,7 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
     const p = part(tag), s = new Spring(0, 1.1); let on = false
     toy(name, [tag], { ...o, label: () => on ? o.off[0] : o.on[0], state: () => on, read: () => on, home: () => { on = false; s.to = 0; return { wear: [name, false] } }, busy: () => !s.still,
       use: () => { on = !on; s.to = +on; return { fx: on ? 'puton' : 'putoff', say: on ? o.on[1] : o.off[1], wear: [name, on] } },
-      step(dt, c) { if (s.still && s.x === s.drawn) return; const x = s.step(dt, c.calm), k = 1 - smooth((x - .72) / .26); s.drawn = x; place(tag, { at: p.c, d: add(mul(sub(add(c.cam.p, c.cam.f, .16), p.c), smooth(x)), Y, .12 * Math.sin(Math.PI * clamp(x, 0, 1))), s: [k, k, k].map(v => Math.max(v, 1e-4)) }) } })
+      step(dt, c) { if (s.still && s.x === s.drawn) return; const x = s.step(dt, c.calm), k = 1 - smooth((x - .72) / .26); s.drawn = x; veil(tag, 1 - smooth(x)); place(tag, { at: p.c, d: add(mul(sub(add(c.cam.p, c.cam.f, .16), p.c), smooth(x)), Y, .12 * Math.sin(Math.PI * clamp(x, 0, 1))), s: [k, k, k].map(v => Math.max(v, 1e-4)) }) } })
   }
   worn('phones', 'mvPhones', { title: 'Headphones', group: 'Desk', on: ['Put the headphones on', 'Headphones on. The room goes quiet and the music comes close.'], off: ['Take the headphones off', 'Headphones off'] })
   worn('glasses', 'mvGlasses', { title: 'Reading glasses', group: 'Room', on: ['Put the glasses on', 'Glasses on. The edges of the room soften.'], off: ['Take the glasses off', 'Glasses off'] })
@@ -170,13 +172,13 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
   function loose(name, tag, { R, ball = 0, ...o }) {
     const p = part(tag), f = ball ? { c: p.c, h: null } : fit(p.pts, R), q0 = ball ? ONE : toQuat(R), b = world.add({ name, p: f.c, q: q0, h: f.h?.map(x => Math.max(x, o.least || .004)), r: ball, ...o })
     Object.assign(b, { tag, home: f.c.slice(), q0, back: conj(q0), drawn: false, size: b.reach })
-    b.put = () => { b.p = b.home.slice(); b.q = b.q0.slice(); b.v = [0, 0, 0]; b.w = [0, 0, 0]; b.frame(); b.asleep = true; b.held = false; b.fly = null; b.drawn = false; b.moved = false }
+    b.put = () => { b.p = b.home.slice(); b.q = b.q0.slice(); b.v = [0, 0, 0]; b.w = [0, 0, 0]; b.frame(); b.asleep = true; b.held = false; b.fly = null; b.drawn = false; b.moved = false; veil(tag, 1) }
     b.show = (x = [1, 1, 1]) => place(tag, { at: b.home, d: sub(b.p, b.home), q: qnorm(qmul(b.q, b.back)), s: x })
     homes.push(b.put); return bodies[name] = b
   }
   const away = b => len(sub(b.p, b.home)) > .02
   const carry = (name, tag, o, body) => { const b = loose(name, tag, body); b.toss = o.toss; b.spinUp = o.spin; b.t = toy(name, [tag], { group: 'Play', carry: true, title: o.title, label: o.label, read: () => held.name === name ? 'held' : away(b) ? 'moved' : 'home', state: undefined, use: () => grab(name, o) }); b.said = o; return b }
-  function grab(name, o) { const b = bodies[name]; if (held.name) drop(); b.held = true; b.fly = null; b.moved = true; Object.assign(held, { name, p: b.p.slice(), t: 0 }); o.taken?.(b); return { fx: o.pick || 'puton', say: o.say, hold: name } }
+  function grab(name, o) { const b = bodies[name]; if (held.name) drop(); b.held = true; b.fly = null; b.moved = true; veil(b.tag, 0); Object.assign(held, { name, p: b.p.slice(), t: 0 }); o.taken?.(b); return { fx: o.pick || 'puton', say: o.say, hold: name } }
 
   if (has('mvLoose')) {
     const R = upright(part('mvLoose').pts), c = part('mvLoose').c, cube = new Cube(), h = fit(part('mvLoose').pts, R).h[1], own = tiles('mvLoose', R, c, h); let turns = 0
@@ -283,22 +285,12 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
       } })
   }
 
-  // ---- Lava lamp: soft wax blobs, traced through the glass
+  // ---- Lava lamp. engine.js draws the wax and follows S.lava; here is only its switch
   function lava() {
     if (!live.lava?.geometry) return
-    const b = live.lava.box, c = b.getCenter(new THREE.Vector3()), r = Math.min(b.max.x - b.min.x, b.max.z - b.min.z) / 2, h = (b.max.y - b.min.y) / 2, heat = { value: 0 }, flow = { value: 0 }, s = new Spring(1, .5); let on = true, ft = 40; s.to = 1
-    liveMat('lava', `uniform vec3 uC; uniform vec2 uS; uniform float uHeat, uFlow, uEye;
-      // The glass narrows towards its neck
-      float neck(float y){ return y > -.3 ? 1. - .47 * pow((y + .3) / 1.3, 1.7) : 1. - .23 * (y + .3) * (y + .3) / .49; }
-      float wax(vec3 p){ p.xz /= neck(p.y); float f = .085 / (dot(p - vec3(0., -1.12, 0.), (p - vec3(0., -1.12, 0.)) * vec3(.9, 5., .9)) + .03); for (int i = 0; i < 6; i++) { float k = float(i), s = .13 + .05 * fract(k * .37), y = sin(uFlow * s + k * 2.4) * .92; float q = .24 + .16 * fract(k * .618); vec3 d = p - vec3(.34 * sin(k * 2.1 + uFlow * .07), y, .34 * cos(k * 3.3 + uFlow * .05)); d.y *= uS.y / uS.x * (.86 + .14 * cos(uFlow * s + k * 2.4)); f += q * q / (dot(d, d) + .012); } return f; }
-      void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP), D = -V; vec3 s = vec3(uS.x, uS.y, uS.x), p = (vP - uC) / s, d = D / s; float l = length(d); d /= l;
-        float t = 0., hit = 0., g = 0.; vec3 q = p; for (int i = 0; i < 26; i++) { q = p + d * t; float k = neck(q.y); if (dot(q.xz, q.xz) > 1.06 * k * k && t > .1 || abs(q.y) > 1.02) break; float f = wax(q); g += f * .02; if (f > 1.) { hit = 1.; break; } t += clamp((1. - f) * .16, .03, .16); }
-        vec3 liquid = mix(vec3(.62, .055, .010), vec3(.60, .13, .018), .5 + .5 * p.y) * (.55 + .5 * smoothstep(1., -1., p.y)) * 1.1, wx = vec3(0.);
-        if (hit > .5) { vec2 e = vec2(.04, 0.); vec3 n = -normalize(vec3(wax(q + e.xyy) - wax(q - e.xyy), wax(q + e.yxy) - wax(q - e.yxy), wax(q + e.yyx) - wax(q - e.yyx)) + 1e-5); float under = .5 - .5 * n.y, rim = pow(1. - max(dot(n, -normalize(d)), 0.), 2.); wx = mix(vec3(.95, .10, .012), vec3(2.1, .62, .09), under * smoothstep(1.1, -1., q.y) + .25 * rim); }
-        vec3 lit = mix(liquid * (.42 + g * .5), wx, hit) * uHeat, cold = mix(vec3(.17, .022, .006), vec3(.30, .06, .018), hit) * here(); float f = fres(N, V);
-        o = vec4((lit * 1.25 / uEye + cold) * (1. - f) + env(reflect(-V, N), .08) * f, 1.); }`, { uC: { value: c }, uS: { value: new THREE.Vector2(r, h) }, uHeat: heat, uFlow: flow, uEye: T.uEye })
-    toy('lava', ['lava'], { title: 'Lava lamp', group: 'Lights', label: () => on ? 'Turn off the lava lamp' : 'Turn on the lava lamp', state: () => on, read: () => on, home: () => { on = true; s.to = 1 }, busy: () => !s.still, use: () => { on = !on; s.to = +on; return { fx: 'click', say: on ? 'Lava lamp on' : 'Lava lamp off' } },
-      step(dt, c) { heat.value = s.step(dt, c.calm); if (!c.calm) ft += dt * (.15 + .85 * s.x); flow.value = ft } })
+    toy('lava', ['lava'], { title: 'Lava lamp', group: 'Lights', label: () => S.lava < .5 ? 'Turn on the lava lamp' : 'Turn off the lava lamp', state: () => S.lava > .5, read: () => S.lava > .5, home: () => { S.lava = 1 }, use: () => { S.lava = S.lava > .5 ? 0 : 1; return { fx: 'click', say: S.lava ? 'The lava lamp glows. Give the wax a while to rise.' : 'Lava lamp off' } },
+      // With motion off no time passes, so the glow changes at once
+      step(dt, c) { const u = live.lava.mesh?.material?.uniforms; if (c.calm && u?.uGlow) u.uGlow.value = S.lava } })
   }
 
   // ---- A paper plane: lift, drag and gravity, then it lands like any light thing
@@ -371,7 +363,7 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
   function drop(ctx) { return release(ctx, true) }
   function release(ctx, gently) {
     const b = bodies[held.name]; if (!b) return null
-    held.name = null; b.held = false; const f = ctx?.cam.f || [0, 0, -1], walk = ctx?.walker ? [ctx.walker.v[0], 0, ctx.walker.v[2]] : [0, 0, 0]
+    held.name = null; b.held = false; veil(b.tag, 1); const f = ctx?.cam.f || [0, 0, -1], walk = ctx?.walker ? [ctx.walker.v[0], 0, ctx.walker.v[2]] : [0, 0, 0]
     b.p = free(b, ctx?.cam.p || b.p, b.p); b.frame()
     if (gently) { b.v = add(walk, f, .3); b.w = [0, 0, 0]; b.wake(); return { say: 'You let it go' } }
     if (b.launch) { b.launch(f, b.toss); if (ctx?.calm) while (b.fly) b.glide(.1); return { say: 'The plane glides off and lands' } }

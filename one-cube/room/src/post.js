@@ -1,77 +1,125 @@
-// Camera side: light shafts, bloom from the brightest parts only, filmic tone curve.
+// Camera side. Half resolution: sunlit dust, small contact shade the baked light is too coarse for, the shadow of
+// moved things. Then light scattered in the lens, exposure, a film-like tone curve, edge smoothing and grain.
 import * as THREE from 'three'
 import { quad } from './room.js'
-import { WINDOW, SUN } from './layout.js'
+import { PANES } from './surface.js'
 
-const ACES = /* glsl */`
-// The fit three.js uses for ACESFilmicToneMapping (Stephen Hill)
-vec3 aces(vec3 c){
-  const mat3 a = mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777), b = mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
-  c = a * (c / .6); c = (c * (c + .0245786) - .000090537) / (c * (.983729 * c + .4329510) + .238081);
-  return clamp(b * c, 0., 1.);
+const TONE = /* glsl */`
+// AgX (Troy Sobotka), polynomial fit by Benjamin Wrensch: bright colours fade to white the way film does, instead of clipping.
+// The look after it brings back the contrast and colour of a print
+vec3 film(vec3 c){
+  const mat3 a = mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104);
+  const mat3 b = mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116);
+  vec3 x = clamp((log2(max(a * c, 1e-10)) + 12.47393) / 16.5, 0., 1.), x2 = x * x, x4 = x2 * x2;
+  x = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + .4298 * x2 + .1191 * x - .00232;
+  float l = dot(x, vec3(.2126, .7152, .0722)); x = pow(max(x, 0.), vec3(LOOK_P)); float m = dot(x, vec3(.2126, .7152, .0722)); x = m + (x - m) * LOOK_S;
+  return clamp(b * x, 0., 1.); // display values already
 }
-vec3 srgb(vec3 c){ return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }
-float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 `
+const TONE_HASH = 'float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }\n'
+export const SHADES = 8 // moved things that can cast a shadow at once
 export function makePost(renderer, tier) {
-  const HF = { type: THREE.HalfFloatType, depthBuffer: false }, lin = t => { t.texture.minFilter = t.texture.magFilter = THREE.LinearFilter; return t }
-  const main = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: tier.msaa }); lin(main)
-  if (tier.shafts) { main.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); main.depthTexture.minFilter = main.depthTexture.magFilter = THREE.NearestFilter }
-  const down = Array.from({ length: 5 }, () => lin(new THREE.WebGLRenderTarget(4, 4, HF))), up = Array.from({ length: 4 }, () => lin(new THREE.WebGLRenderTarget(4, 4, HF)))
-  const shaft = [0, 1].map(() => lin(new THREE.WebGLRenderTarget(4, 4, HF)))
+  const HF = { type: THREE.HalfFloatType, depthBuffer: false }, lin = t => { t.texture.minFilter = t.texture.magFilter = THREE.LinearFilter; return t }, RT = o => lin(new THREE.WebGLRenderTarget(4, 4, o || HF))
+  const main = RT({ type: THREE.HalfFloatType, samples: tier.msaa })
+  if (tier.aux) { main.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); main.depthTexture.minFilter = main.depthTexture.magFilter = THREE.NearestFilter }
+  const N = 6, down = Array.from({ length: N }, () => RT()), up = Array.from({ length: N - 1 }, () => RT()), aux = tier.aux ? [RT(), RT()] : [], soft = tier.aux ? RT() : null
+  const flat = RT({ depthBuffer: false }), spot = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false })
   const src = { value: null }, px = { value: new THREE.Vector2() }
-  const bright = quad(`uniform sampler2D t; uniform vec2 px; void main(){ vec3 c = vec3(0.); float w = 0.;
-    for (int i = 0; i < 4; i++) { vec2 d = vec2(float(i & 1), float(i >> 1)) * 2. - 1.; vec3 s = min(texture(t, v + d * px * .5).rgb, vec3(24.)); float k = 1. / (1. + max(s.r, max(s.g, s.b))); c += s * k; w += k; }
-    c /= w; float l = max(c.r, max(c.g, c.b)); float k = clamp(l - 1.05, 0., 1.4); k = max(k * k / 2.8, l - 1.75) / max(l, 1e-4); o = vec4(c * max(k, 0.), 1.); }`, { t: src, px })
+  const first = quad(`uniform sampler2D t; uniform vec2 px; void main(){ vec3 c = vec3(0.); float w = 0.;
+    for (int i = 0; i < 4; i++) { vec2 d = vec2(float(i & 1), float(i >> 1)) * 2. - 1.; vec3 s = min(texture(t, v + d * px * .5).rgb, vec3(40.)); float k = 1. / (1. + max(s.r, max(s.g, s.b))); c += s * k; w += k; }
+    o = vec4(c / w, 1.); }`, { t: src, px })
   const half = quad('uniform sampler2D t; uniform vec2 px; void main(){ vec3 c = texture(t, v).rgb * 4.; for (int i = 0; i < 4; i++) { vec2 d = vec2(float(i & 1), float(i >> 1)) * 2. - 1.; c += texture(t, v + d * px).rgb; } o = vec4(c / 8., 1.); }', { t: src, px })
   const add = { value: null }
-  const grow = quad('uniform sampler2D t, a; uniform vec2 px; void main(){ vec3 c = vec3(0.); for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) c += texture(t, v + vec2(x, y) * px).rgb * float((2 - abs(x)) * (2 - abs(y))); o = vec4(texture(a, v).rgb + c / 16., 1.); }', { t: src, a: add, px })
+  const grow = quad('uniform sampler2D t, a; uniform vec2 px; void main(){ vec3 c = vec3(0.); for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) c += texture(t, v + vec2(x, y) * px).rgb * float((2 - abs(x)) * (2 - abs(y))); o = vec4(mix(texture(a, v).rgb, c / 16., .62), 1.); }', { t: src, a: add, px })
+  // How bright the picture is on average, weighted to the middle, as the eye would meter it
+  const meter = quad(`uniform sampler2D t; void main(){ float s = 0., w = 0.; for (int y = 0; y < 9; y++) for (int x = 0; x < 14; x++) { vec2 u = (vec2(x, y) + .5) / vec2(14., 9.), d = (u - .5) * 2.; float k = exp(-dot(d, d) * .8);
+    s += k * log2(max(dot(texture(t, u).rgb, vec3(.2126, .7152, .0722)), 1e-4)); w += k; } float q = clamp((s / w + 12.) / 16., 0., .999) * 255.; o = vec4(floor(q) / 255., fract(q), 0., 1.); }`, { t: src })
 
-  const S = { tDepth: { value: main.depthTexture }, uInv: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() }, uClosed: { value: 0 }, uFrame: { value: 0 } }
-  const W = WINDOW, third = (W.z1 - W.z0 - .09) / 3, mid = (W.z0 + W.z1) / 2
-  // Dusty air, lit by the sun through the real window opening: each step looks back along the sun
-  const beams = quad(`${ACES} uniform sampler2D tDepth; uniform mat4 uInv; uniform vec3 uEye; uniform float uClosed, uFrame;
-    const vec3 s = vec3(${SUN.map(x => x.toFixed(5))});
-    float lit(vec3 p){
-      vec3 q = p - s * ((p.x + ${(-W.x + .09).toFixed(3)}) / s.x);
-      float a = smoothstep(0., .03, q.y - ${(W.y0 + .05).toFixed(3)}) * smoothstep(0., .03, ${(W.y1 - .05).toFixed(3)} - q.y - .10) * smoothstep(0., .03, q.z - ${(W.z0 + .05).toFixed(3)}) * smoothstep(0., .03, ${(W.z1 - .05).toFixed(3)} - q.z);
-      float m = abs(abs(q.z - ${mid.toFixed(3)}) - ${(third / 2).toFixed(4)}), t = abs(q.y - ${(W.y0 + (W.y1 - W.y0) * .7).toFixed(3)});
-      a *= smoothstep(.045, .075, m) * smoothstep(.035, .06, t);
-      return a * mix(1., .10 * step(.5, fract(q.y * 21.)), uClosed);
-    }
+  const S = { tDepth: { value: main.depthTexture }, uInv: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() }, uClosed: { value: 0 }, uFrame: { value: 0 }, uPx: { value: new THREE.Vector2() }, uTan: { value: 1 },
+    uCount: { value: 0 }, uBox: { value: Array.from({ length: SHADES }, () => new THREE.Matrix4()) }, uHalf: { value: Array.from({ length: SHADES }, () => new THREE.Vector4()) } }
+  const room = quad(`${TONE_HASH}${PANES} uniform sampler2D tDepth; uniform mat4 uInv, uBox[${SHADES}]; uniform vec4 uHalf[${SHADES}]; uniform int uCount; uniform vec3 uEye; uniform vec2 uPx; uniform float uClosed, uFrame, uTan;
+    vec3 at(vec2 u){ vec4 w = uInv * vec4(vec3(u, textureLod(tDepth, u, 0.).r) * 2. - 1., 1.); return w.xyz / w.w; }
+    float box(vec3 q, vec3 h){ q = abs(q) - h; return length(max(q, 0.)) + min(max(q.x, max(q.y, q.z)), 0.); }
     void main(){
-      float d = texture(tDepth, v).r; vec4 w = uInv * vec4(vec3(v, d) * 2. - 1., 1.); vec3 e = w.xyz / w.w, r = e - uEye; float L = length(r); r /= L; L = min(L, 6.5);
-      const int N = 28; float k = L / float(N), j = hash(gl_FragCoord.xy + uFrame * 7.3), sum = 0.;
-      for (int i = 0; i < N; i++) { vec3 p = uEye + r * (float(i) + j) * k; if (p.x > -2.5) sum += lit(p); }
-      float c = dot(r, -s), g = .55, ph = (1. - g * g) / pow(1. + g * g - 2. * g * c, 1.5);
-      o = vec4(vec3(1., .69, .40) * sum * k * (.35 + .5 * ph) * .040, L);
-    }`, S)
-  const soften = quad('uniform sampler2D t; uniform vec2 px; void main(){ vec4 m = texture(t, v); vec3 c = m.rgb; float w = 1.; for (int x = -2; x <= 2; x++) for (int y = -2; y <= 2; y++) { vec4 q = texture(t, v + vec2(x, y) * px); float k = exp(-abs(q.a - m.a) * 6.); c += q.rgb * k; w += k; } o = vec4(c / w, m.a); }', { t: src, px })
-  const F = { t: { value: null }, b: { value: null }, s: { value: null }, uExp: { value: 1 }, uSeed: { value: 0 }, uFade: { value: 1 }, uAspect: { value: 1 } }
-  const final = quad(`${ACES} uniform sampler2D t, b, s; uniform float uExp, uSeed, uFade, uAspect; void main(){
-    vec3 c = texture(t, v).rgb + texture(b, v).rgb * .055;
-    #ifdef SHAFTS
-    c += texture(s, v).rgb;
-    #endif
-    vec2 p = (v - .5) * vec2(min(uAspect, 1.4), 1.); c *= 1. - .30 * smoothstep(.25, 1.05, dot(p, p) * 2.);
-    c = srgb(aces(c * uExp * uFade)); float n = hash(gl_FragCoord.xy + uSeed) + hash(gl_FragCoord.xy * 1.7 + uSeed + 9.) - 1.;
-    o = vec4(c + n * (.0055 + .010 * (1. - dot(c, vec3(.333)))), 1.); }`, F, tier.shafts ? { SHAFTS: 1 } : {})
-  let w = 0, h = 0
-  return {
-    main, F, S,
-    size(W_, H_) {
-      if (W_ === w && H_ === h) return; w = W_; h = H_; main.setSize(w, h)
-      down.forEach((t, i) => t.setSize(Math.max(2, w >> i + 1), Math.max(2, h >> i + 1))); up.forEach((t, i) => t.setSize(down[i].width, down[i].height)); shaft.forEach(t => t.setSize(Math.max(2, w >> 1), Math.max(2, h >> 1))); F.uAspect.value = w / h
-    },
-    finish(cam, target = null) {
-      const R = renderer, go = (q, t, from) => { src.value = from.texture; px.value.set(1 / from.width, 1 / from.height); R.setRenderTarget(t); q.render(R) }
-      if (tier.shafts) {
-        S.uInv.value.copy(cam.matrixWorld).multiply(cam.projectionMatrixInverse); S.uEye.value.setFromMatrixPosition(cam.matrixWorld)
-        R.setRenderTarget(shaft[0]); beams.render(R); go(soften, shaft[1], shaft[0]); F.s.value = shaft[1].texture
+      float d = textureLod(tDepth, v, 0.).r; vec3 e = at(v), r = e - uEye; float L = length(r), far = L; r /= L; L = min(L, 6.5); float j = hash(gl_FragCoord.xy + uFrame * 7.3);
+      // Dusty air, lit by the sun through the real window opening: each step looks back along the sun
+      const int N = 24; float k = L / float(N), sum = 0.;
+      for (int i = 0; i < N; i++) { vec3 p = uEye + r * (float(i) + j) * k; if (p.x > -2.5) sum += sunAt(p, .03, uClosed); }
+      float c = dot(r, -SUNDIR), g = .55, ph = (1. - g * g) / pow(1. + g * g - 2. * g * c, 1.5), ao = 1., shade = 1.;
+      if (d < 1. && far < 12.) {
+        vec3 a = at(v + vec2(uPx.x, 0.)) - e, b = e - at(v - vec2(uPx.x, 0.)), p = at(v + vec2(0., uPx.y)) - e, q = e - at(v - vec2(0., uPx.y));
+        vec3 n = normalize(cross(dot(a, a) < dot(b, b) ? a : b, dot(p, p) < dot(q, q) ? p : q));
+        // Shade in the last few centimetres where two things meet
+        const float RAD = .10; float s = 0., rad = min(RAD / (far * uTan * 2.), .12), t0 = j * 6.2832; vec3 o_ = e + n * .0015 * (1. + far);
+        for (int i = 0; i < 10; i++) { float f = (float(i) + .5) / 10., t = t0 + float(i) * 2.39996; vec3 w = at(v + vec2(cos(t), sin(t)) * rad * sqrt(f) * vec2(uPx.x / uPx.y, 1.)) - o_; float l = dot(w, w); s += max(dot(w, n) / sqrt(l + 1e-6) - .12, 0.) * max(1. - l / (RAD * RAD), 0.); }
+        ao = clamp(1. - s * .24, 0., 1.); ao = mix(1., ao, smoothstep(9., 5., far));
+        // Things that were moved after the light was baked
+        for (int i = 0; i < uCount; i++) {
+          vec3 q = (uBox[i] * vec4(e, 1.)).xyz, h = uHalf[i].xyz; float s0 = box(q, h); if (s0 < .004) continue; mat3 M = mat3(uBox[i]);
+          if (s0 < .4) { vec3 m = M * n; float u = 0.; for (int j = 1; j < 4; j++) { float t = .022 * float(j * j); u += clamp((t - box(q + m * t, h)) / t, 0., 1.) / float(j + 1); } shade *= 1. - .78 * uHalf[i].w * min(u, 1.); }
+          float sun = max(dot(n, -SUNDIR), 0.); if (sun > .02) { sun = min(sun * 6., 1.) * sunAt(e, .03, 0.) * (1. - uClosed);
+            if (sun > .02) { vec3 l = M * -SUNDIR; float t = .012, z = 1.; for (int j = 0; j < 12; j++) { float s1 = box(q + l * t, h * .94); z = min(z, .5 + .5 * s1 / (.012 * t + .002)); if (z < .02 || t > 1.6) break; t += max(s1, .012); } shade *= 1. - .80 * uHalf[i].w * sun * (1. - clamp(z, 0., 1.)); } }
+        }
       }
-      go(bright, down[0], main); for (let i = 1; i < 5; i++) go(half, down[i], down[i - 1])
-      for (let i = 3; i >= 0; i--) { add.value = down[i].texture; go(grow, up[i], i === 3 ? down[4] : up[i + 1]) }
-      F.t.value = main.texture; F.b.value = up[0].texture; R.setRenderTarget(target); final.render(R)
+      o = vec4(sum * k * (.35 + .5 * ph), ao, shade, L);
+    }`, S)
+  const soften = quad('uniform sampler2D t; uniform vec2 px; void main(){ vec4 m = texture(t, v); vec3 c = m.rgb; float w = 1.; for (int x = -2; x <= 2; x++) for (int y = -2; y <= 2; y++) { if (x == 0 && y == 0) continue; vec4 q = texture(t, v + vec2(x, y) * px); float k = exp(-abs(q.a - m.a) * 14.); c += q.rgb * k; w += k; } o = vec4(c / w, m.a); }', { t: src, px })
+  // Shallow focus for close-ups: a disc of samples whose size follows the thin-lens blur at each depth
+  const B = { t: { value: null }, tDepth: S.tDepth, uFocus: { value: new THREE.Vector3(0, 0, 0) }, uNF: { value: new THREE.Vector2() }, uAspect: { value: 1 }, uFrame: S.uFrame }
+  const COC = 'uniform vec3 uFocus; uniform vec2 uNF; float coc(float d){ float z = uNF.x * uNF.y / (uNF.y - d * (uNF.y - uNF.x)); return clamp(uFocus.y * (1. - uFocus.x / z), -uFocus.z, uFocus.z); }'
+  const lens = tier.aux && quad(`${TONE_HASH} uniform sampler2D t, tDepth; uniform float uAspect, uFrame; ${COC} void main(){ float m = coc(texture(tDepth, v).r); vec3 c = min(texture(t, v).rgb, vec3(12.)); float w = 1., near = 0., j = hash(gl_FragCoord.xy) * 6.28;
+    for (int i = 0; i < 26; i++) { float r = sqrt((float(i) + .6) / 26.), a = j + float(i) * 2.39996; vec2 u = v + vec2(cos(a) / uAspect, sin(a)) * r * uFocus.z; float q = coc(texture(tDepth, u).r), k = smoothstep(0., .25, abs(q > m ? min(abs(q), abs(m)) : q) / uFocus.z - r * .92 + .125); c += min(texture(t, u).rgb, vec3(12.)) * k; w += k; near += q < 0. ? k : 0.; }
+    o = vec4(c / w, clamp(max(abs(m) / uFocus.z * 2.5, near / 13.), 0., 1.)); }`, B)
+  const F = { t: { value: null }, b: { value: null }, s: { value: null }, l: { value: null }, uExp: { value: 1 }, uFade: { value: 1 }, uAspect: { value: 1 }, uSeed: { value: 0 }, uLens: { value: 0 } }
+  const D = { LOOK_P: '1.32', LOOK_S: '1.20', ...(tier.aux ? { AUX: 1 } : {}) }
+  const develop = quad(`${TONE_HASH}${TONE} uniform sampler2D t, b, s, l; uniform float uExp, uFade, uAspect, uSeed, uLens; void main(){
+    vec3 c = texture(t, v).rgb;
+    #ifdef AUX
+    if (uLens > 0.) { vec4 q = texture(l, v); c = mix(c, q.rgb, smoothstep(0., 1., q.a)); }
+    vec4 x = texture(s, v);
+    // Light bounces in small gaps too, more so between pale things
+    vec3 a = c / (c + .6); c *= mix(vec3(x.y), vec3(1.), a * .35 * (1. - x.y)) * x.z;
+    c += vec3(1., .69, .40) * x.x * .040;
+    #endif
+    c = mix(c, texture(b, v).rgb, .045);
+    vec2 p = (v - .5) * vec2(min(uAspect, 1.5), 1.); c *= 1. - .16 * smoothstep(.15, 1.1, dot(p, p) * 2.);
+    c = film(c * uExp * uFade); o = vec4(c + (hash(gl_FragCoord.xy + uSeed) - .5) / 255., dot(c, vec3(.299, .587, .114))); }`, F, D)
+  // FXAA, after Timothy Lottes: smooths what multisampling leaves, such as edges against the bright window and leaf cut-outs. Grain goes on last
+  const G = { t: src, px, uSeed: F.uSeed }
+  const print = quad(`${TONE_HASH} uniform sampler2D t; uniform vec2 px; uniform float uSeed; float L(vec2 u){ return textureLod(t, u, 0.).a; }
+    void main(){ vec4 c = textureLod(t, v, 0.); float nw = L(v + vec2(-.5, .5) * px), ne = L(v + vec2(.5, .5) * px), sw = L(v + vec2(-.5, -.5) * px), se = L(v + vec2(.5, -.5) * px), lo = min(c.a, min(min(nw, ne), min(sw, se))), hi = max(c.a, max(max(nw, ne), max(sw, se)));
+      if (hi - lo > max(.045, hi * .11)) { vec2 dir = vec2(nw + ne - sw - se, nw + sw - ne - se); float r = max((nw + ne + sw + se) * .03125, .0078); dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + r), -8., 8.) * px;
+        vec3 a = .5 * (textureLod(t, v + dir * (1. / 3. - .5), 0.).rgb + textureLod(t, v + dir * (2. / 3. - .5), 0.).rgb); vec4 b = vec4(a * .5, 0.) + .25 * (textureLod(t, v - dir * .5, 0.) + textureLod(t, v + dir * .5, 0.)); float m = dot(b.rgb, vec3(.299, .587, .114)); c.rgb = m < lo || m > hi ? a : b.rgb; }
+      float n = hash(gl_FragCoord.xy + uSeed) + hash(gl_FragCoord.xy * 1.7 + uSeed + 9.) - 1., l = dot(c.rgb, vec3(.333)); o = vec4(c.rgb + n * (.006 + .016 * l * (1. - l)), 1.); }`, G)
+  let w = 0, h = 0, passes = 0
+  const go = (q, t, from) => { if (from) { src.value = from.texture; px.value.set(1 / from.width, 1 / from.height) } renderer.setRenderTarget(t); q.render(renderer); passes++ }
+  const bytes = new Uint8Array(4), read = () => { const l = (bytes[0] + bytes[1] / 255) / 255 * 16 - 12; return Math.pow(2, l) }
+  let level = .15, asked = false
+  return {
+    main, F, S, get passes() { return passes }, get level() { return level },
+    // Focus at so many metres with a blur of up to max of the picture's height; amount 0 turns it off
+    focus(z, amount = .012, max = .010) { B.uFocus.value.set(z, amount, max); F.uLens.value = tier.aux && amount ? 1 : 0 },
+    size(W_, H_) {
+      if (W_ === w && H_ === h) return; w = W_; h = H_; main.setSize(w, h); flat.setSize(w, h); const hw = Math.max(2, w >> 1), hh = Math.max(2, h >> 1)
+      down.forEach((t, i) => t.setSize(Math.max(2, w >> i + 1), Math.max(2, h >> i + 1))); up.forEach((t, i) => t.setSize(down[i].width, down[i].height)); for (const t of [...aux, soft]) t?.setSize(hw, hh); F.uAspect.value = B.uAspect.value = w / h; S.uPx.value.set(1 / hw, 1 / hh)
+    },
+    // cut: the view jumped, so read how bright it is right now instead of a few frames later
+    finish(cam, target = null, expose = x => x, cut) {
+      passes = 0
+      if (tier.aux) {
+        S.uInv.value.copy(cam.matrixWorld).multiply(cam.projectionMatrixInverse); S.uEye.value.setFromMatrixPosition(cam.matrixWorld); S.uTan.value = Math.tan(cam.fov * Math.PI / 360)
+        go(room, aux[0]); go(soften, aux[1], aux[0]); F.s.value = aux[1].texture
+        if (F.uLens.value) { B.t.value = main.texture; B.uNF.value.set(cam.near, cam.far); go(lens, soft); F.l.value = soft.texture }
+      }
+      go(first, down[0], main); for (let i = 1; i < N; i++) go(half, down[i], down[i - 1])
+      for (let i = N - 2; i >= 0; i--) { add.value = down[i].texture; go(grow, up[i], i === N - 2 ? down[N - 1] : up[i + 1]) }
+      if (cut || !asked) {
+        go(meter, spot, down[4])
+        if (cut) { renderer.readRenderTargetPixels(spot, 0, 0, 1, 1, bytes); level = read() }
+        else { asked = true; renderer.readRenderTargetPixelsAsync(spot, 0, 0, 1, 1, bytes).then(() => { level = read(); asked = false }, () => { asked = false }) }
+      }
+      F.uExp.value = expose(level)
+      F.t.value = main.texture; F.b.value = up[0].texture; go(develop, flat); go(print, target, flat)
     }
   }
 }
