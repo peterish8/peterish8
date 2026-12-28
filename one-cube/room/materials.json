@@ -6,7 +6,7 @@
   "teal": {"tex": "paint", "tile": 0.7, "tint": "#2f7f82", "rough": 0.9, "relief": 0.6},
   "red": {"tex": "paint", "tile": 0.7, "tint": "#b23a22", "rough": 0.8, "relief": 0.6, "coat": 0.2},
   "oak": {"tex": "oak", "tile": 0.95, "tint": "#ffffff", "rough": 0.95, "coat": 0.1, "relief": 0.6},
-  "honey": {"tex": "oak", "tile": 0.95, "tint": "#eab98d", "rough": 0.95, "coat": 0.12, "relief": 0.6},
+  "honey": {"tex": "oak", "tile": 0.95, "tint": "#ecc09a", "rough": 0.95, "coat": 0.12, "relief": 0.6},
   "walnut": {"tex": "walnut", "tile": 0.95, "tint": "#f4e6dc", "rough": 0.95, "coat": 0.14, "relief": 0.6},
   "mustard": {"tex": "linen", "tile": 0.2, "tint": "#d99a3a", "rough": 1.0, "relief": 0.5, "thin": 0.5},
   "cotton": {"tex": "linen", "tile": 0.15, "tint": "#f2e8d6", "rough": 1.0, "relief": 0.4},

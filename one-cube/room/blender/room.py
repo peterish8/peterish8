@@ -57,7 +57,7 @@ def tone(ob, fn):
     a.foreach_set('color', q.ravel()); return ob
 
 
-GRIME = np.array([.55, 1, 1.65])        # brown dirt takes blue first
+GRIME = np.array([.65, 1, 1.42])        # brown dirt takes blue first
 
 
 def grime(d):
@@ -292,7 +292,7 @@ def architecture():
                         lp[u1].uv = (lp.vert.co.x, lp.vert.co.z)
         bm.normal_update()
         ob = make(name, bm, 'joinery', loc, (0, 0, rz), grain='z', smooth=50, recalc=False)
-        return tone(ob, lambda P: grime(.20 * np.exp(-(P[:, 2] - .128) / .11) * (1 + .5 * wob(P, .9, 31)) + .05 * np.exp(-(z1 - P[:, 2]) / .06) + .02 * (1 + wob(P, .8, 32))))
+        return tone(ob, lambda P: grime(.15 * np.exp(-(P[:, 2] - .128) / .11) * (1 + .5 * wob(P, .9, 31)) + .05 * np.exp(-(z1 - P[:, 2]) / .06) + .02 * (1 + wob(P, .8, 32))))
     cap = [(0, -.022), (-.012, -.022), (-.016, -.010), (-.030, -.004), (-.034, .006), (-.030, .016), (-.004, .020), (0, .020)]
     # Skirting board with a quarter-round shoe that hides the ends of the floorboards
     skirt = [(-.0375, .0008), (-.0370, .0055), (-.0345, .0102), (-.0300, .0138), (-.0245, .0152), (-.0222, .0150), (-.0220, .0175), (-.022, .105), (-.0205, .1115), (-.0165, .1160), (-.0125, .1175), (-.0120, .1215), (-.0105, .131), (-.0075, .1375), (0, .140)]
@@ -338,7 +338,7 @@ def architecture():
     rub = lambda P: grime(.05 + .30 * np.exp(-P[:, 2] / .05) + .03 * wob(P, .9, 37) + .10 * np.exp(-((P[:, 2] - 1.05) / .22) ** 2) * (np.abs(P[:, 0] - door[1] - .03) < .03))
     trim('archTop', arch, dw + .18, 'joinery', (cx, yy, dh + .045), (0, 0, math.pi))
     for s in (-1, 1):
-        tone(trim('archSide', arch, dh, 'joinery', (cx + s * (dw / 2 + .045), yy, dh / 2), (0, math.pi / 2, math.pi) if s < 0 else (0, -math.pi / 2, math.pi), grain='z'), rub)
+        tone(trim('archSide', arch, dh, 'joinery', (cx + s * (dw / 2 + .045), yy, dh / 2), (0, math.pi / 2, math.pi) if s < 0 else (0, -math.pi / 2, math.pi)), rub)
     fy = yy + .0125
     # Knob on its rose, and a separate escutcheon with a swinging cover, both screwed on
     lathe('knobRose', [(0, 0), (.0270, 0), (.0275, .0012), (.0262, .0030), (.0225, .0040), (.0205, .0062), (.0165, .0085), (.0120, .0095), (0, .0095)], 'brass', (kx, fy, kz), 36, (-math.pi / 2, 0, 0), bake='V')
@@ -386,12 +386,12 @@ def architecture():
     # Runs of paint that were never brushed out
     r_ = random.Random(6)
     for k, (dx, yp, zp, L) in enumerate(((.0185, -.115, WZ0 - .034, .034), (.0185, -.090, WZ0 - .030, .019), (.0185, 1.18, WZ0 - .032, .027), (.0222, .62, .102, .040), (.0222, .655, .104, .022))):
-        tube('drip', [(X + dx, yp, zp), (X + dx, yp + .0004, zp - L * .6), (X + dx, yp + .0006, zp - L * .9), (X + dx, yp + .0006, zp - L)], lambda q: .0008 + .0014 * q ** 2, 'joinery', 7, bake='V')
+        tube('drip', [(X + dx, yp, zp), (X + dx, yp + .0004, zp - L * .6), (X + dx, yp + .0006, zp - L * .9), (X + dx, yp + .0006, zp - L)], lambda q: .0008 + .0014 * q ** 2, 'joinery', 7, smooth=75, bake='V')
     R90 = math.pi / 2
     trim('caseTop', arch, wd + .18, 'joinery', (X, wy, WZ1 + .045), (0, 0, R90))
     trim('caseCap', [(0, -.010), (-.030, -.010), (-.034, -.006), (-.040, .000), (-.047, .005), (-.049, .010), (-.0475, .013), (0, .016)], wd + .23, 'joinery', (X, wy, WZ1 + .100), (0, 0, R90))
     for s in (-1, 1):
-        trim('caseSide', arch, wh + .01, 'joinery', (X, wy + s * (wd / 2 + .045), WZ0 + wh / 2 + .005), (0, s * R90, R90), grain='z')
+        trim('caseSide', arch, wh + .01, 'joinery', (X, wy + s * (wd / 2 + .045), WZ0 + wh / 2 + .005), (0, s * R90, R90))
     fx = X - t + .045
     for s in (-1, 1):
         box('jamb', (.07, .045, wh), (fx, wy + s * (wd / 2 - .022), WZ0 + wh / 2), 'joinery', .003, grain='z')
@@ -402,7 +402,7 @@ def architecture():
     for k in (-1, 1):
         box('mullion', (.069, .05, wh - .086), (fx, wy + k * wd / 6, WZ0 + wh / 2), 'joinery', .004, grain='z')
     # A stone sill outside, seen when the casement is open
-    tone(bar('stoneSill', (.20, wd + .16, .06), (X - t - .055, wy, WZ0 - .034), 'terracotta', .2, .006, 2, bake='V', tint='#ffffff'), lambda P: np.array([[.85, 1, 1]]) * (.8 + .1 * wob(P, 1.5, 43))[:, None])
+    tone(bar('stoneSill', (.20, wd + .16, .06), (X - t - .055, wy, WZ0 - .034), 'ceiling', .2, .006, 2, bake='V', tint='#c2b7a4'), lambda P: 1 - .12 * (1 + wob(P, 1.5, 43)))
     # Casement section: square shoulders, an ovolo towards the room, and a fillet of putty outside
     sec = [(.0030, .0200), (.0250, .0200), (.0262, .0192), (.0268, .0180), (.0298, .0168), (.0322, .0142), (.0336, .0108), (.0340, .0070), (.0340, .0026), (.0330, .0010), (.0272, -.0150), (.0250, -.0200), (.0030, -.0200), (.0015, -.0185), (.0015, .0185)]
     bead = [(-.004, .0100), (.0100, .0100), (.0112, .0112), (.0112, .0165), (.0095, .0205), (.0060, .0225), (-.004, .0225)]
@@ -428,7 +428,7 @@ def architecture():
                     lathe('screw', [(0, .0009), (.0024, .0004), (.0025, 0)], 'brass', (face + .0030, h_, zh + q * .025), 8, (0, math.pi / 2, 0), tint='#d8cdb6', **k)
                 lathe('cockBoss', [(.0070, 0), (.0070, .0090), (.0058, .0120), (0, .0128)], 'brass', (face + .0028, h_, zh + .004), 18, (0, math.pi / 2, 0), **k)
                 tube('cockArm', curve([(face + .0085, h_, zh + .004), (face + .0125, h_, zh - .016), (face + .0150, h_, zh - .044), (face + .0215, h_, zh - .070), (face + .0290, h_, zh - .086)], 14), lambda q: .0040 + .0012 * math.sin(3.1 * q) + .0014 * (q > .9), 'brass', 10, **k)
-                tube('cockSpur', [(face + .0085, h_, zh + .004), (face + .0085, h_ + s * .010, zh + .005), (face + .0070, h_ + s * .021, zh + .006)], .0032, 'brass', 8, **k)
+                tube('cockSpur', [(face + .0085, h_, zh + .004), (face + .0085, h_ + s * .010, zh + .005), (face + .0070, h_ + s * .021, zh + .006)], .0032, 'brass', 8, smooth=75, **k)
             L = .24 if j == 0 else .17
             hs = -1 if i != 0 else 1                       # the stay hangs from the free end
             yb0 = (ya + .075 if hs < 0 else yb - .075); zt = za + .0170
@@ -436,11 +436,11 @@ def architecture():
             box('stayFoot', (.0190, .0140, .0100), (face + .0090, yb0 + hs * .002, zt), 'brass', .002, 1, **k)
             for q in range(5):
                 lathe('stayHole', [(0, .0002), (.0024, .0001)], 'black', (face + .0199, yb0 - hs * (.07 + q * (L - .10) / 4), zt), 8, (0, math.pi / 2, 0), **k)
-            tube('stayPeg', [(face + .0185, yb0 - hs * (.07 + (L - .10) / 4 * 2), za - .001), (face + .0185, yb0 - hs * (.07 + (L - .10) / 4 * 2), zt + .012)], .0026, 'brass', 8, bake='V')
+            tube('stayPeg', [(face + .0185, yb0 - hs * (.07 + (L - .10) / 4 * 2), za - .001), (face + .0185, yb0 - hs * (.07 + (L - .10) / 4 * 2), zt + .012)], .0026, 'brass', 8, smooth=75, bake='V')
     pivot('mvSash', (sx - .020, cols[2][1] - .0015, (WZ0 + TR) / 2))
     # The opening casement hangs on two hinges outside
     for z_ in (WZ0 + .20, TR - .18):
-        tube('sashPin', [(sx - .022, cols[2][1] - .0010, z_ - .035), (sx - .022, cols[2][1] - .0010, z_ + .035)], .0045, 'brass', 8, bake='V')
+        tube('sashPin', [(sx - .022, cols[2][1] - .0010, z_ - .035), (sx - .022, cols[2][1] - .0010, z_ + .035)], .0045, 'brass', 8, smooth=75, bake='V')
     sill_things(X, wy)
     # Curtain pole
     tube('pole', [(X + .115, WY0 - .52, WZ1 + .20), (X + .115, min(WY1 + .40, y - .03), WZ1 + .20)], .0135, 'brass', 16, bake='V')
@@ -456,13 +456,13 @@ def architecture():
     for i in range(n_):
         c = (X + .115, ry0 + i * .062, 0)
         pts = [(-.045, 0, .12), (-.050, 0, .22), (-.050, 0, .56), (-.030, 0, .635), (0, 0, .655), (.030, 0, .635), (.050, 0, .56), (.050, 0, .22), (.045, 0, .12), (0, 0, .10), (-.045, 0, .12)]
-        tone(tube('rad', curve(pts, 30), .0235, 'iron', 8, c, caps=False, bake='V'), worn)
-        tube('rad', [(0, 0, .11), (0, 0, .25), (0, 0, .45), (0, 0, .645)], .017, 'iron', 8, c, caps=False, bake='V')
+        tone(tube('rad', curve(pts, 30), .0235, 'iron', 8, c, caps=False, bake='V', smooth=60), worn)
+        tube('rad', [(0, 0, .11), (0, 0, .25), (0, 0, .45), (0, 0, .645)], .017, 'iron', 8, c, caps=False, bake='V', smooth=60)
     for z in (.135, .60):
         tube('radPipe', [(X + .115, ry0 - .03, z), (X + .115, ry0 + n_ * .062 - .03, z)], .019, 'iron', 10, bake='V')
     for e in (0, n_ - 1):
         for dx in (-.045, .045):
-            tube('radLeg', [(X + .115 + dx, ry0 + e * .062, .13), (X + .115 + dx * 1.15, ry0 + e * .062, .002)], .015, 'iron', 8, bake='V')
+            tube('radLeg', [(X + .115 + dx, ry0 + e * .062, .13), (X + .115 + dx * 1.15, ry0 + e * .062, .002)], .015, 'iron', 8, bake='V', smooth=60)
     # Plumbing: an angle valve with a turned hand wheel at one end, a capped lockshield at the other, both pipes into the skirting
     rx = X + .115
     ends_ = (ry0 - .030, ry0 + n_ * .062 - .030)
@@ -502,15 +502,15 @@ def fittings(x, y):
     """Small things a real room collects on its walls."""
     # Aerial cable tacked along the top of the back skirting, from behind the desk to the bedside
     r_ = random.Random(23)
-    zc, yc = .1445, y - .0060
+    zc, yc = .1405, y - .0131
     clips = [-.40 + i * .235 + r_.uniform(-.03, .03) for i in range(6)]
     pts = [(-.62, y - .012, .235), (-.56, yc - .003, .170)]
     for a, b in zip(clips, clips[1:]):
         pts += [(a, yc, zc), ((a + b) / 2, yc - .0035 - r_.uniform(0, .0015), zc + .0004)]
     pts += [(clips[-1], yc, zc), (clips[-1] + .07, yc - .003, .175), (clips[-1] + .10, y - .013, .240)]
-    tube('cable', curve(pts, 60), .0027, 'absLight', 6, bake='V')
+    tube('cable', curve(pts, 60), .0027, 'absLight', 6, smooth=75, bake='V')
     for a in clips:
-        tube('cableClip', [(a, yc + .004, zc + .0008)] + [(a, yc - .0042 * math.cos(t), zc + .0042 * math.sin(t)) for t in (2.2, 1.6, .9, .2, -.5)], .0011, 'absLight', 6, bake='V', tint='#f4efe4')
+        tube('cableClip', [(a, yc + .004, zc + .0008)] + [(a, yc - .0042 * math.cos(t), zc + .0042 * math.sin(t)) for t in (2.2, 1.6, .9, .2, -.5)], .0011, 'absLight', 6, smooth=75, bake='V', tint='#f4efe4')
         lathe('cableNail', [(0, .0012), (.0016, .0008), (.0017, 0)], 'steel', (a, yc + .0005, zc + .0052), 8, (math.pi / 2, 0, 0), bake='V')
     # Hit-and-miss air vent high on the back wall, painted in with the cornice
     vx, vz = 2.13, 2.37
@@ -523,7 +523,7 @@ def fittings(x, y):
         bar('ventSlat', (.204, .0014, .0135), (vx, y - .0050, vz - .054 + i * .018), 'joinery', .1, 0, 1, bake='V', rot=(-.55, 0, 0), tint='#ddd0b6')
     # Brass hooks and a loop of cord that hold the curtains back on bright days, left empty this evening
     for yb in (WY0 - .062 - .06, WY1 + .115):
-        tube('tieHook', curve([(-x, yb, 1.17), (-x + .030, yb, 1.168), (-x + .046, yb, 1.180), (-x + .050, yb, 1.202)], 12), .0032, 'brass', 8, bake='V')
+        tube('tieHook', curve([(-x, yb, 1.17), (-x + .030, yb, 1.168), (-x + .046, yb, 1.180), (-x + .050, yb, 1.202)], 12), .0032, 'brass', 8, smooth=75, bake='V')
 
 
 def sill_things(X, wy):
@@ -578,17 +578,24 @@ def sill_things(X, wy):
             q = (j + 1) % S; f = bm.faces.new((rows[i][j], rows[i][q], rows[i + 1][q], rows[i + 1][j]))
             for lp, (u, v) in zip(f.loops, ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))):
                 lp[l].uv = (u / T * .2, v / S * .06)
-    bm.faces.new(rows[-1])
+    # The mouth: a lip, then the hollow
+    e, c_ = rows[-1], sum((v.co for v in rows[-1]), Vector()) / S; dn = (c_ - sum((v.co for v in rows[-2]), Vector()) / S).normalized()
+    for f_, b_ in ((.86, .0006), (.70, -.0050)):
+        q_ = [bm.verts.new(c_ + (v.co - c_) * f_ + dn * b_) for v in rows[-1]]
+        for j in range(S):
+            bm.faces.new((e[j], e[(j + 1) % S], q_[(j + 1) % S], q_[j]))
+        e = q_
+    bm.faces.new(e); hollow = S * (T + 1) + S
     sh = make('whelk', bm, 'ceramicW', parent=m, uv=None, bake='V', smooth=60)
     q = sh.data.color_attributes['col'].data; cr, br = lin('#f3e2c6'), lin('#a96f48')
     for lp in sh.data.loops:
         v = lp.vertex_index; k = .5 + .5 * math.sin((v % S) * 1.9 + .6 * math.sin(v // S * .8)); k = k ** 3 * .8
-        q[lp.index].color = (*[a * (1 - k) + b_ * k for a, b_ in zip(cr, br)], 1)
+        q[lp.index].color = (*([.30, .13, .085] if v >= hollow else [a * (1 - k) + b_ * k for a, b_ in zip(cr, br)]), 1)
     for (dx, dy, s, rz, tint) in ((.030, .665, (.019, .014, .0060), .3, '#9a958b'), (.056, .690, (.013, .0105, .0052), 1.1, '#c9bda6')):
         bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=9, radius=1)
         for v in bm.verts:
             v.co = Vector((v.co.x * s[0] * (1 + .08 * v.co.y), v.co.y * s[1], v.co.z * s[2]))
-        make('pebble', bm, 'terracotta', (X + dx, WY0 + dy, top + s[2] - .0004), (0, 0, rz), bake='V', smooth=80, tint=tint)
+        make('pebble', bm, 'absLight', (X + dx, WY0 + dy, top + s[2] - .0004), (0, 0, rz), bake='V', smooth=80, tint=tint)
 
 
 def curtains():
@@ -625,14 +632,14 @@ def curtains():
             if j in (4, 7) or abs(z - foot - hem) < .0001:
                 dent = -.0009; shade_[j] = .74                                  # rows of stitching pull the cloth in
             elif z < foot + hem:
-                shade_[j] = .80; dent = .0010                                   # two layers let less sun through
+                shade_[j] = .90; dent = .0010                                   # two layers let less sun through
             elif j < 9:
-                shade_[j] = .84
-            shade_[j] *= .93 + .07 * np.clip(wave, -1, 1)                        # dust and wear inside the folds
+                shade_[j] = .92
+            shade_[j] *= .955 + .045 * np.clip(wave, -1, 1)                        # dust and wear inside the folds
             g[j, :, 0], g[j, :, 1] = X + .010 + x_ + dent, y_
             g[j, :, 2] = z + (.0035 * np.sin(6 * u + w2[3]) + .0025 * np.sin(17 * u)) * (z < .05) - .0045 * (j < 2) * np.abs(np.sin(np.pi * u * 8)) ** 3
         # The leading and trailing edges are turned back 22 mm and stitched
-        shade_[:, :6] *= .86; shade_[:, -6:] *= .86; shade_[:, 6] *= .80; shade_[:, -7] *= .80
+        shade_[:, :6] *= .93; shade_[:, -6:] *= .93; shade_[:, 6] *= .85; shade_[:, -7] *= .85
         bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0')
         V = [[bm.verts.new(p) for p in row] for row in g]
         vals = {}
@@ -669,7 +676,7 @@ def curtains():
             yy = y0 + (y1 - y0) * (.5 + ((q + .5) / 8 - .5) * .995)
             tilt = r_.uniform(-.16, .16)
             lathe('ring', [(.0210, -.0022), (.0232, -.0022), (.0243, 0), (.0232, .0022), (.0210, .0022), (.0199, 0)], 'brass', (X, yy, WZ1 + .1925), 20, (math.pi / 2, 0, tilt), closed=True, bake='V')
-            tube('ringHook', curve([(X, yy, WZ1 + .171), (X + .0035, yy, WZ1 + .163), (X, yy, WZ1 + .156), (X - .004, yy, WZ1 + .163)], 8), .0009, 'brass', 5, bake='V')
+            tube('ringHook', curve([(X, yy, WZ1 + .171), (X + .0035, yy, WZ1 + .163), (X, yy, WZ1 + .156), (X - .004, yy, WZ1 + .163)], 8), .0009, 'brass', 5, smooth=75, bake='V')
     solid('curtain', -W / 2, -W / 2 + .19, WY0 - .5, WY0 + .02, 0, 2.5)
 
 
@@ -703,10 +710,10 @@ def blinds():
     cx_ = X + .0315
     for i, (dy, L) in enumerate(((0, .86), (.011, .80))):
         p = [(cx_, WY0 + .155 + dy, WZ1 - .052), (cx_ + .0006, WY0 + .155 + dy * .7, WZ1 - .35), (cx_, WY0 + .155 + dy * (1 + .4 * i), WZ1 - .052 - L)]
-        tube('liftCord', curve(p, 9), .0011, 'cotton', 5, bake='V', sway=.004, swayTop=WZ1 - .06)
+        tube('liftCord', curve(p, 9), .0011, 'cotton', 5, smooth=75, bake='V', sway=.004, swayTop=WZ1 - .06)
         lathe('acorn', [(0, .0310), (.0024, .0300), (.0050, .0270), (.0046, .0235), (.0078, .0205), (.0088, .0140), (.0076, .0060), (.0036, .0008), (0, 0)], 'walnut', (cx_, WY0 + .155 + dy * (1 + .4 * i), WZ1 - .052 - L - .026), 16, bake='V', sway=.004, swayTop=WZ1 - .06)
     wx, wy_, wz = X + .0330, WY1 - .165, WZ1 - .058
-    tube('wandEye', curve([(X + .022, wy_, wz + .012), (wx - .002, wy_, wz + .012), (wx + .003, wy_, wz + .006), (wx, wy_, wz - .002), (wx - .004, wy_, wz + .003)], 12), .0011, 'brass', 6, bake='V')
+    tube('wandEye', curve([(X + .022, wy_, wz + .012), (wx - .002, wy_, wz + .012), (wx + .003, wy_, wz + .006), (wx, wy_, wz - .002), (wx - .004, wy_, wz + .003)], 12), .0011, 'brass', 6, smooth=75, bake='V')
     k = dict(bake='V', live='mvWand')
     tube('wandHook', curve([(wx, wy_, wz + .002), (wx + .003, wy_, wz - .005), (wx, wy_, wz - .014)], 6), .0011, 'brass', 6, **k)
     lathe('wandCap', [(0, 0), (.0040, -.0010), (.0050, -.0040), (.0050, -.0160), (.0046, -.0170)], 'brass', (wx, wy_, wz - .012), 12, **k)
@@ -1158,15 +1165,15 @@ def rug():
     u0, v0, u1, v1 = P['rug']
     TH = .0088
     # The folded corner: everything past a diagonal line rolls up and over
-    ca, fold, Rr = Vector((.62, -.785)).normalized(), 0, .017
-    corner = Vector((w / 2, -d / 2)); fold = ca.dot(corner) - .118
+    ca, fold, Rr = Vector((-.62, .785)).normalized(), 0, .017
+    corner = Vector((-w / 2, d / 2)); fold = ca.dot(corner) - .118
     def bend(x, y, z):
         """Where a point of the flat rug ends up. z is its height above the back."""
         q = Vector((x, y)); s = ca.dot(q) - fold
-        lift = .0021 * math.sin(x * 4.3 + 1) * math.sin(y * 3.7 + .4) + .0016 * math.sin(x * 9.1 + y * 5.2) + .0018
+        lift = .0012 * math.sin(x * 4.3 + 1) * math.sin(y * 3.7 + .4) + .0009 * math.sin(x * 9.1 + y * 5.2) + .0014
         e = min(w / 2 - abs(x), d / 2 - abs(y)); lift *= min(1, max(0, e) / .10) * .8 + .2
         # A long low ruck where chair and feet push it
-        lift += .0085 * math.exp(-((x + .52 - .10 * math.sin(y * 2.2)) / .040) ** 2) * math.exp(-((y - .47) / .30) ** 2)
+        lift += .0085 * math.exp(-((x + .30 - .10 * math.sin(y * 2.2)) / .040) ** 2) * math.exp(-((y - .47) / .30) ** 2)
         near = min(1, max(0, (s + .16) / .16)); lift += .004 * near * near
         if s <= 0:
             return Vector((x, y, lift + z))
@@ -1181,7 +1188,7 @@ def rug():
         m = [-L / 2 + .030 + (L - .060) * i / n for i in range(n + 1)]
         return a + m + [-q for q in reversed(a)]
     fine = lambda A, lo, hi, st: sorted(set([round(q, 5) for q in A] + ([round(lo + st * i, 5) for i in range(int((hi - lo) / st) + 1)])))
-    xs = [q for q in fine(axis(w, 56), w / 2 - .27, w / 2 - .034, .012)]; ys = [q for q in fine(axis(d, 38), -d / 2 + .034, -d / 2 + .24, .012)]
+    xs = [q for q in fine(axis(w, 56), -w / 2 + .034, -w / 2 + .27, .012)]; ys = [q for q in fine(axis(d, 38), d / 2 - .24, d / 2 - .034, .012)]
     thin = lambda A: [q for i, q in enumerate(A) if i == 0 or q - A[i - 1] > .0009]
     xs, ys = thin(xs), thin(ys)
     def height(x, y):

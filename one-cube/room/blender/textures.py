@@ -219,18 +219,18 @@ lay = noise(n, 420, 60, 212)                                       # overlapping
 bristle = .55 * noise(n, 210, 1.15, 213) + .45 * noise(n, 120, 2.6, 214) + .35 * noise(n, 300, 7, 215)
 grain = plank(n, n, (.7, .7), 2200, .05, .0046, .05, wander=.012)[1]       # the timber still telegraphs
 bump = smooth(.6, 1.2, np.abs(noise(n, 70, 40, 216)))
-spot = noise(n, 9, 4.6, 217) + .30 * noise(n, 1.3, 1.3, 218)
+spot = noise(n, 11, 6, 217) + .30 * noise(n, 1.3, 1.3, 218)
 chip = smooth(3.30, 3.42, spot)                                    # knocked to the undercoat
 deep = smooth(3.72, 3.84, spot)                                    # and to the wood
-fly = smooth(3.7, 4.1, noise(n, 1.7, 1.7, 219))
+fly = smooth(3.9, 4.3, noise(n, 1.7, 1.7, 219))
 rub = np.clip(noise(n, 130, 26, 220) - .4, 0, 1.6)
 h = .34 * bristle * (.6 + .4 * lay.clip(-1, 1)) + .30 * grain + .9 * noise(n, 40, 24, 221) * .5 - 2.4 * chip - 1.6 * deep
 c = np.array([1, 1, 1.]) * (.950 + .010 * bristle + .013 * noise(n, 190, 70, 222))[..., None]
 c = c * (1 - np.array([.012, .030, .062]) * (.5 + .5 * np.tanh(noise(n, 150, 90, 223)))[..., None])        # yellowed in patches
-c = c * (1 - .07 * rub * np.clip(bristle + .3, 0, 1.5) * .5)[..., None]                                       # grime held by the brush marks
+c = c * (1 - .035 * rub * np.clip(bristle + .3, 0, 1.5) * .6)[..., None]                                       # grime held by the brush marks
 c = c + (np.array([.80, .77, .70]) - c) * (chip * .8)[..., None]
 c = c + (np.array([.58, .45, .32]) - c) * deep[..., None]
-c = c * (1 - .55 * fly)[..., None]
+c = c * (1 - .40 * fly)[..., None]
 save('brush', c, h, .47 + .05 * noise(n, 120, 30, 224) + .03 * bristle + .25 * chip + .07 * rub, .40, 82)
 
 # --- linen: plain weave, 128 threads each way. Yarns swell and thin, and are spun from visible fibres
