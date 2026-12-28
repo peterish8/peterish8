@@ -131,7 +131,7 @@ def holed(name, w, h, hw, hh, t, mat, M, uv=None, hz=0, seg=32, rings=3, tint=No
         for lp in f.loops:
             c = lp.vert.co
             lp[l].uv = (uv[0] + (uv[2] - uv[0]) * (c.x / w + .5), uv[1] + (uv[3] - uv[1]) * (c.z / h + .5)) if uv else (c.x, c.z)
-    k.setdefault('bake', 'V')
+    bmesh.ops.dissolve_degenerate(bm, dist=1e-6, edges=bm.edges[:]); k.setdefault('bake', 'V')
     return make(name, bm, mat, parent=M, uv=None, tint=tint, **k)
 
 
@@ -173,6 +173,12 @@ class Garment:
     def __init__(self, name, at):
         self.co = cloth(name, 'co').astype(float) + np.array(at); self.uv = cloth(name, 'uv').astype(float)
         self.piece, self.tri = cloth(name, 'piece'), cloth(name, 'tri'); self.tp = self.piece[self.tri].max(1)
+        # The solver leaves a little jitter along the threads; ease it out, but hold the borders
+        E = np.sort(np.concatenate([self.tri[:, [0, 1]], self.tri[:, [1, 2]], self.tri[:, [2, 0]]]), 1); E, cnt = np.unique(E, axis=0, return_counts=True)
+        deg = np.bincount(E.ravel(), minlength=len(self.co))[:, None]; hold = np.zeros(len(self.co), bool); hold[E[cnt == 1].ravel()] = True
+        for _ in range(2):
+            t = np.stack([np.bincount(E[:, 0], self.co[E[:, 1], i], len(self.co)) + np.bincount(E[:, 1], self.co[E[:, 0], i], len(self.co)) for i in range(3)], 1) / np.maximum(deg, 1)
+            self.co = np.where(hold[:, None], self.co, self.co * .45 + t * .55)
         self.find = {}
         a, b, c = (self.co[self.tri[:, i]] for i in range(3)); self.fn = np.cross(b - a, c - a)
         if self.fn[self.tp == 1][:, 1].sum() < 0:      # the front looks into the room
@@ -229,7 +235,7 @@ class Garment:
         for a, b in zip(g, g[1:]):
             for i in range(nu + 2):
                 q = [a[i], a[i + 1], b[i + 1], b[i]]; f = bm.faces.new([x[0] for x in q])
-                for lp, x in zip(f.loops, q): lp[l].uv = x[1] * 2.6
+                for lp, x in zip(f.loops, q): lp[l].uv = x[1] * 3.4
         bm.normal_update(); mid = self.at(k, o + u * .5 + v * .5)[1]
         if sum(f.normal.dot(mid) * f.calc_area() for f in bm.faces) < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
         return make(name, bm, mat, uv=None, recalc=False, bake='V', smooth=70, **kw)
@@ -257,7 +263,7 @@ class Garment:
         for i, (a, b) in enumerate(zip(rows, rows[1:])):
             for j in range(6):
                 f = bm.faces.new((a[j], a[j + 1], b[j + 1], b[j]))
-                for lp, (x, y) in zip(f.loops, ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))): lp[l].uv = (x * .042, run[y] * 2.6)
+                for lp, (x, y) in zip(f.loops, ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))): lp[l].uv = (x * .054, run[y] * 3.4)
         bm.normal_update(); mid = self.at(k, P[0] + np.array(w) * .5)[1]
         if sum(f.normal.dot(mid) for f in list(bm.faces)[1:3]) < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
         make('hem', bm, mat, uv=None, recalc=False, bake='V', smooth=70, **kw)
@@ -267,12 +273,12 @@ def jacket(x, zpeg):
     from room import P
     G = Garment('jacket', (x, FRONT, zpeg - .056)); C, DK, CORD = '#b98a50', '#a87a43', '#5d3822'
     # Sun has taken the shoulders a shade paler, hands have darkened the pockets and the front edge
-    o = G.mesh('jacket', (0, 1, 2), 'cloth', weave=2.6, tint=C)
+    o = G.mesh('jacket', (0, 1, 2), 'cloth', weave=3.4, tint=C)
     n_ = lambda p, s: noise.noise(V3((p.x, p.y, p.z)) * s)
     recolour(o, lambda p, n: .90 + .10 * max(0, n.z) + .07 * n_(p, 9) + .05 * n_(p, 34))
     collar(G, CORD)
     # The back seen through the open front
-    G.lining(lambda k, a, b: b > .22 and abs(a) < (.17 if k == 0 else .085), 'cloth', weave=2.6, tint='#8d6c40')
+    G.lining(lambda k, a, b: b > .22 and abs(a) < (.17 if k == 0 else .085), 'cloth', weave=3.4, tint='#8d6c40')
     ST, TH = P['stitch'], '#94703f'
     for s, k in ((1, 1), (-1, 2)):
         m = lambda q: [(s * a, b) for a, b in q]
@@ -365,7 +371,7 @@ def cap(x, zpeg):
     from room import P
     k = dict(live='mvCap', bake='V'); C, B = '#b4512b', '#8f3d20'
     a, b, h = .080, .094, .112
-    A = T_(x, FRONT + .020, zpeg - .074) @ R_(math.radians(-6), 'X') @ R_(.05, 'Y') @ Matrix(((-1, 0, 0, 0), (0, 0, 1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))   # own axes: x side, y back of the cap (up), z crown top (out)
+    A = T_(x, FRONT + .0275, zpeg - .074) @ R_(math.radians(-6), 'X') @ R_(.05, 'Y') @ Matrix(((-1, 0, 0, 0), (0, 0, 1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))   # own axes: x side, y back of the cap (up), z crown top (out)
     def dome(t, q, off=0, plain=False):
         """t round from the back, q from the rim to the button."""
         e = q * math.pi / 2; r = math.cos(e) ** .82; s = math.sin(e) ** .92
@@ -417,7 +423,7 @@ def cap(x, zpeg):
     for (p, q), (r, s) in zip(zip(ring(gs[0]), ring(gs[0])[1:]), zip(ring(gs[1]), ring(gs[1])[1:])):
         try: bm.faces.new((p, r, s, q))
         except ValueError: pass
-    make('capBrim', bm, 'cloth', parent=A, uv=None, smooth=50, tint=C, **k)
+    bmesh.ops.dissolve_degenerate(bm, dist=1e-6, edges=bm.edges[:]); make('capBrim', bm, 'cloth', parent=A, uv=None, smooth=50, tint=C, **k)
     for v in (.30, .50, .70, .90):
         pts = [brim(.06 + .88 * i / 24, v, .0018) for i in range(25)]
         ribbon('capRow', pts, [(brim(.06 + .88 * i / 24, v + .06, .0018) - brim(.06 + .88 * i / 24, v - .02, .0018)).normalized() * .0022 for i in range(25)], 'print2', P['stitch'], 6, parent=A, tint='#a04a2a', **k)

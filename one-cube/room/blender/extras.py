@@ -251,7 +251,7 @@ def arcade(solid):
             lathe('sideBolt', [(0, .0036), (.0040, .0030), (.0072, .0012), (.0080, 0)], 'steel', (0, 0, 0), 14, parent=M @ Matrix.Translation((s * (w / 2 + .0001), y_, z_)) @ Matrix.Rotation(s * math.pi / 2, 4, 'Y'), bake='V')
     # Power: out of the back, along the skirting to the socket beside it
     ex = .505 - x0
-    tube('arcCord', curve([(w / 2 - .06, .012, .105), (w / 2 + .012, .010, .070), (w / 2 + .030, .034, .012), (w / 2 + .070, .070, .0046), (w / 2 + .120, .052, .0046), (w / 2 + .135, .030, .030), (ex + .012, .024, .105), (ex + .001, .042, .185), (ex, .046, .236)], 44), .0036, 'gloss', 8, parent=M, bake='V', tint='#17171a', smooth=80)
+    tube('arcCord', curve([(w / 2 - .06, .012, .105), (w / 2 + .012, .010, .070), (w / 2 + .030, .034, .012), (w / 2 + .070, .070, .0060), (w / 2 + .120, .052, .0060), (w / 2 + .135, .030, .030), (ex + .012, .024, .105), (ex + .001, .042, .185), (ex, .046, .236)], 44), .0036, 'gloss', 8, parent=M, bake='V', tint='#17171a', smooth=80)
     P_ = Matrix.Translation((.505, FRONT + .0165, .283))
     lathe('plug', [(0, .034), (.0120, .033), (.0150, .029), (.0175, .008), (.0185, 0), (0, 0)], 'black', (0, 0, 0), 22, parent=P_ @ Matrix.Rotation(-math.pi / 2, 4, 'X'), bake='V', tint='#ffffff'); tube('plugNeck', [(0, .022, -.008), (0, .0265, -.022), (0, .0285, -.034), (0, .0290, -.047)], lambda t: .0072 - .0030 * t, 'black', 9, parent=P_, bake='V')
     solid('arcade', x0 - w / 2, x0 + w / 2, FRONT, FRONT + .70, 0, 1.68)
