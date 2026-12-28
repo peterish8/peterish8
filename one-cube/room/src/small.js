@@ -14,7 +14,7 @@ export function makeSmall({ room, live, S, T, act, part, has, place, toy, tell, 
   phone()
   keyboard()
   speakers()
-  hanging('coat', 'mvCoat', { title: 'Work jacket', say: 'The jacket swings on its hook', fx: 'soft', hz: .85, kick: 1.5 })
+  hanging('coat', 'mvCoat', { title: 'Work jacket', say: 'The jacket swings on its hook', fx: 'soft', hz: .85, kick: 1.5, inset: [.13, .20] })
   hanging('tote', 'mvTote', { title: 'Tote bag', say: 'The bag swings and taps the wall', fx: 'soft', hz: .95, kick: 1.8 })
   waste()
   fronts()
@@ -64,7 +64,7 @@ export function makeSmall({ room, live, S, T, act, part, has, place, toy, tell, 
         if (t >= LAST) return still()
         const hum = !c.calm && (t < .5 || t > .75 && t < 1.25) ? 1 : 0
         place('mvPhone', { at: p.c, d: [.0005 * hum * Math.sin(t * 171), 0, .0004 * hum * Math.cos(t * 133)], q: qaxis(Y, .010 * hum * Math.sin(t * 153)) })
-        glow.value = 1.1 * Math.min(1, t * 8) * Math.min(1, (LAST - t) / .8)
+        glow.value = 5 * Math.min(1, t * 8) * Math.min(1, (LAST - t) / .8)
         light.visible = true
       }
     })
@@ -124,11 +124,13 @@ export function makeSmall({ room, live, S, T, act, part, has, place, toy, tell, 
   }
 
   // Cloth on a hook: it swings out from the wall and along it, and never goes through it
-  function hanging(name, tag, { title, say, fx, hz, kick }) {
+  function hanging(name, tag, { title, say, fx, hz, kick, inset = [0, 0] }) {
     if (!has(tag)) return
     const p = part(tag), hook = [p.c[0], p.max[1], p.max[2]], along = new Spring(0, hz, .13), away = new Spring(0, hz * 1.12, .16)
     let side = 1
+    // inset: the sleeves and shoulders reach behind their neighbours on the rack, which want to be picked too
     toy(name, [tag], {
+      box: { min: [p.min[0] + inset[0], p.min[1], p.min[2]], max: [p.max[0], p.max[1] - inset[1], p.max[2]] },
       title, group: 'Room', label: 'Give it a push', read: () => !along.still, busy: () => !along.still || !away.still, home: () => { for (const s of [along, away]) s.x = s.v = 0; place(tag) },
       use: c => { side = -side; if (!c.calm) { along.v = side * kick * .28; away.v = kick * .55 } return { fx, say } },
       step(dt, c) {

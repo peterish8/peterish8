@@ -1,3 +1,5 @@
+This prompt started the second build, which is finished. It is kept for the record only. The present state is in `HANDOFF-2026-12-28-one-cube-room-v2.md`.
+
 Copy everything below the line.
 
 ---

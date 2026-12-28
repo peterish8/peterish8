@@ -47,7 +47,7 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   const liveMat = (tag, body, u = {}, extra = {}) => live[tag] && put(tag, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VTX, fragmentShader: HEAD + body, uniforms: { ...shared, uUv: { value: live[tag].uv }, uL: L4(tag, DEF), ...u }, ...extra }), extra.transparent ? 5 : 0)
 
   // The tube
-  const T = { tScreen: { value: screen.rt.texture }, tText: { value: screen.overlay }, uOn: { value: 1 }, uTime: shared.uTime, uCalm: { value: 1 }, uEye: { value: 1 }, uRes: { value: new THREE.Vector2(screen.rt.width, screen.rt.height) } }
+  const T = { tScreen: { value: screen.rt.texture }, tText: { value: screen.overlay }, uOn: { value: 1 }, uTime: shared.uTime, uCalm: { value: 1 }, uEye: shared.uEye, uRes: { value: new THREE.Vector2(screen.rt.width, screen.rt.height) } }
   liveMat('crt', TUBE + `void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); vec2 w = fwidth(v); vec3 c = tube(v, max(w.x, w.y)) * step(.002, uOn);
     vec3 dead = vec3(.018, .022, .024) * here(); float f = fres(N, V); o = vec4(dead + c * (1. - f) + env(reflect(-V, N), .10) * f * .55, 1.); }`, { ...T, uL: { value: [[.5, .45, .4], [.2, .2, .2], [.2, .15, .1], [0, 0, 0]].map(a => new THREE.Vector3(...a)) } })
   const time = clock(canvas)

@@ -73,7 +73,7 @@ export function makePost(renderer, tier) {
           if (s0 < .7) {
             vec3 m = M * normalize(n + vec3(0., .75 * (1. - abs(n.y)), 0.)); float u = 0.;
             for (int j = 1; j < 5; j++) { float t = .022 * float(j * j); u += clamp((t - body(q + m * t, h, c_) + in_) / t, 0., 1.) / float(j + 1); }
-            shade *= 1. - .74 * uHalf[i].w * (1. - exp(-1.5 * u));
+            shade *= 1. - .86 * uHalf[i].w * (1. - exp(-2.1 * u));
           }
           if (s0 < .004) continue;
           float sun = max(dot(n, -SUNDIR), 0.); if (sun > .02) { sun = min(sun * 6., 1.) * sunAt(e, .03, 0.) * (1. - uClosed);

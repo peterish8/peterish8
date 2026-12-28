@@ -101,6 +101,7 @@ uniform float uDetail, uEnvLod;
 uniform vec4 uDesk, uFloorL, uGlobe[3], uSpot[NSPOT]; uniform vec3 uAim[NSPOT], uLampI[4], uLineA[NLINE + NHALO], uLineB[NLINE + NHALO]; // where the lamps are and how large; strength as baked of desk, bed, ceiling, floor
 uniform vec2 uGloss; // roughness of the coat, sheen of cloth
 uniform vec3 uPickLo, uPickHi, uPick; uniform float uMine; // the thing being looked at
+uniform float uEye;
 uniform vec3 uDusk; // what still comes in with the blinds down and the lamps off
 uniform vec4 uWall; uniform vec3 uWallAim; // the arm lamp over the bed: where, how bright, which way
 uniform vec3 uSunE, uSky; // the sun square on; one half of the window
@@ -174,6 +175,13 @@ void main(){
 #endif
   // Every lamp keeps its own brightness and shares one colour of bounced light
   vec3 day = mix(A, Bk, uMix.x), lamp = H * (dot(P, uOnP) + dot(Q, uOnQ) + (dot(P, vec3(.3, .9, 1.6)) + dot(Q, vec3(1., .30, .15))) * uDusk) /* mostly by way of the ceiling: the hidden strips would look as if they were on */, scr = uTube * D.x * uMix.z + uArc * D.y;
+#ifdef SHADE
+  // A lit linen drum: brightest level with the bulb and where you look straight at the cloth, amber towards its edges. As baked it is
+  // so much brighter than the room that every thread of it would burn out, so it is painted at the strength the film can hold
+  float near_ = vP.y - uFloorL.y, core = exp(-near_ * near_ / .0055) * pow(clamp(abs(dot(Ng, V)), 0., 1.), .8);
+  vec3 linen = tc.rgb * mix(vec3(1., .31, .07), vec3(1., .53, .20), core) * (.85 + 3.1 * core) * min(uOnQ.x, 1.) / uEye;
+  lamp -= H * Q.x * uOnQ.x;
+#endif
 #ifdef CHEAP
   // What the floor mirrors: colour and light only, and how high it is, so the reflection can blur with distance
   outColor = vec4(alb * (day + lamp + scr) * (1. - .45 * uMat.w) + uGlow * alb, vP.y);
@@ -302,6 +310,9 @@ void main(){
   c = c * (1. - fc) + top * fc + min(hotc * uMat.y, vec3(24.));
 #endif
   c += uGlow * alb;
+#ifdef SHADE
+  c += linen;
+#endif
   if (uPick.x > 0.) {
     // What you are looking at: a little lift, more at its edges, as if you had leaned towards it
     vec3 e = min(vec3(.015), (uPickHi - uPickLo) * .2), q = smoothstep(vec3(0.), e, vP - uPickLo) * smoothstep(vec3(0.), e, uPickHi - vP);

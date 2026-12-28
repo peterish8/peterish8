@@ -96,6 +96,7 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
     uClosed: { value: 0 }, uTime: { value: 0 }, uSway: { value: 1 }, uMix: { value: new THREE.Vector3(0, 1, 1) },
     tEnv: { value: null }, uEnvLod: { value: 5 }, uProbe: { value: V3(PROBE) }, uBoxLo: { value: new THREE.Vector3(-W / 2 - .02, 0, -D / 2) }, uBoxHi: { value: new THREE.Vector3(W / 2, H, D / 2) },
     uRef: { value: new THREE.Vector3(1, 1, 1) },
+    uEye: { value: 1 }, // how far the eye has opened (engine.js)
     uDusk: { value: new THREE.Vector3() }, uWall: { value: new THREE.Vector4(...WALL_LAMP.bulb, 0) }, uWallAim: { value: V3(WALL_LAMP.aim).normalize() },
     uSunE: { value: V3(SUN_E) }, uSky: { value: V3(GLOW).multiplyScalar(1.36 * 1.94 / 2 * .67) }, uLampI: { value: Object.values(POINT).map(([w, c]) => V3(c).multiplyScalar(w / (4 * Math.PI))) },
     uDesk: { value: new THREE.Vector4(...lit.desk, POINT.desk[2]) }, uFloorL: { value: new THREE.Vector4(...lit.floor, POINT.floor[2]) }, uGlobe: { value: fill4(lit.globes, 3) }, uSpot: { value: fill4(lit.spots.map(p => [...p.slice(0, 3), POINT.ceiling[2]]), many) }, uAim: { value: fill3(lit.spots.map(p => V3(p.slice(3)).normalize().toArray()), many) },
@@ -130,7 +131,7 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
   const shiny = n => !!MATS[n]?.mirror || n === 'floor'
   for (const g of meta.groups) {
     const m = MATS[g.mat], ph = meta.ph[g.mat], tag = g.kind.length > 2 ? g.kind.slice(2) : '', atlas = g.kind === 'A' || g.kind === 'B'
-    const def = { ...base, ATLAS: atlas, SLAT: g.kind === 'S', STICKER: tag === 'sticker', MOVE: tag.startsWith('mv') }
+    const def = { ...base, ATLAS: atlas, SLAT: g.kind === 'S', STICKER: tag === 'sticker', SHADE: tag === 'shade', MOVE: tag.startsWith('mv') }
     const uv = new THREE.Vector4(g.uvs[0], g.uvs[1], g.uvo[0], g.uvo[1])
     let own
     if (ph) {
@@ -227,8 +228,8 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
   function relight(force) {
     const m = shared.uMix.value, gain = S.lamps * (1 + .5 * S.closed), w = LAMPS.map(k => gain * S.on[k]), part = LAMPS.reduce((n, k, i) => n + meta.share[i] * S.on[k], 0), R = meta.ref
     m.set(S.closed, gain * part, S.screen * (1 + S.closed)); shared.uClosed.value = S.closed; shared.uWall.value.w = S.lamps * S.on.wall
-    // With the blinds down and every lamp off a little of the street still finds its way in: it shows the shapes, by the light the lamps would reach
-    const dark = Math.max(0, 1 - m.y * 4) * S.closed; shared.uDusk.value.set(...DUSK).multiplyScalar(dark); shared.uOnP.value.set(w[0], w[1], w[2]); shared.uOnQ.value.set(w[3], w[4], w[5])
+    // With every lamp off a little of the street still finds its way in, more to the point once the blinds are down: it shows the shapes, by the light the lamps would reach
+    const dark = Math.max(0, 1 - m.y * 4) * (.3 + .7 * S.closed); shared.uDusk.value.set(...DUSK).multiplyScalar(dark); shared.uOnP.value.set(w[0], w[1], w[2]); shared.uOnQ.value.set(w[3], w[4], w[5])
     shared.uRef.value.setScalar(R[0] + (R[1] - R[0]) * S.closed + R[2] * m.y + R[3] * m.z)
     if (!force && envAt.every((x, i) => Math.abs(x - m.getComponent(i)) < .004)) return
     // Filtering reflections is the dearest step, so while a switch is moving it runs every fifth frame, then once it settles
