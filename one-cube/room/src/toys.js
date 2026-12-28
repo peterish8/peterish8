@@ -225,14 +225,32 @@ export function makeToys({ canvas, room, live, liveMat, art, meta, S, T }) {
   const aOn = U(1)
   liveMat(
     'arcade',
-    `uniform sampler2D t; uniform float uOn, uEye; void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); vec2 w = fwidth(v); vec3 c = texture(t, vec2(v.x, 1. - v.y)).rgb; float fine = clamp(1.5 - max(w.x, w.y) * 330., 0., 1.);
-    c *= mix(1., .78 + .32 * sin(v.y * 216. * 6.2832), fine * .6); vec2 e = min(v, 1. - v) * vec2(4., 3.); c *= smoothstep(-.02, .12, min(e.x, e.y)); float f = fres(N, V);
-    o = vec4(c * 1.55 * uOn / uEye * (1. - f) + vec3(.012, .014, .016) * here() + env(reflect(-V, N), .12) * f * .6, 1.); }`,
+    `uniform sampler2D t;
+      uniform float uOn, uEye;
+      void main(){
+        vec3 N = normalize(vN), V = normalize(cameraPosition - vP);
+        vec2 w = fwidth(v);
+        vec3 c = texture(t, vec2(v.x, 1. - v.y)).rgb;
+        float fine = clamp(1.5 - max(w.x, w.y) * 330., 0., 1.);
+    c *= mix(1., .78 + .32 * sin(v.y * 216. * 6.2832), fine * .6);
+    vec2 e = min(v, 1. - v) * vec2(4., 3.);
+    c *= smoothstep(-.02, .12, min(e.x, e.y));
+    float f = fres(N, V);
+    o = vec4(c * 1.55 * uOn / uEye * (1. - f) + vec3(.012, .014, .016) * here() + env(reflect(-V, N), .12) * f * .6, 1.);
+    }`,
     { t: U(tex), uOn: aOn, uEye: T.uEye }
   )
   liveMat(
     'marquee',
-    'uniform sampler2D t; uniform float uOn, uEye; void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); vec3 c = texture(t, vec2(v.x, 1. - v.y)).rgb; o = vec4(c * (here() * .5 + (1.25 + .25 * sin(vP.x * 5.)) * uOn / uEye) + env(reflect(-V, N), .1) * fres(N, V) * .5, 1.); }',
+    `
+      uniform sampler2D t;
+      uniform float uOn, uEye;
+      void main(){
+        vec3 N = normalize(vN), V = normalize(cameraPosition - vP);
+        vec3 c = texture(t, vec2(v.x, 1. - v.y)).rgb;
+        o = vec4(c * (here() * .5 + (1.25 + .25 * sin(vP.x * 5.)) * uOn / uEye) + env(reflect(-V, N), .1) * fres(N, V) * .5, 1.);
+      }
+    `,
     { t: U(room.tex.prints2), uOn: aOn, uEye: T.uEye }
   )
 
@@ -264,7 +282,14 @@ export function makeToys({ canvas, room, live, liveMat, art, meta, S, T }) {
   lcd(0)
   liveMat(
     'timer',
-    'uniform sampler2D t; uniform float uEye; void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); o = vec4(texture(t, vec2(v.x, 1. - v.y)).rgb * 1.3 / uEye + env(reflect(-V, N), .12) * fres(N, V) * .5, 1.); }',
+    `
+      uniform sampler2D t;
+      uniform float uEye;
+      void main(){
+        vec3 N = normalize(vN), V = normalize(cameraPosition - vP);
+        o = vec4(texture(t, vec2(v.x, 1. - v.y)).rgb * 1.3 / uEye + env(reflect(-V, N), .12) * fres(N, V) * .5, 1.);
+      }
+    `,
     { t: U(ttex), uEye: T.uEye }
   )
 
@@ -347,8 +372,19 @@ export function makeToys({ canvas, room, live, liveMat, art, meta, S, T }) {
   drawCard(0)
   liveMat(
     'card',
-    `uniform sampler2D t, b; uniform vec4 uBack; uniform float uFlip, uFace; void main(){ float w = abs(uFlip * 2. - 1.); vec2 p = vec2((v.x - .5) / max(w, .02) + .5, v.y); if (p.x < 0. || p.x > 1.) discard; bool up = uFlip > .5 == uFace > .5;
-    vec2 e = min(p, 1. - p) * vec2(63., 88.); if (length(max(vec2(4.) - e, 0.)) > 4.) discard; vec3 c = up ? texture(t, vec2(p.x, 1. - p.y)).rgb : texture(b, vec2(uBack.x + (uBack.z - uBack.x) * p.x, 1. - uBack.y - (uBack.w - uBack.y) * p.y)).rgb; o = vec4(c * here() * (.75 + .25 * w), 1.); }`,
+    `uniform sampler2D t, b;
+      uniform vec4 uBack;
+      uniform float uFlip, uFace;
+      void main(){
+        float w = abs(uFlip * 2. - 1.);
+        vec2 p = vec2((v.x - .5) / max(w, .02) + .5, v.y);
+        if (p.x < 0. || p.x > 1.) discard;
+        bool up = uFlip > .5 == uFace > .5;
+    vec2 e = min(p, 1. - p) * vec2(63., 88.);
+    if (length(max(vec2(4.) - e, 0.)) > 4.) discard;
+    vec3 c = up ? texture(t, vec2(p.x, 1. - p.y)).rgb : texture(b, vec2(uBack.x + (uBack.z - uBack.x) * p.x, 1. - uBack.y - (uBack.w - uBack.y) * p.y)).rgb;
+    o = vec4(c * here() * (.75 + .25 * w), 1.);
+    }`,
     { t: U(ctex), b: U(room.tex.prints2), uBack: U(new THREE.Vector4(...BACK)), uFlip: flip, uFace: face }
   )
 

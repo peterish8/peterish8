@@ -68,10 +68,27 @@ export function makeSmall({ room, live, S, T, act, part, has, place, toy, tell, 
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         uniforms: { k: glow, uEye: T.uEye },
-        vertexShader:
-          'precision highp float; in vec3 position; uniform mat4 modelMatrix, viewMatrix, projectionMatrix; out vec2 v; void main(){ v = position.xy * 2.; gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.); }',
-        fragmentShader:
-          'precision highp float; in vec2 v; out vec4 o; uniform float k, uEye; void main(){ vec2 q = max(abs(v) - vec2(.42, .56), 0.) / vec2(.58, .44); float f = max(0., 1. - length(q)); o = vec4(vec3(.55, .78, 1.) * k * f * f * f / uEye, 0.); }'
+        vertexShader: `
+            precision highp float;
+            in vec3 position;
+            uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
+            out vec2 v;
+            void main(){
+              v = position.xy * 2.;
+              gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.);
+            }
+          `,
+        fragmentShader: `
+            precision highp float;
+            in vec2 v;
+            out vec4 o;
+            uniform float k, uEye;
+            void main(){
+              vec2 q = max(abs(v) - vec2(.42, .56), 0.) / vec2(.58, .44);
+              float f = max(0., 1. - length(q));
+              o = vec4(vec3(.55, .78, 1.) * k * f * f * f / uEye, 0.);
+            }
+          `
       })
     )
     light.name = 'phoneLight'

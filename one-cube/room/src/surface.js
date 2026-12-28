@@ -4,7 +4,8 @@ import * as THREE from 'three'
 import { WINDOW, SUN } from './layout.js'
 
 export const LIGHT = /* glsl */ `
-uniform float uK, uRange; uniform vec2 uFaint; // faint light is stored brighter: lamps and screens .x, blinds down .y
+uniform float uK, uRange;
+uniform vec2 uFaint; // faint light is stored brighter: lamps and screens .x, blinds down .y
 vec3 dec(vec3 v){ return (exp2(v * log2(1. + uRange * uK)) - 1.) / uK; }
 float dec1(float v){ return (exp2(v * log2(1. + uRange * uK)) - 1.) / uK; }
 `
@@ -28,7 +29,9 @@ float sunAt(vec3 p, float e, float closed){
 `
 // For a live piece whose geometry carries baked light (attribute ls): baked() is all the light on this corner, as the switches are now
 export const BAKED = /* glsl */ `in vec4 la, lb, lc, ls, lt; uniform vec3 uOnP, uOnQ, uTube, uArc, uMix, uDusk; ${LIGHT}
-vec3 baked(){ return mix(dec(la.rgb), dec(lb.rgb) * uFaint.y, uMix.x) + uFaint.x * (lc.rgb * lc.rgb * 4. * (dot(dec(ls.rgb), uOnP) + dot(dec(lt.rgb), uOnQ) + (dot(dec(ls.rgb), vec3(.3, .9, 1.6)) + dot(dec(lt.rgb), vec3(1., .30, .15))) * uDusk) + uTube * dec1(lb.a) * uMix.z + uArc * dec1(lc.a)); }
+vec3 baked(){
+  return mix(dec(la.rgb), dec(lb.rgb) * uFaint.y, uMix.x) + uFaint.x * (lc.rgb * lc.rgb * 4. * (dot(dec(ls.rgb), uOnP) + dot(dec(lt.rgb), uOnQ) + (dot(dec(ls.rgb), vec3(.3, .9, 1.6)) + dot(dec(lt.rgb), vec3(1., .30, .15))) * uDusk) + uTube * dec1(lb.a) * uMix.z + uArc * dec1(lc.a));
+}
 `
 const VERT = /* glsl */ `
 precision highp float; precision highp int;
@@ -73,7 +76,12 @@ void main(){
 #else
   float sw = la.a * .02 * uSway;
   p += sw * vec3(sin(uTime * .9 + p.z * 5. + p.y * 1.3), 0., .8 * sin(uTime * .7 + p.x * 6. + p.y * 1.7));
-  vA = dec(la.rgb); vB = dec(lb.rgb) * uFaint.y; vD = vec2(dec1(lb.a), dec1(lc.a)) * uFaint.x; vH = lc.rgb * lc.rgb * 4.; vPq = dec(ls.rgb) * uFaint.x; vQq = dec(lt.rgb) * uFaint.x;
+  vA = dec(la.rgb);
+  vB = dec(lb.rgb) * uFaint.y;
+  vD = vec2(dec1(lb.a), dec1(lc.a)) * uFaint.x;
+  vH = lc.rgb * lc.rgb * 4.;
+  vPq = dec(ls.rgb) * uFaint.x;
+  vQq = dec(lt.rgb) * uFaint.x;
 #endif
 #ifdef MOVE
   vec3 nn = n * n, r0 = nn.x * (n.x > 0. ? uAmb0[0] : uAmb0[1]) + nn.y * (n.y > 0. ? uAmb0[2] : uAmb0[3]) + nn.z * (n.z > 0. ? uAmb0[4] : uAmb0[5]);
@@ -101,7 +109,8 @@ uniform vec4 uMat; // rough, coat, relief, metal
 uniform float uBias; // pictures are read a little sharper than the pixel grid asks for
 uniform vec3 uMix; // blind closed, lamps, screen
 uniform float uDetail, uEnvLod;
-uniform vec4 uDesk, uFloorL, uGlobe[3], uSpot[NSPOT]; uniform vec3 uAim[NSPOT], uLampI[4], uLineA[NLINE + NHALO], uLineB[NLINE + NHALO]; // where the lamps are and how large; strength as baked of desk, bed, ceiling, floor
+uniform vec4 uDesk, uFloorL, uGlobe[3], uSpot[NSPOT];
+uniform vec3 uAim[NSPOT], uLampI[4], uLineA[NLINE + NHALO], uLineB[NLINE + NHALO]; // where the lamps are and how large; strength as baked of desk, bed, ceiling, floor
 uniform vec2 uGloss; // roughness of the coat, sheen of cloth
 uniform vec3 uPickLo, uPickHi, uPick; uniform float uMine; // the thing being looked at
 uniform float uEye;
@@ -109,7 +118,9 @@ uniform vec3 uDusk; // what still comes in with the blinds down and the lamps of
 uniform vec4 uWall; uniform vec3 uWallAim; // the arm lamp over the bed: where, how bright, which way
 uniform vec3 uSunE, uSky; // the sun square on; one half of the window
 #ifdef FLOOR
-uniform sampler2D tMirror; uniform mat4 uMirrorVP; uniform vec2 uMirror; // strength, pixels per unit of angle
+uniform sampler2D tMirror;
+uniform mat4 uMirrorVP;
+uniform vec2 uMirror; // strength, pixels per unit of angle
 #endif
 out vec4 outColor;
 ${LIGHT}
@@ -126,10 +137,21 @@ vec3 env(vec3 R, vec3 N, float r){
 }
 vec4 toward(vec3 p){ vec3 l = p - vP; float d2 = dot(l, l); return vec4(l * inversesqrt(d2), d2); }
 // How much of a spot goes this way: a tight beam inside a wide faint one, as blender/light.py makes them
-float cone(vec3 L, vec3 aim){ float c = -dot(L, aim); return (110. * smoothstep(.9272, 1., c) + 44. * smoothstep(.5736, 1., c)) / 154.; }
+float cone(vec3 L, vec3 aim){
+  float c = -dot(L, aim);
+  return (110. * smoothstep(.9272, 1., c) + 44. * smoothstep(.5736, 1., c)) / 154.;
+}
 vec3 line(int from, int n){
   vec3 best = vec3(0.); float near = 1e9;
-  for (int i = from; i < from + n; i++) { vec3 a = uLineA[i] - vP, b = uLineB[i] - uLineA[i]; vec3 l = a + b * clamp(-dot(a, b) / dot(b, b), 0., 1.); float d = dot(l, l); if (d < near) { near = d; best = l; } }
+  for (int i = from; i < from + n; i++) {
+    vec3 a = uLineA[i] - vP, b = uLineB[i] - uLineA[i];
+    vec3 l = a + b * clamp(-dot(a, b) / dot(b, b), 0., 1.);
+    float d = dot(l, l);
+    if (d < near) {
+      near = d;
+      best = l;
+    }
+  }
   return best * inversesqrt(near + 1e-6);
 }
 vec2 ab(float r, float nv){
@@ -139,7 +161,10 @@ vec2 ab(float r, float nv){
 }
 // GGX highlight of a small light of angular size s
 float glint(vec3 N, vec3 V, vec3 L, float r, float s, float nv, out float vh){
-  float a = min(r * r + s, 1.), a2 = a * a, nl = clamp(dot(N, L), 0., 1.); vec3 H = normalize(V + L); float nh = clamp(dot(N, H), 0., 1.); vh = clamp(dot(V, H), 0., 1.);
+  float a = min(r * r + s, 1.), a2 = a * a, nl = clamp(dot(N, L), 0., 1.);
+  vec3 H = normalize(V + L);
+  float nh = clamp(dot(N, H), 0., 1.);
+  vh = clamp(dot(V, H), 0., 1.);
   float d = (nh * a2 - nh) * nh + 1.; float n = r * r / a; // a light with size spreads the same energy
   return nl * n * n * a2 / (3.14159 * d * d) * .5 / max(mix(2. * nl * nv, nl + nv, a), .02);
 }
@@ -147,12 +172,17 @@ float glint(vec3 N, vec3 V, vec3 L, float r, float s, float nv, out float vh){
 // The lobe of the varnish, sampled by tilting the surface: so it is long towards you and narrow across, as on a real floor.
 // Things that touch the floor stay sharp where they touch and dissolve with height
 vec3 mirror(vec3 V, vec3 N, float a, int n, vec3 other){
-  vec4 q = uMirrorVP * vec4(vP, 1.); float h = textureLod(tMirror, q.xy / q.w * .5 + .5, 3.).a, far = min(h, 2.6) / max(V.y, .10) + .01;
-  float lod = clamp(log2(max(a * far / (far + distance(cameraPosition, vP)) * uMirror.y * (n > 4 ? 1.1 : 1.6), 1.)), 0., 6.); vec3 c = vec3(0.);
+  vec4 q = uMirrorVP * vec4(vP, 1.);
+  float h = textureLod(tMirror, q.xy / q.w * .5 + .5, 3.).a, far = min(h, 2.6) / max(V.y, .10) + .01;
+  float lod = clamp(log2(max(a * far / (far + distance(cameraPosition, vP)) * uMirror.y * (n > 4 ? 1.1 : 1.6), 1.)), 0., 6.);
+  vec3 c = vec3(0.);
   for (int i = 0; i < n; i++) {
     float u = (float(i) + .5) / float(n), t = a * sqrt(u / (1.06 - u)), f = float(i) * 2.39996 + .6;
-    vec3 R = reflect(-V, normalize(N + vec3(cos(f), 0., sin(f)) * t)); R.y = max(R.y, .03); q = uMirrorVP * vec4(vP + R * min(far * max(V.y, .10) / R.y, 6.), 1.);
-    vec2 p = q.xy / q.w * .5 + .5, e = min(p, 1. - p); c += mix(other, textureLod(tMirror, p, lod).rgb, smoothstep(-.01, .03, min(e.x, e.y)));
+    vec3 R = reflect(-V, normalize(N + vec3(cos(f), 0., sin(f)) * t));
+    R.y = max(R.y, .03);
+    q = uMirrorVP * vec4(vP + R * min(far * max(V.y, .10) / R.y, 6.), 1.);
+    vec2 p = q.xy / q.w * .5 + .5, e = min(p, 1. - p);
+    c += mix(other, textureLod(tMirror, p, lod).rgb, smoothstep(-.01, .03, min(e.x, e.y)));
   }
   return mix(other, c / float(n), uMirror.x);
 }
@@ -171,7 +201,8 @@ void main(){
 #endif
   vec3 alb = tc.rgb * uTint * vCol.rgb;
 #ifdef ATLAS
-  vec3 A = dec(texture(lA, vL).rgb), Bk = dec(texture(lB, vL).rgb) * uFaint.y, P = dec(texture(lP, vL).rgb) * uFaint.x, Q = dec(texture(lQ, vL).rgb) * uFaint.x, H = texture(lH, vL).rgb; vec2 D = dec(texture(lD, vL).rgb).xy * uFaint.x;
+  vec3 A = dec(texture(lA, vL).rgb), Bk = dec(texture(lB, vL).rgb) * uFaint.y, P = dec(texture(lP, vL).rgb) * uFaint.x, Q = dec(texture(lQ, vL).rgb) * uFaint.x, H = texture(lH, vL).rgb;
+  vec2 D = dec(texture(lD, vL).rgb).xy * uFaint.x;
   H *= H * 4.;
 #else
   vec3 A = vA, Bk = vB, P = vPq, Q = vQq, H = vH; vec2 D = vD;
@@ -220,7 +251,13 @@ void main(){
   vec3 w = vec3(-2.5, clamp(vP.y, 1., 2.2), clamp(vP.z, -1.5, .2));
   vec3 Ld = normalize(mix(normalize(w - vP), -SUNDIR, clamp(sunny * 1.2, 0., 1.)));
   vec3 pl = P * uOnP, ql = Q * uOnQ, down = vec3(0., 1e-3, 0.), Ls = toward(uDesk.xyz).xyz * pl.x + toward(uGlobe[0].xyz).xyz * pl.y + toward(uFloorL.xyz).xyz * ql.x;
-  if (pl.z > 0.) { for (int i = 0; i < NSPOT; i++) { vec4 l = toward(uSpot[i].xyz); down += l.xyz * cone(l.xyz, uAim[i]) / l.w; } Ls += normalize(down) * pl.z; }
+  if (pl.z > 0.) {
+    for (int i = 0; i < NSPOT; i++) {
+      vec4 l = toward(uSpot[i].xyz);
+      down += l.xyz * cone(l.xyz, uAim[i]) / l.w;
+    }
+    Ls += normalize(down) * pl.z;
+  }
   // LED lines light a surface from the nearest point of the nearest line; only worth finding close to one
   if (ql.y > .2 * (pl.x + pl.y + pl.z + ql.x)) Ls += line(0, NLINE) * ql.y;
   if (ql.z > .2 * (pl.x + pl.y + pl.z + ql.x)) Ls += line(NLINE, NHALO) * ql.z;
@@ -232,7 +269,9 @@ void main(){
 #ifdef MOVE
   // Away from where it was baked: the light of the place it is in now, and the sun if it is in the beam
   vec3 nn = N * N, now = nn.x * (N.x > 0. ? uAmb[0] : uAmb[1]) + nn.y * (N.y > 0. ? uAmb[2] : uAmb[3]) + nn.z * (N.z > 0. ? uAmb[4] : uAmb[5]);
-  float beam = sunAt(vP, .03, uMix.x); E = mix(E, now * vSelf + uSunE * .3183 * max(dot(N, -SUNDIR), 0.) * beam, uAway); sunny = mix(sunny, beam, uAway);
+  float beam = sunAt(vP, .03, uMix.x);
+  E = mix(E, now * vSelf + uSunE * .3183 * max(dot(N, -SUNDIR), 0.) * beam, uAway);
+  sunny = mix(sunny, beam, uAway);
 #endif
   // The arm lamp over the bed is not in the bake, so it lights things directly: a soft cone that fades with distance
   if (uWall.w > .001) {
@@ -275,12 +314,15 @@ void main(){
   // Rough things pick up the window over a wide angle, most of all where its light only grazes them. The filtered panorama misses that
   float broad = smoothstep(.40, .85, rough) * (1. - uMix.x);
   if (broad > 0.) for (int i = -1; i < 2; i += 2) {
-    vec3 l = vec3(-2.5, 1.62, -.65 + float(i) * .42) - vP; float d2 = dot(l, l) + .25; l *= inversesqrt(dot(l, l));
+    vec3 l = vec3(-2.5, 1.62, -.65 + float(i) * .42) - vP;
+    float d2 = dot(l, l) + .25;
+    l *= inversesqrt(dot(l, l));
     hot += uSky * max(-l.x, 0.) / d2 * glint(Nr, V, l, rough, .10, nv, vh) * (F0 + (1. - F0) * pow(1. - vh, 5.)) * broad * occ * occ;
   }
 #endif
   {
-    float g = glint(N, V, -SUNDIR, rough, .010, nv, vh) * sunny; hot += uSunE * g * (F0 + (1. - F0) * pow(1. - vh, 5.));
+    float g = glint(N, V, -SUNDIR, rough, .010, nv, vh) * sunny;
+    hot += uSunE * g * (F0 + (1. - F0) * pow(1. - vh, 5.));
   }
 #ifndef FABRIC
   #ifdef COAT
@@ -288,9 +330,30 @@ void main(){
   #endif
   #ifndef LOW
   for (int i = 0; i < 2 + NGLOBE + NSPOT; i++) {
-    int s = i - 2 - NGLOBE; vec4 l = i == 0 ? uDesk : i == 1 ? uFloorL : s < 0 ? uGlobe[i - 2] : uSpot[s], to = toward(l.xyz); float on, got; vec3 I;
-    if (i == 0) { on = uOnP.x; got = P.x; I = uLampI[0]; } else if (i == 1) { on = uOnQ.x; got = Q.x; I = uLampI[3]; }
-    else if (s < 0) { on = uOnP.y; got = P.y; I = uLampI[1]; } else { on = uOnP.z * cone(to.xyz, uAim[s]); got = P.z; I = uLampI[2]; }
+    int s = i - 2 - NGLOBE;
+    vec4 l = i == 0 ? uDesk : i == 1 ? uFloorL : s < 0 ? uGlobe[i - 2] : uSpot[s], to = toward(l.xyz);
+    float on, got;
+    vec3 I;
+    if (i == 0) {
+      on = uOnP.x;
+      got = P.x;
+      I = uLampI[0];
+    }
+    else if (i == 1) {
+      on = uOnQ.x;
+      got = Q.x;
+      I = uLampI[3];
+    }
+    else if (s < 0) {
+      on = uOnP.y;
+      got = P.y;
+      I = uLampI[1];
+    }
+    else {
+      on = uOnP.z * cone(to.xyz, uAim[s]);
+      got = P.z;
+      I = uLampI[2];
+    }
     if (on < .01 || dot(Ng, to.xyz) < 0.) continue;
     float vis = smoothstep(.2, .8, got * 3.14159 * to.w / (lum(I) * min(on, 1.) * max(dot(Ng, to.xyz), .04)));
     #ifdef MOVE

@@ -522,8 +522,19 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
       glslVersion: THREE.GLSL3,
       side: THREE.DoubleSide,
       uniforms: { ...out, t: { value: tex.city } },
-      vertexShader:
-        'precision highp float; in vec3 position; in vec2 uv; uniform mat4 viewMatrix, projectionMatrix; out vec2 v; out vec3 vP; void main(){ vP = position; v = vec2(uv.x, 1. - uv.y); gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }',
+      vertexShader: `
+          precision highp float;
+          in vec3 position;
+          in vec2 uv;
+          uniform mat4 viewMatrix, projectionMatrix;
+          out vec2 v;
+          out vec3 vP;
+          void main(){
+            vP = position;
+            v = vec2(uv.x, 1. - uv.y);
+            gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.);
+          }
+        `,
       fragmentShader: `precision highp float; in vec2 v; in vec3 vP; uniform sampler2D t; out vec4 o; ${THROUGH} void main(){ o = vec4(shine(dec(texture(t, v).rgb), vP - cameraPosition), 2.5); }`
     })
   )
@@ -537,8 +548,17 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
       glslVersion: THREE.GLSL3,
       depthWrite: false,
       uniforms: { ...out, t: { value: tex.sky }, uInv: { value: new THREE.Matrix4() } },
-      vertexShader:
-        'precision highp float; in vec3 position; uniform mat4 uInv; out vec3 d; void main(){ gl_Position = vec4(position.xy, 1., 1.); vec4 q = uInv * vec4(position.xy, 1., 1.); d = q.xyz / q.w; }',
+      vertexShader: `
+          precision highp float;
+          in vec3 position;
+          uniform mat4 uInv;
+          out vec3 d;
+          void main(){
+            gl_Position = vec4(position.xy, 1., 1.);
+            vec4 q = uInv * vec4(position.xy, 1., 1.);
+            d = q.xyz / q.w;
+          }
+        `,
       // Azimuth is measured from straight out of the window
       fragmentShader: `precision highp float; in vec3 d; uniform sampler2D t; out vec4 o; ${THROUGH} void main(){ vec3 n = normalize(d); vec2 u = vec2(atan(-n.z, -n.x) / 3.14159265 + .5, .5 - asin(n.y) / 3.14159265); o = vec4(shine(dec(texture(t, clamp(u, .001, .999)).rgb), n), 2.5); }`
     })
@@ -556,10 +576,19 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
   equi.texture.mapping = THREE.EquirectangularReflectionMapping
   // The window itself is far brighter than the panorama says: there the eye had settled, here it lights the varnish
   const mixer = quad(
-    `uniform sampler2D a, b, c, e; uniform vec3 m, uAt; ${LIGHT}${PANES} void main(){ vec2 u = vec2(v.x, 1. - v.y); vec3 day = dec(texture(a, u).rgb);
-    float az = (v.x - .5) * 6.2831853, el = (v.y - .5) * 3.14159265; vec3 d = vec3(cos(el) * cos(az), sin(el), cos(el) * sin(az));
-    if (d.x < -.05) { vec3 q = uAt + d * ((${(WINDOW.x - 0.06).toFixed(3)} - uAt.x) / d.x); day += vec3(${GLOW.join()}) * panes(q.yz, .02); }
-    o = vec4(mix(day, dec(texture(b, u).rgb), m.x) + dec(texture(c, u).rgb) * m.y + dec(texture(e, u).rgb) * m.z, 1.); }`,
+    `uniform sampler2D a, b, c, e;
+      uniform vec3 m, uAt;
+      ${LIGHT}${PANES} void main(){
+        vec2 u = vec2(v.x, 1. - v.y);
+        vec3 day = dec(texture(a, u).rgb);
+    float az = (v.x - .5) * 6.2831853, el = (v.y - .5) * 3.14159265;
+    vec3 d = vec3(cos(el) * cos(az), sin(el), cos(el) * sin(az));
+    if (d.x < -.05) {
+      vec3 q = uAt + d * ((${(WINDOW.x - 0.06).toFixed(3)} - uAt.x) / d.x);
+      day += vec3(${GLOW.join()}) * panes(q.yz, .02);
+    }
+    o = vec4(mix(day, dec(texture(b, u).rgb), m.x) + dec(texture(c, u).rgb) * m.y + dec(texture(e, u).rgb) * m.z, 1.);
+    }`,
     {
       ...out,
       a: { value: tex.probe_a },

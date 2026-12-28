@@ -52,10 +52,34 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   }
 
   // Live surfaces share the room's vertex layout
-  const VTX = `precision highp float; in vec4 position; in vec3 normal; in vec2 uv; uniform mat4 viewMatrix, projectionMatrix; uniform vec3 uLo, uHi; uniform vec4 uUv; out vec3 vP, vN; out vec2 v;
-    void main(){ vP = mix(uLo, uHi, position.xyz); vN = normal; v = uv * uUv.xy + uUv.zw; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.); }`
-  const HEAD = `precision highp float; precision highp samplerCube; in vec3 vP, vN; in vec2 v; out vec4 o; uniform vec3 cameraPosition, uMix, uOnP, uOnQ, uProbe, uBoxLo, uBoxHi, uL[4]; uniform samplerCube tEnv; uniform float uEnvLod;
-    vec3 env(vec3 R, float r){ vec3 t = max((uBoxHi - vP) / R, (uBoxLo - vP) / R); float k = 1. - r; return textureLod(tEnv, vP + R * max(min(t.x, min(t.y, t.z)), .02) - uProbe, uEnvLod * (1. - k * k)).rgb; }
+  const VTX = `precision highp float;
+    in vec4 position;
+    in vec3 normal;
+    in vec2 uv;
+    uniform mat4 viewMatrix, projectionMatrix;
+    uniform vec3 uLo, uHi;
+    uniform vec4 uUv;
+    out vec3 vP, vN;
+    out vec2 v;
+    void main(){
+      vP = mix(uLo, uHi, position.xyz);
+      vN = normal;
+      v = uv * uUv.xy + uUv.zw;
+      gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
+    }`
+  const HEAD = `precision highp float;
+    precision highp samplerCube;
+    in vec3 vP, vN;
+    in vec2 v;
+    out vec4 o;
+    uniform vec3 cameraPosition, uMix, uOnP, uOnQ, uProbe, uBoxLo, uBoxHi, uL[4];
+    uniform samplerCube tEnv;
+    uniform float uEnvLod;
+    vec3 env(vec3 R, float r){
+      vec3 t = max((uBoxHi - vP) / R, (uBoxLo - vP) / R);
+      float k = 1. - r;
+      return textureLod(tEnv, vP + R * max(min(t.x, min(t.y, t.z)), .02) - uProbe, uEnvLod * (1. - k * k)).rgb;
+    }
     vec3 here(){ return mix(uL[0], uL[1], uMix.x) + uL[2] * uMix.y + uL[3] * uMix.z; }
     float fres(vec3 N, vec3 V){ return .04 + .96 * pow(1. - clamp(dot(N, V), 0., 1.), 5.); }\n`
   const L4 = (k, d) => ({ value: d.map((x, i) => new THREE.Vector3(...(near[k]?.[i] || x))) }),
@@ -92,8 +116,14 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   liveMat(
     'crt',
     TUBE +
-      `void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); vec2 w = fwidth(v); vec3 c = tube(v, max(w.x, w.y)) * step(.002, uOn);
-    vec3 dead = vec3(.018, .022, .024) * here(); float f = fres(N, V); o = vec4(dead + c * (1. - f) + env(reflect(-V, N), .10) * f * .55, 1.); }`,
+      `void main(){
+          vec3 N = normalize(vN), V = normalize(cameraPosition - vP);
+          vec2 w = fwidth(v);
+          vec3 c = tube(v, max(w.x, w.y)) * step(.002, uOn);
+    vec3 dead = vec3(.018, .022, .024) * here();
+    float f = fres(N, V);
+    o = vec4(dead + c * (1. - f) + env(reflect(-V, N), .10) * f * .55, 1.);
+    }`,
     {
       ...T,
       uL: {
@@ -109,7 +139,15 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   const time = clock(canvas)
   liveMat(
     'clock',
-    'uniform sampler2D t; void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); float f = fres(N, V); vec3 c = texture(t, vec2(v.x, 1. - v.y)).rgb; o = vec4(c * 1.15 + env(reflect(-V, N), .12) * f * .5, 1.); }',
+    `
+      uniform sampler2D t;
+      void main(){
+        vec3 N = normalize(vN), V = normalize(cameraPosition - vP);
+        float f = fres(N, V);
+        vec3 c = texture(t, vec2(v.x, 1. - v.y)).rgb;
+        o = vec4(c * 1.15 + env(reflect(-V, N), .12) * f * .5, 1.);
+      }
+    `,
     { t: { value: time } }
   )
   liveMat('led', 'uniform float uOn; void main(){ o = vec4(mix(vec3(.05, .09, .07), vec3(.35, 2.6, 1.5), uOn), 1.); }', { uOn: T.uOn })
@@ -153,7 +191,16 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   // Small clear things: a jar, a vase, a glass. Tinted a little by their colour, darker and more mirror-like at the edge
   liveMat(
     'glassy',
-    'uniform vec3 uClear; void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); if (!gl_FrontFacing) N = -N; float nv = clamp(dot(N, V), 0., 1.), e = pow(1. - nv, 2.5), f = fres(N, V); vec3 c = env(reflect(-V, N), .04) * f + env(refract(-V, N, .74), .25) * uClear * (.05 + .28 * e); o = vec4(gl_FrontFacing ? c : c * .5, .05 + .42 * e); }',
+    `
+      uniform vec3 uClear;
+      void main(){
+        vec3 N = normalize(vN), V = normalize(cameraPosition - vP);
+        if (!gl_FrontFacing) N = -N;
+        float nv = clamp(dot(N, V), 0., 1.), e = pow(1. - nv, 2.5), f = fres(N, V);
+        vec3 c = env(reflect(-V, N), .04) * f + env(refract(-V, N, .74), .25) * uClear * (.05 + .28 * e);
+        o = vec4(gl_FrontFacing ? c : c * .5, .05 + .42 * e);
+      }
+    `,
     { uClear: { value: new THREE.Vector3(0.8, 0.92, 0.88) } },
     { transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide }
   )
@@ -193,11 +240,27 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       uniforms: { ...shared, uL: L4('x', DEF) },
-      vertexShader:
-        'precision highp float; in vec3 position; uniform mat4 viewMatrix, projectionMatrix; out vec3 vP, vN; out vec2 v; void main(){ v = vec2(0.); vP = position; vN = vec3(1., 0., 0.); gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }',
+      vertexShader: `
+          precision highp float;
+          in vec3 position;
+          uniform mat4 viewMatrix, projectionMatrix;
+          out vec3 vP, vN;
+          out vec2 v;
+          void main(){
+            v = vec2(0.);
+            vP = position;
+            vN = vec3(1., 0., 0.);
+            gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.);
+          }
+        `,
       fragmentShader:
         HEAD +
-        'void main(){ vec3 N = vec3(1., 0., 0.), V = normalize(cameraPosition - vP); o = vec4((env(reflect(-V, normalize(N + vec3(0., .004, .003))), .05) + env(reflect(-V, normalize(N - vec3(0., .006, .005))), .07)) * fres(N, V) * 1.6, 1.); }'
+        `
+          void main(){
+            vec3 N = vec3(1., 0., 0.), V = normalize(cameraPosition - vP);
+            o = vec4((env(reflect(-V, normalize(N + vec3(0., .004, .003))), .05) + env(reflect(-V, normalize(N - vec3(0., .006, .005))), .07)) * fres(N, V) * 1.6, 1.);
+          }
+        `
     })
   )
   glass.matrixAutoUpdate = false
@@ -221,11 +284,30 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
         depthWrite: false,
         blending: THREE.AdditiveBlending,
         uniforms: { uTime: shared.uTime, uClosed: shared.uClosed, uPx: { value: 1 } },
-        vertexShader: `precision highp float; in vec3 position; uniform mat4 viewMatrix, projectionMatrix; uniform float uTime, uClosed, uPx; out float a; const vec3 s = vec3(${SUN.map(x => x.toFixed(5)).join()});
-        void main(){ vec3 p = position + vec3(sin(uTime * .11 + position.y * 9.), sin(uTime * .07 + position.z * 7.), cos(uTime * .09 + position.x * 5.)) * .16; vec3 q = p - s * ((p.x - ${WINDOW.x.toFixed(2)}) / s.x);
-        a = step(${(WINDOW.y0 + 0.06).toFixed(2)}, q.y) * step(q.y, ${(WINDOW.y1 - 0.15).toFixed(2)}) * step(${(WINDOW.z0 + 0.06).toFixed(2)}, q.z) * step(q.z, ${(WINDOW.z1 - 0.06).toFixed(2)}) * (1. - uClosed); vec4 e = viewMatrix * vec4(p, 1.); a *= smoothstep(.15, .5, -e.z) * smoothstep(4.5, 1., -e.z); gl_Position = projectionMatrix * e; gl_PointSize = clamp(uPx * .0026 / -e.z, 1., 3.5); }`,
-        fragmentShader:
-          'precision highp float; in float a; out vec4 o; void main(){ vec2 p = gl_PointCoord * 2. - 1.; o = vec4(vec3(1., .74, .46) * .13 * a * max(0., 1. - dot(p, p)), 1.); }'
+        vertexShader: `precision highp float;
+          in vec3 position;
+          uniform mat4 viewMatrix, projectionMatrix;
+          uniform float uTime, uClosed, uPx;
+          out float a;
+          const vec3 s = vec3(${SUN.map(x => x.toFixed(5)).join()});
+        void main(){
+          vec3 p = position + vec3(sin(uTime * .11 + position.y * 9.), sin(uTime * .07 + position.z * 7.), cos(uTime * .09 + position.x * 5.)) * .16;
+          vec3 q = p - s * ((p.x - ${WINDOW.x.toFixed(2)}) / s.x);
+        a = step(${(WINDOW.y0 + 0.06).toFixed(2)}, q.y) * step(q.y, ${(WINDOW.y1 - 0.15).toFixed(2)}) * step(${(WINDOW.z0 + 0.06).toFixed(2)}, q.z) * step(q.z, ${(WINDOW.z1 - 0.06).toFixed(2)}) * (1. - uClosed);
+        vec4 e = viewMatrix * vec4(p, 1.);
+        a *= smoothstep(.15, .5, -e.z) * smoothstep(4.5, 1., -e.z);
+        gl_Position = projectionMatrix * e;
+        gl_PointSize = clamp(uPx * .0026 / -e.z, 1., 3.5);
+        }`,
+        fragmentShader: `
+            precision highp float;
+            in float a;
+            out vec4 o;
+            void main(){
+              vec2 p = gl_PointCoord * 2. - 1.;
+              o = vec4(vec3(1., .74, .46) * .13 * a * max(0., 1. - dot(p, p)), 1.);
+            }
+          `
       })
     )
     dust.frustumCulled = false

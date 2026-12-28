@@ -20,8 +20,10 @@ export function glows(liveMat, eye) {
   const tape = (tag, i, far) =>
     liveMat(
       tag,
-      `${SHOW} void main(){ ${LOOK} float w = .55 + .45 * nv, px = max(length(dFdx(vP)), length(dFdy(vP))), near = 1. - smoothstep(.0022, .0050, px * min(1., nv + .3));
-    show(mix(${OFF} * mix(.10, 1., near), ${v3(AMBER)} * ${TAPE.toFixed(1)} * w * near / uEye, ${on(i)}) + env(reflect(-V, N), .35) * fres(N, V) * .5, ${far.toFixed(1)} * ${on(i)} * near); }`,
+      `${SHOW} void main(){
+          ${LOOK} float w = .55 + .45 * nv, px = max(length(dFdx(vP)), length(dFdy(vP))), near = 1. - smoothstep(.0022, .0050, px * min(1., nv + .3));
+    show(mix(${OFF} * mix(.10, 1., near), ${v3(AMBER)} * ${TAPE.toFixed(1)} * w * near / uEye, ${on(i)}) + env(reflect(-V, N), .35) * fres(N, V) * .5, ${far.toFixed(1)} * ${on(i)} * near);
+    }`,
       u,
       two
     )
@@ -114,23 +116,65 @@ export function lines(shared, lit, eye, near) {
       blendSrcAlpha: THREE.OneFactor,
       blendDstAlpha: THREE.OneFactor,
       uniforms: { ...shared, uEye: eye, uSize, uL: { value: [0, 1, 2, 3].map(i => new THREE.Vector3(...(near?.[i] || [0.1, 0.1, 0.1]))) } },
-      vertexShader: `precision highp float; in vec3 A, B; in vec3 K; in vec2 C; uniform mat4 viewMatrix, projectionMatrix; uniform vec3 cameraPosition; uniform vec2 uSize; out float vS, vY; flat out vec2 vK; out vec3 vW;
+      vertexShader: `precision highp float;
+        in vec3 A, B;
+        in vec3 K;
+        in vec2 C;
+        uniform mat4 viewMatrix, projectionMatrix;
+        uniform vec3 cameraPosition;
+        uniform vec2 uSize;
+        out float vS, vY;
+        flat out vec2 vK;
+        out vec3 vW;
       void main(){
-        vec4 a = projectionMatrix * viewMatrix * vec4(A, 1.), b = projectionMatrix * viewMatrix * vec4(B, 1.); const float near = .06; vec3 pa = A, pb = B;
-        if (a.w < near && b.w < near) { gl_Position = vec4(2., 2., 2., 1.); vS = vY = 0.; vK = vec2(0.); vW = vec3(0.); return; }
-        if (a.w < near) { float t = (near - a.w) / (b.w - a.w); a = mix(a, b, t); pa = mix(A, B, t); } else if (b.w < near) { float t = (near - b.w) / (a.w - b.w); b = mix(b, a, t); pb = mix(B, A, t); }
-        vec2 d = (b.xy / b.w - a.xy / a.w) * uSize; d = d / max(length(d), 1e-4); vec4 q = C.x > .5 ? b : a; vec3 p = C.x > .5 ? pb : pa;
+        vec4 a = projectionMatrix * viewMatrix * vec4(A, 1.), b = projectionMatrix * viewMatrix * vec4(B, 1.);
+        const float near = .06;
+        vec3 pa = A, pb = B;
+        if (a.w < near && b.w < near) {
+          gl_Position = vec4(2., 2., 2., 1.);
+          vS = vY = 0.;
+          vK = vec2(0.);
+          vW = vec3(0.);
+          return;
+        }
+        if (a.w < near) {
+          float t = (near - a.w) / (b.w - a.w);
+          a = mix(a, b, t);
+          pa = mix(A, B, t);
+        }
+        else if (b.w < near) {
+          float t = (near - b.w) / (a.w - b.w);
+          b = mix(b, a, t);
+          pb = mix(B, A, t);
+        }
+        vec2 d = (b.xy / b.w - a.xy / a.w) * uSize;
+        d = d / max(length(d), 1e-4);
+        vec4 q = C.x > .5 ? b : a;
+        vec3 p = C.x > .5 ? pb : pa;
         float real = K.x * projectionMatrix[1][1] * uSize.y * .5 / q.w, half_ = max(real, .75), out_ = half_ + 1.; // pixels each side
         // A little towards you, so that the board it is let into does not cut the widened line
         vec4 z = projectionMatrix * viewMatrix * vec4(p + normalize(cameraPosition - p) * .010, 1.);
         gl_Position = vec4((q.xy / q.w + vec2(-d.y, d.x) * C.y * out_ / uSize * 2.) * z.w, z.z, z.w);
-        vS = C.y * out_; vY = p.y; vK = vec2(K.y, K.z * (1. - smoothstep(1., 2.4, real))); vW = vec3(half_, min(1., real / half_ * 12.), min(1., real / half_));
+        vS = C.y * out_;
+        vY = p.y;
+        vK = vec2(K.y, K.z * (1. - smoothstep(1., 2.4, real)));
+        vW = vec3(half_, min(1., real / half_ * 12.), min(1., real / half_));
       }`,
-      fragmentShader: `precision highp float; in float vS, vY; flat in vec2 vK; in vec3 vW; out vec4 o; uniform vec3 uOnQ, uMix, uL[4]; uniform float uEye, uBelow;
-      void main(){ float lamp = min(vK.x > 4.5 ? uOnQ.z : uOnQ.y, 1.), on = lamp * vK.y * vW.y, c = 1. - smoothstep(vW.x - .75, vW.x + 1., abs(vS)); if (c < .004) discard;
+      fragmentShader: `precision highp float;
+        in float vS, vY;
+        flat in vec2 vK;
+        in vec3 vW;
+        out vec4 o;
+        uniform vec3 uOnQ, uMix, uL[4];
+        uniform float uEye, uBelow;
+      void main(){
+        float lamp = min(vK.x > 4.5 ? uOnQ.z : uOnQ.y, 1.), on = lamp * vK.y * vW.y, c = 1. - smoothstep(vW.x - .75, vW.x + 1., abs(vS));
+        if (c < .004) discard;
         // Off, it is a dim milky line that covers just as much of the pixel as the strip really does
         vec3 off = vec3(.62, .59, .53) * .75 * (mix(uL[0], uL[1], uMix.x) + uL[2] * uMix.y + uL[3] * uMix.z) * (1. - lamp) * vK.y * vW.z;
-        vec3 l = (${v3(AMBER)} * ${TAPE.toFixed(1)} * on / uEye + off) * c; o = uBelow > 0. ? vec4(l * (1. + 5. * uBelow), vY) : vec4(l, 3. + 5. * on * c); }`
+        vec3 l = (${v3(AMBER)} * ${TAPE.toFixed(1)} * on / uEye + off) * c;
+        o = uBelow > 0. ? vec4(l * (1. + 5. * uBelow), vY) : vec4(l, 3. + 5. * on * c);
+        }`
     })
   )
   mesh.name = 'lines'

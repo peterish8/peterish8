@@ -123,10 +123,31 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       uniforms: { uPx: { value: 700 } },
-      vertexShader:
-        'precision highp float; in vec3 position; in vec4 tone; uniform mat4 viewMatrix, projectionMatrix; uniform float uPx; out vec3 c; void main(){ vec4 e = viewMatrix * vec4(position, 1.); c = tone.rgb; gl_Position = projectionMatrix * e; gl_PointSize = tone.a > 0. ? clamp(uPx * tone.a / max(-e.z, .05), 1.5, 90.) : 0.; if (tone.a <= 0.) gl_Position = vec4(2., 2., 2., 1.); }',
-      fragmentShader:
-        'precision highp float; in vec3 c; out vec4 o; void main(){ vec2 p = gl_PointCoord * 2. - 1.; float k = max(0., 1. - dot(p, p)); o = vec4(c * k * k, 1.); }'
+      vertexShader: `
+          precision highp float;
+          in vec3 position;
+          in vec4 tone;
+          uniform mat4 viewMatrix, projectionMatrix;
+          uniform float uPx;
+          out vec3 c;
+          void main(){
+            vec4 e = viewMatrix * vec4(position, 1.);
+            c = tone.rgb;
+            gl_Position = projectionMatrix * e;
+            gl_PointSize = tone.a > 0. ? clamp(uPx * tone.a / max(-e.z, .05), 1.5, 90.) : 0.;
+            if (tone.a <= 0.) gl_Position = vec4(2., 2., 2., 1.);
+          }
+        `,
+      fragmentShader: `
+          precision highp float;
+          in vec3 c;
+          out vec4 o;
+          void main(){
+            vec2 p = gl_PointCoord * 2. - 1.;
+            float k = max(0., 1. - dot(p, p));
+            o = vec4(c * k * k, 1.);
+          }
+        `
     })
   )
   dust.name = 'sparks'

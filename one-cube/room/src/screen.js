@@ -66,8 +66,19 @@ export function makeScreen(renderer, canvas, { width, samples }) {
       depthTest: false,
       uniforms: { uBeat: { value: 0 } },
       vertexShader: 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 1., 1.); }',
-      fragmentShader:
-        'varying vec2 v; uniform float uBeat; void main(){ vec2 p = (v - vec2(.5, .52)) * vec2(1.25, 1.); float d = length(p); vec3 c = mix(vec3(.085, .20, .98), vec3(.016, .030, .30), smoothstep(.05, .74, d)); c += vec3(.05, .12, .5) * uBeat * exp(-d * 4.); vec2 s = (v - vec2(.5, .165)) * vec2(1.6, 9.); c *= 1. - .62 * exp(-dot(s, s) * 3.4); gl_FragColor = vec4(c, 1.); }'
+      fragmentShader: `
+          varying vec2 v;
+          uniform float uBeat;
+          void main(){
+            vec2 p = (v - vec2(.5, .52)) * vec2(1.25, 1.);
+            float d = length(p);
+            vec3 c = mix(vec3(.085, .20, .98), vec3(.016, .030, .30), smoothstep(.05, .74, d));
+            c += vec3(.05, .12, .5) * uBeat * exp(-d * 4.);
+            vec2 s = (v - vec2(.5, .165)) * vec2(1.6, 9.);
+            c *= 1. - .62 * exp(-dot(s, s) * 3.4);
+            gl_FragColor = vec4(c, 1.);
+          }
+        `
     })
   )
   back.frustumCulled = false
@@ -257,11 +268,18 @@ vec3 tube(vec2 uv, float px){
   // The three guns meet in the middle and drift apart towards the edge
   vec2 s = q + .5, ca = q * dot(q, q) * .0055;
   vec3 c = vec3(texture(tScreen, s + ca).r, texture(tScreen, s).g, texture(tScreen, s - ca).b) * 1.35;
-  vec4 t = texture(tText, s, -.6); t.r = mix(t.r, texture(tText, s + ca, -.6).r, t.a); t.b = mix(t.b, texture(tText, s - ca, -.6).b, t.a);
+  vec4 t = texture(tText, s, -.6);
+  t.r = mix(t.r, texture(tText, s + ca, -.6).r, t.a);
+  t.b = mix(t.b, texture(tText, s - ca, -.6).b, t.a);
   // A little is taken off for the daylight the glass adds back
   c = mix(c, max(meant(t.rgb) * 1.05 - .024, 0.), t.a);
   // Light spreading inside the glass: a soft halo round anything bright
-  vec3 halo = vec3(0.); for (int i = 0; i < 4; i++) { vec2 d = vec2(float(i & 1), float(i >> 1)) * 2. - 1.; vec4 h = textureLod(tText, s + d * vec2(.011, .015), 4.5); halo += mix(textureLod(tScreen, s + d * vec2(.011, .015), 4.).rgb, h.rgb, h.a); }
+  vec3 halo = vec3(0.);
+  for (int i = 0; i < 4; i++) {
+    vec2 d = vec2(float(i & 1), float(i >> 1)) * 2. - 1.;
+    vec4 h = textureLod(tText, s + d * vec2(.011, .015), 4.5);
+    halo += mix(textureLod(tScreen, s + d * vec2(.011, .015), 4.).rgb, h.rgb, h.a);
+  }
   c = c * .97 + halo * .25 * .05;
   // 240 lines and 420 stripes of phosphor. Each is even about its middle, so fading it out before it could shimmer never changes the brightness
   float l = dot(c, vec3(.3, .59, .11)), lines = 240., dots = 420.;
@@ -270,7 +288,10 @@ vec3 tube(vec2 uv, float px){
   c *= 1. + b * vec3(cos(x * 6.28318), cos(x * 6.28318 - 2.0944), cos(x * 6.28318 + 2.0944)) * (1. - .35 * cos(s.y * lines * 3.14159 + floor(x) * 3.14159) * smoothstep(.30, .12, px * dots));
   c *= 1. + uCalm * .022 * exp(-60. * pow(fract(s.y - uTime * .06) - .5, 2.));
   // Rounded corners, and the falling-off towards them
-  vec2 k = (e - vec2(.5 - .045, .5 - .060)) / vec2(.045, .060); float r = length(max(k, 0.)); c *= 1. - smoothstep(.55, 1., r); c *= 1. - .26 * dot(q, q);
+  vec2 k = (e - vec2(.5 - .045, .5 - .060)) / vec2(.045, .060);
+  float r = length(max(k, 0.));
+  c *= 1. - smoothstep(.55, 1., r);
+  c *= 1. - .26 * dot(q, q);
   c *= 1. + 3.7 * (1. - smoothstep(.35, .95, uOn)) * step(uOn, .999);
   // The set keeps its own brightness when the room is dark, so the colours stay true
   return c / uEye;

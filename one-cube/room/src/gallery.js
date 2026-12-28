@@ -57,21 +57,45 @@ export function gallery(room) {
   const U = { t: live.uniforms.tC, uPick: { value: new THREE.Vector4(-1, 0, -1, 0) } },
     pick = U.uPick.value
   const extra = {
-    vertexShader: `precision highp float; in vec4 position, rect, info; in vec3 normal; in vec2 uv, mid; uniform mat4 viewMatrix, projectionMatrix; uniform vec3 uLo, uHi; uniform vec4 uUv, uPick; out vec3 vP, vN; out vec2 v; out vec4 vR, vI; out float vOn; out vec3 vLit; ${BAKED}
-      void main(){ vP = mix(uLo, uHi, position.xyz); vN = normal; v = uv * uUv.xy + uUv.zw; vR = rect; vI = info; vLit = baked();
+    vertexShader: `precision highp float;
+      in vec4 position, rect, info;
+      in vec3 normal;
+      in vec2 uv, mid;
+      uniform mat4 viewMatrix, projectionMatrix;
+      uniform vec3 uLo, uHi;
+      uniform vec4 uUv, uPick;
+      out vec3 vP, vN;
+      out vec2 v;
+      out vec4 vR, vI;
+      out float vOn;
+      out vec3 vLit;
+      ${BAKED}
+      void main(){
+        vP = mix(uLo, uHi, position.xyz);
+        vN = normal;
+        v = uv * uUv.xy + uUv.zw;
+        vR = rect;
+        vI = info;
+        vLit = baked();
         vOn = max(uPick.y * step(abs(info.x - uPick.x), .5), uPick.w * step(abs(info.x - uPick.z), .5));
         // Boards come off the wall; behind a frame the print only swells, hidden by the lip
-        vP.yz = mid + (vP.yz - mid) * (1. + .014 * vOn * step(info.y, 1.5)); vP.x -= vOn * (info.y == 1. ? .012 : .0022);
+        vP.yz = mid + (vP.yz - mid) * (1. + .014 * vOn * step(info.y, 1.5));
+        vP.x -= vOn * (info.y == 1. ? .012 : .0022);
         gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.); }`
   }
   const body = `uniform sampler2D t; in vec4 vR, vI; in float vOn; in vec3 vLit;
-    void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); vec2 q = clamp((v - vR.xy) / vR.zw, 0., 1.), m = q * vI.zw; float framed = step(vI.y, .5);
+    void main(){
+      vec3 N = normalize(vN), V = normalize(cameraPosition - vP);
+      vec2 q = clamp((v - vR.xy) / vR.zw, 0., 1.), m = q * vI.zw;
+      float framed = step(vI.y, .5);
       vec3 c = texture(t, vec2(v.x, 1. - v.y)).rgb, L = vLit;
       // The frame shades the print, most along the top
       L *= 1. - framed * (.34 * exp(-(vI.w - m.y) / .009) + .20 * exp(-min(min(m.x, vI.z - m.x), m.y) / .005));
       L += (L * .55 + vec3(.085, .064, .044)) * vOn;
       // Glass over framed prints, bare satin paper on the boards
-      float r = mix(.62, .22, framed), f = fres(N, V); o = vec4(c * L + env(reflect(-V, N), r) * f * mix(.45, .40, framed), 1.); }`
+      float r = mix(.62, .22, framed), f = fres(N, V);
+      o = vec4(c * L + env(reflect(-V, N), r) * f * mix(.45, .40, framed), 1.);
+      }`
   return {
     body,
     uniforms: U,
