@@ -3,19 +3,48 @@
 import * as THREE from 'three'
 const N = 16
 export function lava(geometry, lo, hi, box) {
-  const p = geometry.attributes.position.array, r = new Float32Array(N), cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2, H = box.max.y - box.min.y
+  const p = geometry.attributes.position.array,
+    r = new Float32Array(N),
+    cx = (box.min.x + box.max.x) / 2,
+    cz = (box.min.z + box.max.z) / 2,
+    H = box.max.y - box.min.y
   for (let i = 0; i < p.length; i += 4) {
-    const x = lo.x + p[i] / 65535 * (hi.x - lo.x) - cx, y = (lo.y + p[i + 1] / 65535 * (hi.y - lo.y) - box.min.y) / H * (N - 1), z = lo.z + p[i + 2] / 65535 * (hi.z - lo.z) - cz, k = Math.max(0, Math.min(N - 1, Math.round(y)))
+    const x = lo.x + (p[i] / 65535) * (hi.x - lo.x) - cx,
+      y = ((lo.y + (p[i + 1] / 65535) * (hi.y - lo.y) - box.min.y) / H) * (N - 1),
+      z = lo.z + (p[i + 2] / 65535) * (hi.z - lo.z) - cz,
+      k = Math.max(0, Math.min(N - 1, Math.round(y)))
     r[k] = Math.max(r[k], Math.hypot(x, z))
   }
   // Rings the mesh has no points on take the line between their neighbours
-  for (let i = 0; i < N; i++) if (!r[i]) { let a = i, b = i; while (a > 0 && !r[a]) a--; while (b < N - 1 && !r[b]) b++; r[i] = !r[a] ? r[b] : !r[b] ? r[a] : r[a] + (r[b] - r[a]) * (i - a) / (b - a) }
-  const u = { uAxis: { value: new THREE.Vector4(cx, box.min.y, cz, H) }, uR: { value: r }, uPhase: { value: 40 }, uHeat: { value: 1 }, uGlow: { value: 1 }, uEyes: { value: 1 }, uWax: { value: new THREE.Vector3(1, .23, .035) }, uOil: { value: new THREE.Vector3(.62, .10, .035) } }
+  for (let i = 0; i < N; i++)
+    if (!r[i]) {
+      let a = i,
+        b = i
+      while (a > 0 && !r[a]) a--
+      while (b < N - 1 && !r[b]) b++
+      r[i] = !r[a] ? r[b] : !r[b] ? r[a] : r[a] + ((r[b] - r[a]) * (i - a)) / (b - a)
+    }
+  const u = {
+    uAxis: { value: new THREE.Vector4(cx, box.min.y, cz, H) },
+    uR: { value: r },
+    uPhase: { value: 40 },
+    uHeat: { value: 1 },
+    uGlow: { value: 1 },
+    uEyes: { value: 1 },
+    uWax: { value: new THREE.Vector3(1, 0.23, 0.035) },
+    uOil: { value: new THREE.Vector3(0.62, 0.1, 0.035) }
+  }
   return {
     uniforms: u,
     // on: 0 or 1. The bulb follows at once, the wax takes its time to rise and to settle
-    step(dt, on, eye) { const near = (a, b, k) => a + (b - a) * (1 - Math.exp(-k * dt)); u.uGlow.value = near(u.uGlow.value, on, 9); u.uHeat.value = near(u.uHeat.value, on, .12); u.uPhase.value += dt * (.05 + .95 * u.uHeat.value); u.uEyes.value = eye },
-    body: /* glsl */`uniform vec4 uAxis; uniform float uR[${N}], uPhase, uHeat, uGlow, uEyes; uniform vec3 uWax, uOil;
+    step(dt, on, eye) {
+      const near = (a, b, k) => a + (b - a) * (1 - Math.exp(-k * dt))
+      u.uGlow.value = near(u.uGlow.value, on, 9)
+      u.uHeat.value = near(u.uHeat.value, on, 0.12)
+      u.uPhase.value += dt * (0.05 + 0.95 * u.uHeat.value)
+      u.uEyes.value = eye
+    },
+    body: /* glsl */ `uniform vec4 uAxis; uniform float uR[${N}], uPhase, uHeat, uGlow, uEyes; uniform vec3 uWax, uOil;
     float wall(float y){ float k = clamp(y / uAxis.w, 0., 1.) * ${(N - 1).toFixed(1)}, i = min(floor(k), ${(N - 2).toFixed(1)}); return mix(uR[int(i)], uR[int(i) + 1], k - i); }
     float join(float a, float b, float k){ float h = max(k - abs(a - b), 0.) / k; return min(a, b) - h * h * k * .25; }
     float wax(vec3 p){

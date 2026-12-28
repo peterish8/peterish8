@@ -1,16 +1,18 @@
 // Every thing that can be used, on the room as it was really exported to baked/: its label, where the camera goes, what moves and which way, and that it comes back.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { COUNTED } from '../src/toys.js'
 import { pick, rayBox } from '../src/walk.js'
 import { cameraFor, settle, VIEWS } from '../src/views.js'
 import { open, ready } from './page.mjs'
 import * as THREE from 'three'
+const WALL = JSON.parse(readFileSync(new URL('../gallery/gallery.json', import.meta.url), 'utf8')).pieces.length
 const inside = (p, s) => p.every((x, i) => x > s.min[i] && x < s.max[i]), mid = b => b.min.map((x, i) => (x + b.max[i]) / 2)
 test('the exported room: every thing, picture and project frame', { skip: !ready, timeout: 900000 }, async t => {
   const p = await open({ hash: '?quality=low&scale=.2#walk' }), o = p.one; assert.ok(o, p.errors.map(String).join('\n')); const { step, $, d } = p, e = o.eng, T = e.things, by = n => T.find(t => t.name === n), P = e.toys.places, play = e.toys.play; await step(1)
-  await t.test('48 things, 25 pieces on the wall and 12 project frames are there, each with a label', () => {
-    for (const c of COUNTED) assert.ok(by(c.name), c.name); assert.equal(T.filter(t => t.kind).length, 25); assert.ok(T.filter(t => t.project).length >= 12)
+  await t.test('every counted thing, every piece on the wall and 12 project frames are there, each with a label', () => {
+    for (const c of COUNTED) assert.ok(by(c.name), c.name); assert.equal(T.filter(t => t.kind).length, WALL); assert.ok(T.filter(t => t.project).length >= 12)
     for (const t of T) { const l = o.options(t); assert.ok(t.title && l[0].text, t.name); assert.ok(l.length < 3); for (const x of l) assert.doesNotMatch(x.text, /undefined|NaN/); assert.ok(t.max.every((x, i) => x > t.min[i] && Number.isFinite(x)), t.name) }
   })
   await t.test('every close look stands inside the room, outside the furniture, with nothing between', () => {

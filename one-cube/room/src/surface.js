@@ -3,31 +3,34 @@
 import * as THREE from 'three'
 import { WINDOW, SUN } from './layout.js'
 
-export const LIGHT = /* glsl */`
+export const LIGHT = /* glsl */ `
 uniform float uK, uRange; uniform vec2 uFaint; // faint light is stored brighter: lamps and screens .x, blinds down .y
 vec3 dec(vec3 v){ return (exp2(v * log2(1. + uRange * uK)) - 1.) / uK; }
 float dec1(float v){ return (exp2(v * log2(1. + uRange * uK)) - 1.) / uK; }
 `
-const W = WINDOW, f = x => x.toFixed(4), bar = (W.z1 - W.z0) / 6, mid = (W.z0 + W.z1) / 2
+const W = WINDOW,
+  f = x => x.toFixed(4),
+  bar = (W.z1 - W.z0) / 6,
+  mid = (W.z0 + W.z1) / 2
 // Where the panes are (six casements, as blender/room.py builds them), and how much of the sun reaches a point through them
-export const PANES = /* glsl */`
+export const PANES = /* glsl */ `
 float panes(vec2 q, float e){ // q: height and z on the window
-  float a = smoothstep(0., e, q.x - ${f(W.y0 + .076)}) * smoothstep(0., e, ${f(W.y1 - .076)} - q.x) * smoothstep(0., e, q.y - ${f(W.z0 + .076)}) * smoothstep(0., e, ${f(W.z1 - .076)} - q.y);
-  float m = abs(abs(q.y - ${f(mid)}) - ${f(bar)}), t = abs(q.x - ${f(W.y0 + (W.y1 - W.y0) * .7)});
+  float a = smoothstep(0., e, q.x - ${f(W.y0 + 0.076)}) * smoothstep(0., e, ${f(W.y1 - 0.076)} - q.x) * smoothstep(0., e, q.y - ${f(W.z0 + 0.076)}) * smoothstep(0., e, ${f(W.z1 - 0.076)} - q.y);
+  float m = abs(abs(q.y - ${f(mid)}) - ${f(bar)}), t = abs(q.x - ${f(W.y0 + (W.y1 - W.y0) * 0.7)});
   return a * smoothstep(.059 - e * .5, .059 + e * .5, m) * smoothstep(.059 - e * .5, .059 + e * .5, t);
 }
 const vec3 SUNDIR = vec3(${SUN.map(x => x.toFixed(5))});
 // closed 1: the slats let thin lines of it through
 float sunAt(vec3 p, float e, float closed){
-  vec3 q = p - SUNDIR * ((p.x + ${f(-W.x + .09)}) / SUNDIR.x);
-  return panes(vec2(q.y, q.z), e) * smoothstep(0., e, ${f(W.y1 - .15)} - q.y) * mix(1., .10 * step(.5, fract(q.y * 21.)), closed);
+  vec3 q = p - SUNDIR * ((p.x + ${f(-W.x + 0.09)}) / SUNDIR.x);
+  return panes(vec2(q.y, q.z), e) * smoothstep(0., e, ${f(W.y1 - 0.15)} - q.y) * mix(1., .10 * step(.5, fract(q.y * 21.)), closed);
 }
 `
 // For a live piece whose geometry carries baked light (attribute ls): baked() is all the light on this corner, as the switches are now
-export const BAKED = /* glsl */`in vec4 la, lb, lc, ls, lt; uniform vec3 uOnP, uOnQ, uTube, uArc, uMix, uDusk; ${LIGHT}
+export const BAKED = /* glsl */ `in vec4 la, lb, lc, ls, lt; uniform vec3 uOnP, uOnQ, uTube, uArc, uMix, uDusk; ${LIGHT}
 vec3 baked(){ return mix(dec(la.rgb), dec(lb.rgb) * uFaint.y, uMix.x) + uFaint.x * (lc.rgb * lc.rgb * 4. * (dot(dec(ls.rgb), uOnP) + dot(dec(lt.rgb), uOnQ) + (dot(dec(ls.rgb), vec3(.3, .9, 1.6)) + dot(dec(lt.rgb), vec3(1., .30, .15))) * uDusk) + uTube * dec1(lb.a) * uMix.z + uArc * dec1(lc.a)); }
 `
-const VERT = /* glsl */`
+const VERT = /* glsl */ `
 precision highp float; precision highp int;
 in vec4 position; in vec3 normal; in vec2 uv; in vec4 col;
 #ifdef ATLAS
@@ -80,7 +83,7 @@ void main(){
   vP = p; vN = n;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
 }`
-const FRAG = /* glsl */`
+const FRAG = /* glsl */ `
 precision highp float; precision highp int; precision highp samplerCube;
 in vec3 vP; centroid in vec3 vN; in vec2 vUv; centroid in vec4 vCol;
 #ifdef ATLAS
@@ -329,16 +332,30 @@ void main(){
 export function surface(shared, own, defines) {
   const d = { ...defines }
   for (const k in d) if (d[k] === false) delete d[k]
-  const both = d.TWOSIDE; delete d.TWOSIDE
+  const both = d.TWOSIDE
+  delete d.TWOSIDE
   const m = new THREE.RawShaderMaterial({
-    glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, defines: d,
-    uniforms: { ...shared, ...own }, side: both ? THREE.DoubleSide : THREE.FrontSide, transparent: !!d.DECAL
+    glslVersion: THREE.GLSL3,
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+    defines: d,
+    uniforms: { ...shared, ...own },
+    side: both ? THREE.DoubleSide : THREE.FrontSide,
+    transparent: !!d.DECAL
   })
   m.alphaToCoverage = !!d.CUTOUT
   return m
 }
 // The same thing with nothing but colour and light, for the floor's reflection
 export function plain(mat) {
-  const { FLOOR, COAT, RELIEF, DETAIL, FABRIC, LOW, ...d } = mat.defines, k = { CHEAP: true, ...d }
-  return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, defines: k, uniforms: mat.uniforms, side: mat.side })
+  const { FLOOR, COAT, RELIEF, DETAIL, FABRIC, LOW, ...d } = mat.defines,
+    k = { CHEAP: true, ...d }
+  return new THREE.RawShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+    defines: k,
+    uniforms: mat.uniforms,
+    side: mat.side
+  })
 }
