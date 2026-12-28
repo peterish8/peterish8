@@ -114,7 +114,7 @@ for k in range(3):
 # Bottle: a wrap-round band
 im, d = new(256, 72, '#e9e1cf')
 for x in range(0, 1024, 64): d.polygon([(x, 288), (x + 32, 232), (x + 64, 288)], fill='#1f6f73'); d.polygon([(x, 0), (x + 32, 56), (x + 64, 0)], fill='#d95f2b')
-d.text((512, 146), 'drink some water', font=ft('BoldItalic', 78), fill=INK, anchor='mm')
+d.text((512, 146), 'water', font=ft('BlackItalic', 104), fill=INK, anchor='mm')
 put('bottle', done(im), 400, 390)
 # Cube lubricant: a tiny bottle's label
 im, d = new(96, 60, '#f3ead8')
@@ -175,7 +175,7 @@ def cup(cx, cy, r, a0, a1, w, s):
     e.arc([c[0] - r, c[1] - r, c[0] + r, c[1] + r], a0, a1, fill=int(255 * s), width=w)
     n = np.clip(1 + .45 * cloud(18, int(abs(cx * 1000)) % 97), .15, 1.6)
     return np.asarray(q.filter(ImageFilter.GaussianBlur(1.0))).astype(float) / 255 * n
-m = cup(-.728, 1.562, .0365, 20, 312, 4, .60) + cup(-.842, 1.688, .0370, 150, 420, 3, .34) + cup(-.700, 1.640, .0362, 200, 330, 3, .30) + cup(-2.17, 1.60, .040, -60, 170, 3, .26)
+m = cup(-.728, 1.562, .0365, 20, 312, 5, .80) + cup(-.842, 1.688, .0370, 150, 420, 4, .46) + cup(-.700, 1.640, .0362, 200, 330, 3, .40) + cup(-2.17, 1.60, .040, -60, 170, 3, .26)
 rgb *= 1 - m[..., None] * np.array([.42, .58, .75])
 # Drips and an ink spot
 for cx, cy, r, s in ((-.735, 1.505, .0035, .5), (-.752, 1.492, .0018, .5), (-1.69, 1.40, .0022, .95), (-1.684, 1.394, .0010, .9), (-1.20, 1.90, .006, .2)):

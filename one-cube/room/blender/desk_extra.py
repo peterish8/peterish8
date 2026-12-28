@@ -59,7 +59,7 @@ def pots(c):
 def notebook(N):
     """Lies open: cloth boards, two swelling blocks of pages, a ribbon. A pen rests in the fold."""
     from room import P, WHITE
-    box('nbCover', (.300, .212, .0026), (0, 0, .0014), 'cloth', .001, 1, parent=N, tint='#7b3b2a', bake='B')
+    box('nbCover', (.300, .212, .0026), (0, 0, .0014), 'cloth', .001, 1, parent=N, tint='#7b3b2a', bake='V')
     pr = lambda t: .0035 + .0095 * math.sin(math.pi * min(1, t * 1.10 + .02)) ** .75 * (1 - .40 * t)
     for s, k in ((-1, 'pageL'), (1, 'pageR')):
         for layer in range(3):      # a few leaves show at the edges
@@ -335,6 +335,28 @@ def shelf_bits():
     for s in (-1, 1): screw((-1.33 + s * .47, y - .0235, 1.6460 - .118), (0, -1, 0), .0036, turn=s, mat='brass')
 
 
+    # In the gap: a bud vase with dried grass, and a small print leaning on the wall
+    v = Vector((-1.415, y - .088, z))
+    lathe('vase', [(0, .002), (.018, .002), (.021, .004), (.030, .022), (.034, .040), (.031, .058), (.018, .076), (.0100, .088), (.0092, .104), (.0118, .112), (.0112, .1128), (.0085, .110), (.0072, .100), (0, .095)], 'ceramic', v, 32, bake='V', tint='#e8c8a0')
+    r = random.Random(7)
+    for i in range(7):
+        a, L, lean_ = r.uniform(0, TAU), r.uniform(.12, .20), r.uniform(.15, .42)
+        p = [v + Vector((math.cos(a) * lean_ * L * t * t, min(math.sin(a) * lean_ * L * t * t, .07), .098 + L * t)) for t in (0, .3, .6, .85, 1)]
+        tube('stem', p, lambda t: .0009 - .0003 * t, 'leaf', 4, bake='V', tint='#c8a870')
+        d = (p[-1] - p[-2]).normalized(); q0 = p[-1]
+        for j in range(9):            # seed heads
+            b = r.uniform(0, TAU); o = d.orthogonal().normalized(); o = Matrix.Rotation(b, 3, d) @ o; c0 = q0 + d * (.0045 * j - .012)
+            bm = dome([[c0 + (d * .5 + o).normalized() * s_ + w_ for w_ in (o.cross(d) * k_, d * k_ * .6, -o.cross(d) * k_)] for s_, k_ in ((.001, .0008), (.0055, .0019), (.0095, .0012))], c0 + (d * .5 + o).normalized() * .0135)
+            make('seed', bm, 'leaf', bake='V', tint=r.choice(['#d9bd86', '#cbab72', '#e6cf9f']), smooth=80)
+    F = Tz((-1.525, y - .026, z + .0785)) @ rot(-.10, 'X') @ rot(.04)
+    w_, h_ = .085, .108
+    for s in (-1, 1):
+        make('smallFrame', cube(.0110, .0130, h_ + .022, .0014, 1, (s * (w_ / 2 + .0055), 0, 0)), 'oak', parent=F, bake='V', grain='z'); make('smallFrame', cube(w_ + .001, .0126, .0110, .0014, 1, (0, 0, s * (h_ / 2 + .0055))), 'oak', parent=F, bake='V')
+    panel('smallPrint', w_, h_, 'print2', (0, -.0030, 0), uv=P['botanic'], nx=3, ny=3, parent=F, bake='V')
+    # Bent steel bookend
+    make('bookend', cube(.0016, .090, .110, .0004, 1, (0, 0, .055)), 'absDark', (-1.3035, y - .098, z), bake='V')
+
+
 def on_desk():
     from room import DESK
     T = DESK
@@ -347,5 +369,34 @@ def on_desk():
     headphones(Tz((-.905, 1.968, T)) @ rot(-.18))
 
 
+def worn_paint():
+    """Knocks along the edges of the painted pedestal, where shoes and the chair catch it, show the wood."""
+    r = random.Random(14)
+    px, x0, x1, fy = -.77, -.97, -.57, 1.412
+    # f is the carcass, 2 and 3 are the lower drawers. The top one moves, so it carries none
+    spots = [(x0 + .0015, .30, 'f'), (x0 + .003, .115, 'f'), (x1 - .002, .52, 'f'), (x1 - .003, .16, 'f'), (x1 - .002, .135, 'f'), (px - .160, .1010, 3), (px + .06, .3245, 3), (px + .150, .5330, 2), (px - .1765, .47, 2), (px - .1765, .20, 3), (px + .10, .1010, 3), (px + .1765, .43, 2)]
+    for x, z, k in spots:
+        y = fy - {'f': .0004, 2: .0017, 3: .0024}[k]; a = r.uniform(0, 3); w, h = r.uniform(.002, .006), r.uniform(.003, .010)
+        if k != 'f' and abs(x - px) < .17: w, h = h, w * .6
+        P_ = [(x + w * r.uniform(.5, 1) * math.cos(TAU * i / 9), y, z + h * r.uniform(.5, 1) * math.sin(TAU * i / 9)) for i in range(9)]
+        bm = bmesh.new(); bm.faces.new([bm.verts.new(p) for p in P_][::1]); bm.normal_update()
+        if bm.faces[:][0].normal.y > 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+        make('chip', bm, 'oak', bake='V', recalc=False, tint=r.choice(['#fff0d8', '#e8d2b0']), grain='z')
+
+
+def bin_():
+    """Waste basket under the desk, with yesterday's ideas in it."""
+    c = Vector((-1.985, 1.80, 0))
+    lathe('binBody', [(0, .004), (.098, .004), (.101, 0), (.104, .004), (.106, .020), (.128, .270), (.1320, .275), (.1330, .280), (.1310, .284), (.1265, .281), (.1040, .022), (0, .018)], 'absDark', c, 40, bake='V', tint='#ffffff', smooth=40)
+    r = random.Random(23)
+    for i, (x, y, z, s) in enumerate(((-.040, -.030, .185, .050), (.045, -.020, .190, .047), (.004, .050, .192, .052), (.010, -.010, .245, .046), (.075, .030, .235, .034))):
+        bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=3 if i != 9 else 2, radius=1)
+        for v in bm.verts:
+            n = noise.noise(v.co * 1.7 + Vector((i * 9, 0, 0))); m = noise.noise(v.co * 3.7 + Vector((0, i * 7, 0)))
+            v.co *= s * (1 + .42 * (1 - abs(n) * 3.2) * .5 + .28 * abs(m))
+        bm.normal_update(); make('paperBall', bm, 'paper', c + Vector((x, y, z)), bake='V', smooth=16, tint=('#f3ecdc', '#f1e2bd', '#efe9de', '#f6efe0', '#f3cf55')[i])
+
+
 def build(solid):
+    worn_paint(); bin_()
     shelf_bits()

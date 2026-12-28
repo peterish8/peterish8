@@ -441,8 +441,8 @@ def desk():
             # The grain runs over the edge and down the front, staying inside its own part of the sheet
             y = c.y + (drop if n.y < -.3 else -drop if n.y > .3 else 0); x = c.x + (drop if n.x < -.3 else -drop if n.x > .3 else 0)
             lp[l].uv = (u0 + (min(max(x, x0 + .004), x1 - .004) - x0) * k, v1 - (y1 - min(max(y, y0 + .004), y1 - .004)) * k)
-    make('deskTop', bm, 'deskTop', uv=None, smooth=50)
-    make('deskHole', hole_, 'oak', bake='V')
+    make('deskTop', bm, 'deskTop', uv=None, smooth=50, recalc=False)
+    make('deskHole', hole_, 'oak', bake='V', recalc=False)
     px, pw = x1 - .31, .40
     xa, xb = x0 + .08, px - pw / 2
     box('deskApron', (xb - xa, .02, .085), ((xa + xb) / 2, y0 + .06, DESK - .076), 'honey', .003)
@@ -464,8 +464,8 @@ def desk():
     py, dep = (fy + by) / 2, by - fy
     for s in (-1, 1):
         box('pedSide', (.018, dep, zt - zb), (px + s * (pw / 2 - .009), py, (zb + zt) / 2), 'teal', .0022, grain='z')
-    box('pedBack', (pw - .036, .010, zt - zb), (px, by - .006, (zb + zt) / 2), 'teal', 0, grain='z')
-    box('pedFloor', (pw - .036, dep - .012, .018), (px, py, zb + .009), 'teal', .001)
+    box('pedBack', (pw - .036, .010, zt - zb), (px, by - .006, (zb + zt) / 2), 'teal', 0, grain='z', bake='V')
+    box('pedFloor', (pw - .036, dep - .012, .018), (px, py, zb + .009), 'teal', .001, bake='V')
     box('plinth', (pw - .05, dep - .06, zb), (px, py + .012, zb / 2), 'absDark', .002, 1)
     rails = [zt - .010, zt - .010 - .158, zt - .010 - .158 - .206]
     for z in rails:
@@ -522,7 +522,7 @@ def computer():
 def props():
     T = DESK
     # The physical cube mirrors the one on the screen
-    speedcube(-.945, 1.80, T + .0287, .057, math.radians(24), None, 'deskCube', twist=(.022, 0, -.040))
+    speedcube(-.945, 1.80, T + .0287, .057, math.radians(24), None, 'deskCube', twist=(.035, 0, -.055))
     # Small digital clock: a tribute to Clockit
     C = Matrix.Translation((-.685, 1.80, T)) @ Matrix.Rotation(math.radians(-14), 4, 'Z')
     loft('clockBody', [(-.0310, .1440, .0600, .013, .0375), (-.0345, .1500, .0660, .0140, .0375), (-.0365, .1540, .0700, .016, .0375), (.030, .154, .070, .016, .0375), (.034, .146, .062, .014, .0375)], 'walnut', (0, 0, 0), parent=C, bake='B')
@@ -651,16 +651,12 @@ def chair():
     A, B = lin('#2f7d80'), lin('#5f9c97')
     tone(o, lambda c, n: mix(A, B, .75 * math.exp(-(c.x ** 2 + c.y ** 2) / .014)))      # sat pale in the middle
     make('seatPadB', face(-1, 12, 12), 'cloth', parent=C, uv=None, recalc=False, bake='V', tint='#2f7d80', smooth=80)
-    rim = []
-    for x, y in rrect(.394, .374, .012, 2):
-        u, w = x / .197, y / .187; sq = 1 - .12 * max(0, abs(u) + abs(w) - 1.25); rim.append(Vector((x * sq, y * sq, .016)))
-    full = []
+    rim, full = rrect(.394, .374, .012, 2), []
     for a_, b_ in zip(rim, rim[1:] + rim[:1]):
-        m_ = max(1, round((b_ - a_).length / .05))
+        m_ = max(1, round(math.dist(a_, b_) / .035))
         for i in range(m_):
-            q = a_.lerp(b_, i / m_); w_ = max(abs(q.x) / .197, abs(q.y) / .187); full.append(q)
-    for q in full:
-        u, w = q.x / .197, q.y / .187
+            x, y = a_[0] + (b_[0] - a_[0]) * i / m_, a_[1] + (b_[1] - a_[1]) * i / m_
+            sq = 1 - .12 * max(0, abs(x) / .197 + abs(y) / .187 - 1.25); full.append(Vector((x * sq, y * sq, .016)))
     tube('piping', full + full[:1], .0042, 'cloth', 6, parent=C, bake='V', tint='#d99a3a', caps=False)
     for a_, b_ in bt:
         lathe('tuft', [(0, .0036), (.006, .0030), (.0088, .0008), (.0092, -.002)], 'cloth', (a_, b_, .0275), 12, parent=C, bake='V', tint='#d99a3a')
@@ -1178,6 +1174,16 @@ def assets():
     sc = .52 / (max(zs) - min(zs))
     lib.lampM = Matrix.Translation((-2.02, 1.93, DESK - min(zs) * sc)) @ Matrix.Rotation(math.radians(-38), 4, 'Z') @ Matrix.Scale(sc, 4)
     bring(lamp, lib.lampM, 'phLamp', lambda n: .42, 'lamp')
+    # The model comes with a clamp, which has nothing to grip here. Its post stands in a weighted base instead
+    for o in lamp:
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < DESK + .0535], context='VERTS')
+        bm.to_mesh(o.data); bm.free(); normals(o.data, 50)
+    c = Vector((-2.0265, 1.9215, DESK))
+    lathe('lampBase', [(0, .0012), (.0730, .0012), (.0760, .0022), (.0778, .0060), (.0770, .0110), (.0735, .0142), (.0600, .0168), (.0300, .0192), (.0190, .0212), (.0160, .0260), (.0152, .0320), (.0152, .0500), (.0162, .0510), (.0162, .0560), (.0145, .0572), (0, .0572)], 'gloss', c, 48, bake='V', tint='#e0531f', smooth=45)
+    lathe('lampFelt', [(0, .0012), (.0715, .0012), (.0715, 0), (0, 0)], 'black', c, 24, bake='V')
+    lathe('lampScrew', [(0, .0110), (.0052, .0106), (.0060, .0090), (.0060, .0020), (.0040, 0)], 'steel', c + Vector((.0145, -.004, .041)), 14, (math.pi / 2, 0, 1.2), bake='V')
+    tube('lampLead', curve([c + Vector((-.060, .045, .008)), c + Vector((-.085, .065, .0026)), c + Vector((-.060, .110, .0026)), c + Vector((-.020, .146, .0030)), c + Vector((-.015, .162, -.012)), c + Vector((-.015, .163, -.200))], 24), .0022, 'black', 6, bake='V')
     plant = load('potted_plant_01')
     zs = [(o.matrix_world @ v.co).z for o in plant for v in o.data.vertices]
     sc = .40 / (max(zs) - min(zs))
@@ -1224,9 +1230,12 @@ def build(cloth=True, ext=True):
             # This one comes off the shelf
             book(t, h, .15, 0, m, 'V', live='mvBookOut'); lib.pivot('mvBookOut', m @ Vector((0, -.075, 0)))
         else:
+            if q == 6:        # the last one leans on its neighbour
+                a = .13; x += min(last, h * math.cos(a)) * math.tan(a)
+                m = M @ Matrix.Translation((x + t / 2, 0, t / 2 * math.sin(a))) @ Matrix.Rotation(-a, 4, 'Y')
             book(t, h, .15, [2, 5, 7, 0, 10, 1, 6][q], m)
-        x += t + .0012
-    zz = stack(-.985 - .02, D / 2 - .10, z, 2, 9, .05, w=.13, h=.17)
+        x += t + .0012; last = h
+    zz = stack(-.985 - .02, D / 2 - .10, z, 2, 12, .05, w=.13, h=.17)
     speedcube(-1.0, D / 2 - .105, zz + .0287, .057, .35, [1] * 0 + [i // 9 for i in range(54)], 'cubeSolved')
     solid('wall', 0, 0, 0, 0, 0, 0)
     solids.pop()

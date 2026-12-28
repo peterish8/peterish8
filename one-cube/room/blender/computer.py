@@ -15,21 +15,24 @@ X, Y, Z = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
 f = -.185                      # front of the monitor, in its own space
 
 
-def carved(name, bm, cuts, mat, M, seed=0, amount=1.0, bake='B', axis=(0, 1, 0), at=(0, 0, 0), depth=.01, tint=None, **k):
+def carved(name, bm, cuts, mat, M, seed=0, amount=1.0, bake='B', axis=(0, 1, 0), at=(0, 0, 0), depth=.01, tint=None, hide=None, **k):
+    """hide(centre, normal) picks faces nobody can see, which would only waste light map."""
     body, inner = carve(bm, cuts)
-    o = make(name, body, mat, parent=M, bake=bake, **k)
+    if hide:
+        bmesh.ops.delete(body, geom=[q for q in body.faces if hide(q.calc_center_median(), q.normal)], context='FACES')
+    o = make(name, body, mat, parent=M, bake=bake, recalc=False, **k)
     if tint is None:
         tone(o, aged(seed, amount=amount))
     else:
         tone(o, lambda c, n: lin(tint))
-    i = make(name + 'In', inner, mat, parent=M, bake='V', smooth=20)
+    i = make(name + 'In', inner, mat, parent=M, bake='V', smooth=20, recalc=False)
     tone(i, axis if callable(axis) else pit(axis, at, depth))
     return o
 
 
 def case(M):
     # Lower tray, a dark body that shows only in the seams, the cover, then the front moulding
-    o = make('caseTray', skin(along_y([(-.1865, .372, .0125, .003, .01825), (.196, .372, .0125, .003, .01825)], 3, 6)), 'abs', parent=M, bake='B'); tone(o, aged(1, '#f3e8d2', '#dcc592'))
+    o = make('caseTray', skin(along_y([(y, .372, .0125, .003, .01825) for y in (-.1865, -.09, 0, .1, .196)], 3, 2)), 'abs', parent=M, bake='V'); tone(o, aged(1, '#f3e8d2', '#dcc592'))
     make('caseDark', cube(.366, .378, .088, 0, off=(0, .002, .064)), 'black', parent=M, bake='V')
     secs = [(y, .376, .0865, .0045, .0690) for y in (-.1850, -.11, -.03, .05, .13, .195)]
     cuts = []
@@ -38,7 +41,7 @@ def case(M):
             cuts.append(side(s, s * .188, .060 + i * .0092, .066, .0040, .044, 0, .008, .0007))
     # Badge, vents, drive bays and the lights on the front
     zc = .062
-    carved('case', skin(along_y(secs, 4, 8)), cuts, 'abs', M, 2, axis=lambda c, n: mix(lin('#a4967b'), (.004, .004, .005), max(0, min(1, (.188 - abs(c.x)) / .008)) ** .45), smooth=30)
+    carved('case', skin(along_y(secs, 4, 8)), cuts, 'abs', M, 2, axis=lambda c, n: mix(lin('#a4967b'), (.004, .004, .005), max(0, min(1, (.188 - abs(c.x)) / .008)) ** .45), hide=lambda c, n: abs(n.y) > .9, smooth=30)
     b = [(-.1838, .371, .0975, .006, zc), (-.1846, .3755, .1010, .007, zc), (-.2030, .3765, .1012, .0075, zc), (-.2056, .3740, .0988, .007, zc), (-.2070, .3690, .0938, .006, zc)]
     fy = -.2070
     cuts = [front(-.094 + s * .0405, fy, .0305 + i * .0068, .0755, .0031, 0, .007, .0006) for s in (-1, 1) for i in range(8)]
@@ -46,7 +49,7 @@ def case(M):
     cuts += [front(x, fy, z, .1490, .0408, .0016, .014, .0009) for x, z in bay]
     cuts += [front(-.1450, fy, .0975, .0610, .0156, .0012, .0012, .0005), front(-.0560, fy, .0975, .0052, .0052, .0024, .003, .0004, 3), front(-.0400, fy, .0975, .0052, .0052, .0024, .003, .0004, 3)]
     cuts += [slab((.170, .0016, .0009), (-.094, fy, .0868))]
-    carved('caseFace', skin(along_y(b, 5, 10)), cuts, 'absLight', M, 3, at=(0, fy, 0), depth=.0075, smooth=30)
+    carved('caseFace', skin(along_y(b, 5, 10)), cuts, 'absLight', M, 3, at=(0, fy, 0), depth=.0075, hide=lambda c, n: n.y > .5, smooth=30)
     for x, c in ((-.0560, '#7ee08a'), (-.0400, '#d98a2b')):
         lathe('caseLed', [(0, .0026), (.0014, .0022), (.0022, .0008), (.0023, 0)], 'gloss', (x, fy + .0024, .0975), 12, (math.pi / 2, 0, 0), parent=M, bake='V', tint=c)
     P1 = M @ Matrix.Translation((-.1450, fy + .0004, .0975)) @ Matrix.Rotation(math.pi / 2, 4, 'X')
@@ -56,7 +59,7 @@ def case(M):
     face = skin(along_y([(dy + .118, .1462, .0378, .0012, z, x), (dy + .0012, .1462, .0378, .0012, z, x), (dy, .1440, .0356, .0010, z, x)], 2))
     sx, sz = x - .004, z + .0050
     carved('driveA', face, [front(sx, dy, sz, .0956, .0052, 0, .108, .0008), front(sx, dy, sz - .0010, .0300, .0118, .0035, .0038, .0014, 3), front(sx + .0330, dy, sz - .0135, .0195, .0082, .001, .006, .0006), front(sx - .0370, dy, sz - .0135, .0066, .0030, 0, .002, .0003)],
-           'abs', M, 5, .5, 'V', at=(0, dy, 0), depth=.012, smooth=30)
+           'abs', M, 5, .5, 'B', at=(0, dy, 0), depth=.012, hide=lambda c, n: c.y > dy + .004, smooth=30)
     make('driveButton', cube(.0176, .0080, .0064, .0010, 2, (sx + .0330, dy + .0020, sz - .0135)), 'absGrey', parent=M, bake='V', tint='#e8e0d0')
     make('driveLed', cube(.0058, .0020, .0024, .0005, 1, (sx - .0370, dy + .0012, sz - .0135)), 'gloss', parent=M, bake='V', tint='#c8872c')
     disk(M @ Matrix.Translation((sx, dy + .0020, sz)), '#e0a33a', 'disk0', live='mvDisk')
@@ -66,7 +69,7 @@ def case(M):
     x, z = bay[1]
     face = skin(along_y([(dy + .030, .1462, .0378, .0012, z, x), (dy + .0012, .1462, .0378, .0012, z, x), (dy, .1440, .0356, .0010, z, x)], 2))
     carved('driveB', face, [front(x, dy, z + .0030, .1340, .0040, 0, .020, .0012), front(x, dy, z + .0030, .0330, .0150, .004, .006, .0014, 3), front(x - .0610, dy, z - .0120, .0070, .0030, 0, .002, .0003)] + [slab((.040, .0012, .0008), (x + .046, dy, z - .0095 - i * .0022)) for i in range(4)],
-           'absDark', M, tint='#ffffff', bake='V', at=(0, dy, 0), depth=.012, smooth=30)
+           'absDark', M, tint='#ffffff', at=(0, dy, 0), depth=.012, hide=lambda c, n: c.y > dy + .004, smooth=30)
     make('driveBLed', cube(.0060, .0020, .0024, .0005, 1, (x - .0610, dy + .0012, z - .0120)), 'gloss', parent=M, bake='V', tint='#8d1f16')
     make('driveLever', skin([[Vector((x - .004 + p[0], dy - .0045 - .0016 * (abs(p[1]) > .5e-2), z + .0030 + p[1])) for p in rrect(.0125 - 2 * g, .0215 - 2 * g, .0022, 3)] for g in (0,)] + [[Vector((x - .004 + p[0], dy + .004, z + .0030 + p[1])) for p in rrect(.0125, .0215, .0022, 3)]]), 'absGrey', parent=M, bake='V', tint='#6f6a62', smooth=30)
     # Mains switch on the right cheek, seen from the chair's right
@@ -111,7 +114,7 @@ def monitor(M):
     def inside(c, n):
         d = max(.2005 - abs(c.x), 0) if abs(c.z) < .13 else max(.1762 - c.z, 0)
         return mix(dusty, dark, (d / .009) ** .4)
-    carved('crtShell', skin(along_y(secs, 8, 5)), cuts, 'abs', T, 7, 1.15, axis=inside, smooth=40)
+    carved('crtShell', skin(along_y(secs, 8, 5)), cuts, 'abs', T, 7, 1.15, axis=inside, hide=lambda c, n: n.y < -.9 or n.y > .9 and c.y > f + .36, smooth=40)
     make('crtSeam', skin(along_y([(f + .030, .386, .338, .026), (f + .055, .386, .338, .026)], 6), (False, False)), 'black', parent=T, bake='V')
     # Front moulding, one closed ring: outer edge, flat face, fall to the tube, back again
     R = along_y([(f + .0410, .3965, .3485, .030), (f + .0402, .4000, .3520, .032), (f + .014, .4030, .3550, .034), (f + .0060, .4015, .3535, .034), (f + .0018, .3965, .3485, .033), (f, .3890, .3410, .030),
@@ -120,7 +123,7 @@ def monitor(M):
     cuts = [front(-.160 + i * .0052, f, z, .0027, .0215, 0, .006, .0005) for i in range(16)]
     cuts += [front(.152, f, z, .0274, .0184, .0034, .010, .0007, 3), front(.128, f, z, .0082, .0082, .0039, .003, .0006, 3)]
     cuts += [slab((.44, .0018, .0010), (0, f, -.1155))]
-    carved('crtFront', skin(R, loop=True), cuts, 'absLight', T, 11, .9, at=(0, f, 0), depth=.007, smooth=40)
+    carved('crtFront', skin(R, loop=True), cuts, 'absLight', T, 11, .9, at=(0, f, 0), depth=.007, hide=lambda c, n: n.y > .7 or max(abs(c.x), abs(c.z - .018) * 1.3) < .16 and c.y > f + .022, smooth=40)
     loft('crtGasket', [(f + .0225, .3075, .2355, .020, .018), (f + .0262, .2985, .2265, .018, .018), (f + .036, .290, .218, .016, .018), (f + .040, .20, .13, .01, .018)], 'black', (0, 0, 0), n=10, parent=T, bake='V', cap=(False, False))
     w, h = .292, .220
     panel('crt', w, h, 'black', (0, f + .036, .018), nx=28, ny=22, bend=lambda u, v: -.0115 * (1 - (2 * u - 1) ** 2) * (1 - (2 * v - 1) ** 2), parent=T, bake='N', live='crt', smooth=60)
@@ -178,7 +181,7 @@ def keycap(w, d, art, M, h, lean, r):
             lp[l].uv = (u0 + (u1 - u0) * a, v1 - (v1 - v0) * b)
     m = M @ Matrix.Rotation(lean + r.gauss(0, .006), 4, 'X') @ Matrix.Rotation(r.gauss(0, .005), 4, 'Y') @ Matrix.Rotation(r.gauss(0, .003), 4, 'Z')
     o = make('cap', bm, 'keycap', parent=m, uv=None, bake='V', smooth=42)
-    s = 1 - abs(r.gauss(0, .03)); y = s * (1 - abs(r.gauss(.03, .04)))
+    s = .90 - abs(r.gauss(0, .035)); y = s * (1 - abs(r.gauss(.07, .05)))
     tone(o, lambda c, nn: tuple(q * (.70 + .30 * min(1, c.z / h * 1.6)) for q in (s, s * .985, y)))
 
 
@@ -200,9 +203,9 @@ def keyboard(M):
                 for v in c.verts:
                     v.co = inv @ v.co
             top = inv @ Vector((0, 0, 0)); nn = -(inv.to_3x3() @ Z)
-            carved(name, skin(R), cuts, mat, K, seed, .9, at=top, axis=lambda c, n: mix(lin('#a89a80') if n.z > .5 else lin('#cdbf9f'), lin('#1d1a16'), max(0, min(1, (c - top).dot(nn) / .010))), smooth=30)
+            carved(name, skin(R), cuts, mat, K, seed, .9, at=top, axis=lambda c, n: mix(lin('#cdbf9f'), lin('#4b4338') if n.z > .5 else lin('#2a251f'), max(0, min(1, (c - top).dot(nn) / .0085))), hide=lambda c, n: n.z < -.8, smooth=30)
         else:
-            tone(make(name, skin(R), mat, parent=K, bake='B', smooth=30), aged(seed, '#efe4cd', '#d9c290'))
+            tone(make(name, skin(R), mat, parent=K, bake='V', smooth=30), aged(seed, '#efe4cd', '#d9c290'))
     ta = math.tan(a); zt = lambda y: .0135 + (y + .0680) * ta
     x0 = -19.4 * U / 2; y1 = .0085
     row = lambda r: y1 + (5 - r) * U + (.0055 if r == 0 else 0) + U / 2
@@ -266,15 +269,15 @@ def mouse(M):
     make('mat', bm, 'printDesk', (0, .004, .0030), parent=MM, uv=None, recalc=False, bake='B', smooth=80)
     # Mouse: boxy, two long buttons, a seam all round
     m = MM @ Matrix.Translation((.004, -.006, .0036)) @ Matrix.Rotation(-.10, 4, 'Z')
-    top = lambda p: (.0305 - .0050 * max(0, p.y / .052) ** 1.6 - .0022 * max(0, -p.y / .052) ** 2 - .0016 * (p.x / .03) ** 2)
+    top = lambda p: (.0315 - .0115 * max(0, (p.y + .012) / .064) ** 1.7 - .0085 * max(0, -(p.y + .012) / .040) ** 2.2 - .0030 * (p.x / .03) ** 2)
     def ring(k, g, flat=None):
         q = [Vector((p[0], p[1], 0)) for p in ring_pts(.0600, .1040, .0130, 4, 3, -g)]
         for p in q:
             p.z = flat if flat is not None else top(p) * k
         return q
-    R = [ring(0, .0030, .0008), ring(0, .0010, .0018), ring(0, .0002, .0060), ring(0, 0, .0112), ring(0, .0009, .0116), ring(0, .0009, .0124), ring(0, 0, .0128), ring(.72, .0004), ring(.86, .0020), ring(.95, .0052), ring(.99, .0100), ring(1, .0170), ring(1.004, .0250)]
-    c = slab((.0010, .0500, .02), (0, .0360, .0355)); d = slab((.07, .0010, .02), (0, .0110, .0365))
-    body, inner = carve(dome(R, (0, 0, .0306)), [c, d])
+    R = [ring(0, .0030, .0008), ring(0, .0010, .0018), ring(0, .0002, .0060), ring(0, 0, .0112), ring(0, .0009, .0116), ring(0, .0009, .0124), ring(0, 0, .0128), ring(.76, .0006), ring(.88, .0026), ring(.955, .0062), ring(.99, .0110), ring(1, .0175), ring(1.002, .0225), ring(1.002, .0270)]
+    c = slab((.0011, .0500, .02), (0, .0360, .0330), rot=Matrix.Rotation(-.18, 4, 'X')); d = slab((.07, .0011, .02), (0, .0110, .0375))
+    body, inner = carve(dome(R, (0, -.006, .0315)), [c, d])
     tone(make('mouse', body, 'absLight', parent=m, bake='V', smooth=50), aged(31, amount=.8)); make('mouseIn', inner, 'black', parent=m, bake='V')
     for s in (-1, 1):
         make('mouseSkid', cube(.012, .006, .0012, .0004, 1, (s * .016, -.036, .0006)), 'absGrey', parent=m, bake='V')
@@ -293,11 +296,11 @@ def leads(M):
         a = M @ Vector((.150 - i * .022, y - .004, z)); b = M @ Vector((.150 - i * .022, y + .022, z - .004))
         h = g + Vector((dx, .006 * (i - 1), 0))
         w = M @ Vector((.205, y + .030, .020 + i * .006))
-        tube('lead', curve([a, b, w, h + Vector((-.034 + i * .006, .012, .030)), h + Vector((-.004, 0, .010)), h + Vector((0, 0, -.03)), h + Vector((.006 * i - .01, -.004, -.18)), h + Vector((-.05 - .012 * i, .018, -.42)), h + Vector((-.16 - .02 * i, .030, -.690 + .004 * i))], 46), r, 'black' if i != 1 else 'absGrey', 7, bake='V')
+        tube('lead', curve([a, b, w, h + Vector((-.034 + i * .006, .012, .030)), h + Vector((-.004, 0, .010)), h + Vector((0, 0, -.03)), h + Vector((.006 * i - .01, -.004, -.15)), h + Vector((.020 + .018 * i, .004, -.34)), h + Vector((.026 - .03 * i, .012, -.56)), h + Vector((-.02 - .05 * i, -.03 - .02 * i, -.735 + r)), h + Vector((-.10, -.07 + .03 * i, -.741 + r)), h + Vector((-.150 - .020 * i, -.02 + .02 * i, -.728)), Vector((-1.2985 + (.0, -.052 * 2, .052)[i] + .061, 2.022, .062)) if i < 2 else h + Vector((-.170, .026, -.728))], 70), r, 'black' if i != 1 else 'absGrey', 7, bake='V')
         make('plugBody', cube(.030 - i * .004, .030, .018 - i * .002, .004, 2, (.150 - i * .022, y + .004, z)), 'black', parent=M, bake='V')
     # Velcro tie round the bundle under the desk, and a power strip on the floor
-    t = g + Vector((-.008, 0, -.150))
-    tube('tie', [t + Vector((.0105 * math.cos(q), .0085 * math.sin(q), .002 * math.sin(q * .5))) for q in [6.2832 * i / 12 for i in range(13)]], .0030, 'cloth', 5, bake='V', tint='#d0582c', caps=False)
+    t = g + Vector((-.002, -.002, -.150))
+    tube('tie', [t + Vector((.0105 * math.cos(q), .0085 * math.sin(q), .002 * math.sin(q * .5))) for q in [6.2832 * i / 12 for i in range(13)]], .0034, 'cloth', 5, bake='V', tint='#d0582c', caps=False)
     s = Matrix.Translation((-1.30, 2.02, 0)) @ Matrix.Rotation(.03, 4, 'Z')
     make('strip', cube(.27, .052, .036, .006, 2, (0, 0, .019)), 'ceramicW', parent=s, bake='V')
     for i in range(4):
