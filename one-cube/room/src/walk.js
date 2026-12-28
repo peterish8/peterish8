@@ -90,7 +90,9 @@ export function rayBox(o, d, min, max) {
 // The nearest thing you could reach out and touch. Furniture in the way blocks it.
 export function pick(o, d, things, solids, reach = Infinity) {
   let best = null, dist = Infinity
-  for (const t of things) { const k = rayBox(o, d, t.min, t.max); if (k < dist) { dist = k; best = t } }
+  // A small part on a bigger thing (the ring on the camera) wins when you point right at it
+  const inside = (a, b) => a.min.every((x, i) => x >= b.min[i] - .01 && a.max[i] <= b.max[i] + .01)
+  for (const t of things) { const k = rayBox(o, d, t.min, t.max); if (k < Infinity && (k < dist && !(best && inside(best, t)) || best && k < dist + 1 && best !== t && inside(t, best))) { dist = k; best = t } }
   if (!best || dist > reach) return null
   for (const s of solids) if (!best.ignore?.includes(s.name) && rayBox(o, d, s.min, s.max) < dist - .01) return null
   return { thing: best, dist }

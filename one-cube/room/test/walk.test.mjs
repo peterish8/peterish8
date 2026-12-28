@@ -50,6 +50,8 @@ test('things behind furniture or out of reach cannot be used', () => {
   assert.equal(pick(o, d, [frame], [box], 2.6), null)
   assert.equal(pick([0, 1.6, 1], d, [frame], [], 2.6), null)
   assert.equal(rayBox(o, [0, 1, 0], frame.min, frame.max), Infinity)
+  // A part set into something bigger wins when you point at it, whichever is listed first
+  const knob = { name: 'knob', min: [-.05, 1.55, -2.09], max: [.05, 1.65, -2.06] }; for (const l of [[frame, knob], [knob, frame]]) { assert.equal(pick(o, d, l, [], 2.6).thing, knob); assert.equal(pick(o, [.1, 0, -.99], l, [], 2.6).thing, frame) }
 })
 const file = new URL('../baked/scene.json', import.meta.url)
 test('the real room: spawn is free, and no walk from it ends inside furniture', { skip: !existsSync(file) }, async () => {

@@ -10,7 +10,7 @@
 <body class="loading" data-view="cube">
 <img id="poster" alt="" src="/*POSTER*/">
 <canvas id="view" tabindex="0" role="application" aria-label="One Cube room" aria-describedby="help"></canvas>
-<p id="help" class="sr">In Cube view, arrow keys rotate the cube. In Room view, arrow keys look around the room. In Walk view, W A S D or the up and down arrows move, left and right arrows turn, Space jumps, Shift walks faster, E uses what you are facing, Escape steps back from it, R returns to the start and C returns to the cube. The Things button lists everything you can use.</p>
+<p id="help" class="sr">In Cube view, arrow keys rotate the cube. In Room view, arrow keys look around the room. In Walk view, W A S D or the up and down arrows move, left and right arrows turn, Space jumps, Shift walks faster, E uses what you are facing, or picks it up and then throws it, Q puts it down, Escape steps back, R returns to the start and C returns to the cube. The Things button lists everything you can use.</p>
 
 <header>
   <h1><svg viewBox="0 0 36 40" aria-hidden="true"><path fill="#ffe6b8" d="M1 10 18 1 35 10 18 19Z"/><path fill="#e8773c" d="M1 12 17 21V39L1 30Z"/><path fill="#309d9f" d="M19 21 35 12V30L19 39Z"/></svg><span>One Cube</span></h1>
@@ -33,7 +33,7 @@
   <div class="small"><button id="undo" class="quiet">Undo</button><button id="scramble" class="quiet">Scramble</button><button id="restart" class="quiet">Restart</button><button id="flat" class="quiet" aria-pressed="false">All sides</button></div>
 </section>
 
-<div id="hud" aria-hidden="true"><i id="cross"></i><div id="cue"></div><div id="ask"></div><div id="stick"><i></i></div></div>
+<div id="hud" aria-hidden="true"><i id="brim"></i><i id="specs"><b></b><b></b></i><i id="cross"></i><div id="cue"></div><div id="ask"></div><div id="stick"><i></i></div></div>
 <button id="jump" class="glass" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M12 19V6M6 11l6-6 6 6"/></svg></button>
 <button id="leave" class="glass">Step back</button>
 <p id="say" class="sr" role="status"></p>
@@ -62,10 +62,17 @@
 </dialog>
 
 <dialog id="things" class="glass" aria-labelledby="thingsTitle">
-  <div class="top"><div><h2 id="thingsTitle">Things to use</h2><p>Everything here also works by clicking or tapping it in the room.</p></div><button data-close aria-label="Close things to use">Close</button></div>
+  <div class="top"><div><h2 id="thingsTitle">Things to use</h2><p id="many">Everything here also works by clicking or tapping it in the room.</p></div><button data-close aria-label="Close things to use">Close</button></div>
   <div id="list"></div>
-  <button id="home" class="quiet">Back to the start</button>
+  <div class="ends"><button id="tidy">Tidy the room</button><button id="home" class="quiet">Back to the start</button></div>
 </dialog>
+
+<dialog id="photo" class="glass" aria-labelledby="photoTitle">
+  <div class="top"><div><h2 id="photoTitle">Your photo</h2><p>It lives only in this window. Save it if you want to keep it.</p></div><button data-close aria-label="Close your photo">Close</button></div>
+  <canvas id="print" width="720" height="860" role="img" aria-label="An instant photo of the room as you saw it"></canvas>
+  <a id="save" class="button solid" download="one-cube-room.png">Save photo</a>
+</dialog>
+<div id="flash" aria-hidden="true"></div>
 
 <dialog id="proposal" class="glass" aria-labelledby="propTitle">
   <div class="top"><h2 id="propTitle">Propose a turn</h2><button data-close aria-label="Close proposal">Close</button></div>
