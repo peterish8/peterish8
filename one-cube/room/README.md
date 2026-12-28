@@ -50,6 +50,7 @@ export ROOM_TEX=$PWD/build/tex WORK=$PWD/build/work && mkdir -p $ROOM_TEX $WORK
 node sculta.mjs
 .venv/bin/python blender/textures.py $ROOM_TEX
 .venv/bin/python blender/prints.py $ROOM_TEX
+.venv/bin/python blender/desk_prints.py $ROOM_TEX
 .venv/bin/python blender/sky.py $WORK
 .venv/bin/python blender/city.py $WORK 48
 .venv/bin/python blender/bake.py prep $WORK

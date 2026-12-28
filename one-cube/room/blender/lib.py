@@ -68,6 +68,17 @@ def material(name):
         L.new(com.outputs[0], nm.inputs[1]); L.new(nm.outputs[0], p.inputs['Normal'])
         mu = N.new('ShaderNodeMath'); mu.operation = 'MULTIPLY'; mu.inputs[1].default_value = d['rough']
         L.new(sep.outputs[2], mu.inputs[0]); L.new(mu.outputs[0], p.inputs['Roughness'])
+    if d.get('full'):
+        # A print that carries wear over another surface: the page multiplies the two, so the bake must as well
+        dm = N.new('ShaderNodeMapping'); dm.inputs['Scale'].default_value = (d['detailScale'],) * 2 + (1,); L.new(uv.outputs[0], dm.inputs[0])
+        dt = N.new('ShaderNodeTexImage'); dt.image = image(d['detail'] + '_c', True); L.new(dm.outputs[0], dt.inputs[0])
+        dx = N.new('ShaderNodeMix'); dx.data_type = 'RGBA'; dx.blend_type = 'MULTIPLY'; dx.inputs[0].default_value = 1
+        L.new(base.outputs[2], dx.inputs[6]); L.new(dt.outputs[0], dx.inputs[7]); L.new(dx.outputs[2], p.inputs['Base Color'])
+        dn = N.new('ShaderNodeTexImage'); dn.image = image(d['detail'] + '_n', False); L.new(dm.outputs[0], dn.inputs[0])
+        sep = N.new('ShaderNodeSeparateColor'); L.new(dn.outputs[0], sep.inputs[0])
+        com = N.new('ShaderNodeCombineColor'); com.inputs[2].default_value = 1; L.new(sep.outputs[0], com.inputs[0]); L.new(sep.outputs[1], com.inputs[1])
+        nm = N.new('ShaderNodeNormalMap'); nm.uv_map = 'uv0'; nm.inputs[0].default_value = d.get('relief', .5); L.new(com.outputs[0], nm.inputs[1]); L.new(nm.outputs[0], p.inputs['Normal'])
+        mu = N.new('ShaderNodeMath'); mu.operation = 'MULTIPLY'; mu.inputs[1].default_value = d['rough']; L.new(sep.outputs[2], mu.inputs[0]); L.new(mu.outputs[0], p.inputs['Roughness'])
     p.inputs['Metallic'].default_value = d.get('metal', 0)
     p.inputs['Coat Weight'].default_value = d.get('coat', 0)
     p.inputs['Coat Roughness'].default_value = .18

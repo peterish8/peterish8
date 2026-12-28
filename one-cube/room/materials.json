@@ -35,5 +35,9 @@
   "coffee": {"tex": "paint", "tile": 0.5, "tint": "#2a130a", "rough": 0.12, "relief": 0},
   "black": {"tex": "abs", "tile": 0.11, "tint": "#0a0b0d", "rough": 0.8, "relief": 0.3},
   "printRug": {"atlas": "prints", "tint": "#ffffff", "rough": 1.0, "detail": "pile", "detailScale": 11.7, "relief": 0.8},
-  "printCloth": {"atlas": "prints", "tint": "#ffffff", "rough": 1.0, "detail": "linen", "detailScale": 23, "relief": 0.55}
+  "printCloth": {"atlas": "prints", "tint": "#ffffff", "rough": 1.0, "detail": "linen", "detailScale": 23, "relief": 0.55},
+  "chrome": {"tex": "metal", "tile": 0.2, "tint": "#dfe2e6", "rough": 0.2, "metal": 1, "relief": 0.05},
+  "keycap": {"atlas": "printsDesk", "tint": "#ffffff", "rough": 0.9, "detail": "abs", "detailScale": 1.96, "relief": 0.45, "full": 1},
+  "deskTop": {"atlas": "printsDesk", "tint": "#e8b98c", "rough": 0.88, "coat": 0.15, "detail": "oak", "detailScale": 1.874, "relief": 0.6, "full": 1},
+  "printDesk": {"atlas": "printsDesk", "tint": "#ffffff", "rough": 0.62}
 }
