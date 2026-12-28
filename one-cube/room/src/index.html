@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>One Cube, by Prathick Dhanes R</title>
+<style>/*STYLE*/</style>
+</head>
+<body class="loading" data-view="cube">
+<img id="poster" alt="" src="/*POSTER*/">
+<canvas id="view" tabindex="0" role="application" aria-label="One Cube room" aria-describedby="help"></canvas>
+<p id="help" class="sr">In Cube view, arrow keys rotate the cube. In Room view, arrow keys look around the room. In Walk view, W A S D or the up and down arrows move, left and right arrows turn, Space jumps, Shift walks faster, E uses what you are facing, R returns to the start and C returns to the cube.</p>
+
+<header>
+  <h1><svg viewBox="0 0 36 40" aria-hidden="true"><path fill="#ffe6b8" d="M1 10 18 1 35 10 18 19Z"/><path fill="#e8773c" d="M1 12 17 21V39L1 30Z"/><path fill="#309d9f" d="M19 21 35 12V30L19 39Z"/></svg><span>One Cube</span></h1>
+  <button id="motion" class="quiet" aria-pressed="false"><i class="switch"></i>Motion</button>
+  <a id="me" href="https://github.com/peterish8" target="_blank" rel="noopener" aria-label="Prathick Dhanes R on GitHub"><span>Prathick Dhanes R</span><img alt="" width="30" height="30" src="https://avatars.githubusercontent.com/u/181628466?v=4&amp;s=96" data-copy="/*AVATAR*/"></a>
+</header>
+
+<main>
+<section id="panel" class="glass" aria-label="Cube">
+  <div class="head"><h2 id="face">Front face</h2><span class="tag">Local play</span></div>
+  <div id="faces" role="group" aria-label="Six sides. Choose one to look at it and turn it."></div>
+  <div class="turns"><button id="cw" class="solid"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>Clockwise</button><button id="ccw"><svg viewBox="0 0 24 24" class="flip"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>Reverse</button></div>
+  <div id="review" hidden>
+    <div class="turns"><button id="keep" class="solid"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg>Keep turn</button><button id="drop"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>Undo preview</button></div>
+    <button id="propose" class="wide">Propose this turn on GitHub</button>
+  </div>
+  <p id="note" role="status"></p>
+  <div class="moves"><span class="tag">Moves</span><div id="trail"></div></div>
+  <div class="small"><button id="undo" class="quiet">Undo</button><button id="scramble" class="quiet">Scramble</button><button id="restart" class="quiet">Restart</button><button id="flat" class="quiet" aria-pressed="false">All sides</button></div>
+</section>
+
+<div id="hud" aria-hidden="true"><i id="cross"></i><div id="cue"></div><div id="ask"></div><div id="stick"><i></i></div></div>
+<button id="jump" class="glass" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M12 19V6M6 11l6-6 6 6"/></svg></button>
+<p id="say" class="sr" role="status"></p>
+
+<nav id="dock" class="glass" aria-label="Room controls">
+  <div class="seg" role="group" aria-label="View"><button data-go="cube" aria-pressed="true">Cube</button><button data-go="room" aria-pressed="false">Room</button><button data-go="walk" aria-pressed="false">Walk</button></div>
+  <div class="tools">
+    <button id="blinds" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 4h16M4 8.500h16M4 13h16M4 17.500h16M16 17.500V21"/></svg><span>Blinds</span></button>
+    <button id="lamps" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M8 4h8l3 9H5zM12 13v7M8 20h8"/></svg><span>Lamps</span></button>
+    <button id="power" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M12 3v8M6.500 6a8.500 8.500 0 1 0 11 0"/></svg><span>Screen</span></button>
+    <button id="reset"><svg viewBox="0 0 24 24"><path d="M5 8a8 8 0 1 1-1 7M5 3v5h5"/></svg><span>Reset</span></button>
+    <button id="projects"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM8 8h8v8H8z"/></svg><span>Projects</span></button>
+  </div>
+</nav>
+</main>
+
+<div id="load" role="status"><div class="bar"><i></i></div><span>Opening the room</span></div>
+<div id="trouble" class="glass" role="alert" hidden><p></p><button id="again">Reload</button></div>
+
+<dialog id="showcase" class="glass" aria-labelledby="showTitle">
+  <div class="top"><div><h2 id="showTitle">Selected work</h2><p>By Prathick Dhanes R. Links open public pages only.</p></div><button data-close aria-label="Close selected work">Close</button></div>
+  <div id="cards"></div>
+  <h3>Private for now</h3>
+  <div id="closed"></div>
+</dialog>
+
+<dialog id="proposal" class="glass" aria-labelledby="propTitle">
+  <div class="top"><h2 id="propTitle">Propose a turn</h2><button data-close aria-label="Close proposal">Close</button></div>
+  <p>This cube lives only in your browser. Posting opens a public proposal on GitHub for a person to read. Nothing is sent until you submit it there, and no shared cube is updated yet.</p>
+  <p id="propName" class="name"></p>
+  <a id="issue" class="button solid" target="_blank" rel="noopener">Open a prefilled issue</a>
+  <details><summary>Use a pull request instead</summary><p>Copy the move, open GitHub's editor, check the file name and paste it if the box is empty.</p><pre id="json" tabindex="0"></pre><div class="turns"><button id="copy">Copy the move</button><a id="pr" class="button" target="_blank" rel="noopener">Open GitHub's editor</a></div></details>
+</dialog>
+<script id="pack" type="application/octet-stream">/*PACK*/</script>
+<script type="module">/*SCRIPT*/</script>
+</body>
+</html>

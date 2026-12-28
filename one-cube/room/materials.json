@@ -9,7 +9,7 @@
   "honey": {"tex": "oak", "tile": 0.95, "tint": "#e8b98c", "rough": 0.9, "coat": 0.15, "relief": 0.6},
   "walnut": {"tex": "walnut", "tile": 0.95, "tint": "#ffffff", "rough": 0.85, "coat": 0.18, "relief": 0.6},
   "mustard": {"tex": "linen", "tile": 0.1, "tint": "#d99a3a", "rough": 1.0, "relief": 0.5, "thin": 0.5},
-  "cotton": {"tex": "linen", "tile": 0.075, "tint": "#efe6d5", "rough": 1.0, "relief": 0.4},
+  "cotton": {"tex": "linen", "tile": 0.075, "tint": "#f2e8d6", "rough": 1.0, "relief": 0.4},
   "cloth": {"tex": "linen", "tile": 0.085, "tint": "#ffffff", "rough": 1.0, "relief": 0.6},
   "knit": {"tex": "knit", "tile": 0.26, "tint": "#2f8287", "rough": 1.0, "relief": 0.9},
   "knitWarm": {"tex": "knit", "tile": 0.3, "tint": "#c9713a", "rough": 1.0, "relief": 0.9},

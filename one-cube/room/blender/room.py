@@ -132,13 +132,13 @@ def architecture():
     fx = X - t + .045
     for s in (-1, 1):
         box('jamb', (.07, .045, wh), (fx, wy + s * (wd / 2 - .022), WZ0 + wh / 2), 'joinery', .004, grain='z')
-    box('head', (.07, wd, .045), (fx, wy, WZ1 - .022), 'joinery', .004, grain='y')
-    box('sillbar', (.07, wd, .04), (fx, wy, WZ0 + .025), 'joinery', .004, grain='y')
+    box('head', (.066, wd - .089, .045), (fx, wy, WZ1 - .022), 'joinery', .004, grain='y')
+    box('sillbar', (.066, wd - .089, .04), (fx, wy, WZ0 + .025), 'joinery', .004, grain='y')
     TR = WZ0 + wh * .70
-    box('transom', (.075, wd - .06, .052), (fx, wy, TR), 'joinery', .005, grain='y')
+    box('transom', (.075, wd - .090, .052), (fx, wy, TR), 'joinery', .005, grain='y')
     for k in (-1, 1):
         yy2 = wy + k * wd / 3 / 2
-        box('mullion', (.075, .05, wh - .06), (fx, yy2, WZ0 + wh / 2), 'joinery', .005, grain='z')
+        box('mullion', (.069, .05, wh - .086), (fx, yy2, WZ0 + wh / 2), 'joinery', .005, grain='z')
     third = (wd - .045 * 2) / 3
     for i in range(3):
         c = wy + (i - 1) * third
@@ -146,7 +146,7 @@ def architecture():
             a = third - .046
             for s in (-1, 1):
                 box('sash', (.04, .034, z1 - z0), (fx + .004, c + s * (a / 2 - .017), (z0 + z1) / 2), 'joinery', .006, grain='z')
-                box('sash', (.04, a, .034), (fx + .004, c, (z0 if s < 0 else z1) - s * .017), 'joinery', .006, grain='y')
+                box('sash', (.038, a - .069, .034), (fx + .004, c, (z0 if s < 0 else z1) - s * .017), 'joinery', .006, grain='y')
     for i in (-1, 1):
         box('latch', (.014, .012, .07), (fx + .040, wy + i * (third / 2 + .03), WZ0 + .34), 'brass', .004, bake='V')
         box('latchArm', (.012, .014, .085), (fx + .052, wy + i * (third / 2 + .03), WZ0 + .31), 'brass', .005, rot=(.15, 0, 0), bake='V')
@@ -217,8 +217,15 @@ def blinds():
     wy = (WY0 + WY1) / 2
     box('blindHead', (.055, wd + .01, .045), (X, wy, WZ1 - .024), 'honey', .004, grain='y')
     for i in range(n):
-        o = box(f'slat{i:02d}', (.050, wd, .0032), (X, wy, 0), 'honey', .0012, 1, grain='y', bake='S', slat=i)
-    o = box(f'slat{n}', (.052, wd, .016), (X, wy, 0), 'honey', .004, 2, grain='y', bake='S', slat=n)
+        slat_box(f'slat{i:02d}', (.050, wd, .0032), (X, wy, 0), .0012, 1, i)
+    slat_box(f'slat{n}', (.052, wd, .016), (X, wy, 0), .004, 2, n)
+
+
+def slat_box(name, size, loc, bevel, seg, i):
+    """Cut along its length, because its light is stored per vertex."""
+    bm = cube(*size, bevel, seg)
+    bmesh.ops.subdivide_edges(bm, edges=[e for e in bm.edges if e.calc_length() > .5], cuts=22, use_grid_fill=True)
+    make(name, bm, 'honey', loc, grain='y', bake='S', slat=i)
 
 
 def pose_blinds(closed):
@@ -690,7 +697,7 @@ def bed():
 
 
 def cloth_bed(b):
-    """Pillows, duvet and throw are settled with Blender's cloth solver."""
+    """Pillows, duvet, turned edge and throw."""
     cx, cy, w, L, z, yh, yf = b
     sc = bpy.context.scene
     col = []
@@ -730,73 +737,103 @@ def cloth_bed(b):
         pil.append(ob)
     for ob in pil[2:]:
         ob.modifiers.new('c', 'COLLISION'); ob.collision.thickness_outer = .008
-    # Duvet
-    dw, dl = 1.62, 1.72
-    nx, ny = 74, 78
-    bm = grid(dw, dl, nx, ny)
-    l = bm.loops.layers.uv['uv0']
+    # Duvet and throw follow the mattress as a developable drape: flat over the top,
+    # round the edge, then hanging in gathers. Creases are laid as tapered strokes.
+    def field(seed, n, long, wide, amp, spread):
+        q = random.Random(seed)
+        st = [(q.uniform(-.8, .8), q.uniform(-.8, .8), q.gauss(0, spread), q.uniform(.5, 1) * long, q.uniform(.7, 1.4) * wide, q.uniform(.4, 1) * amp, q.uniform(-1.5, 1.5)) for _ in range(n)]
+        def f(X, Y):
+            h = 0
+            for x, y, a, ln, wd, am, bend in st:
+                dx, dy = X - x, Y - y
+                p = dx * math.cos(a) + dy * math.sin(a)
+                t = -dx * math.sin(a) + dy * math.cos(a) - bend * p * p
+                e = (p / ln) ** 2 * 4 + (t / wd) ** 2
+                if e < 9:
+                    h += am * (math.exp(-e) - .45 * math.exp(-((p / ln) ** 2 * 4 + ((t - wd * 1.5) / wd) ** 2)))
+            return h
+        return f
+    edge = cx - w / 2 + .012
+    def drape(X, y, h, lift, hang, seed, floor=.075):
+        """X is distance across the cloth from the bed's right side; returns a point lifted by h along the normal."""
+        R = .055 + lift
+        flat = cx + w / 2 - .03 - edge - R
+        top = z + lift
+        if X < flat:
+            return Vector((cx + w / 2 - .03 - X, y, top + h)), 0
+        a = (X - flat) / R
+        if a < math.pi / 2:
+            return Vector((edge + R - (R + h) * math.sin(a), y, top - R + (R + h) * math.cos(a))), a / 3
+        d = X - flat - R * math.pi / 2
+        k = min(1, d / .20)
+        g = .024 * k * (math.sin(y * 19 + seed) + .55 * math.sin(y * 33 + seed * 2.1 + d * 3) + .3 * math.sin(y * 57 + d * 7))
+        return Vector((edge - h * (1 - k * .4) - .012 * k - max(-.018, g) - .02 * k, y + .012 * k * math.sin(y * 19 + seed + 1.3), top - R - d)), 1
+    def cloth_sheet(name, mat, width, y0, y1, nx, ny, lift, thick, height, uvf, seed, skew=0, tint=None):
+        bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0')
+        g = []
+        for j in range(ny + 1):
+            row = []
+            for i in range(nx + 1):
+                X = i / nx * width; Y = y0 + (y1 - y0) * j / ny + skew * (X - width / 2)
+                h = height(X, Y, i / nx, j / ny)
+                p, k = drape(X + .010 * math.sin(Y * 9 + seed), Y, h, lift, 0, seed)
+                row.append(bm.verts.new(p))
+            g.append(row)
+        for j in range(ny):
+            for i in range(nx):
+                f = bm.faces.new((g[j][i + 1], g[j][i], g[j + 1][i], g[j + 1][i + 1]))
+                for lp, (a, c) in zip(f.loops, ((i + 1, j), (i, j), (i, j + 1), (i + 1, j + 1))):
+                    lp[l].uv = uvf(a / nx * width, c / ny * (y1 - y0))
+        bm.normal_update()
+        o = make(name, bm, mat, uv=None, recalc=False, bake='V', smooth=80, tint=tint)
+        m = o.modifiers.new('sol', 'SOLIDIFY'); m.thickness = thick; m.offset = -1; m.use_rim = True
+        apply(o); paint(o.data, tint); normals(o.data, 80)
+        return o
     u0, v0, u1, v1 = P['duvet']
     k = (u1 - u0) / 1.78
-    r = random.Random(2)
-    for f in bm.faces:
-        for lp in f.loops:
-            lp[l].uv = (u0 + (lp.vert.co.x + .86) * k, v0 + (lp.vert.co.y + .88) * k)
-    ph = [r.uniform(0, 6.28) for _ in range(8)]
-    for v in bm.verts:
-        X, Y = v.co.x, v.co.y
-        # Gathered in a little before it falls, so it settles into folds
-        v.co.x = X * .93 + .014 * math.sin(Y * 13 + ph[0]) + .010 * math.sin(Y * 23 + X * 5 + ph[1])
-        v.co.y = Y * .94 + .016 * math.sin(X * 12 + ph[2]) + .010 * math.sin(X * 21 + Y * 6 + ph[3])
-        v.co.z = .035 * math.sin(X * 8 + ph[4]) * math.sin(Y * 7 + ph[5]) + .02 * math.sin(X * 17 + Y * 11 + ph[6])
-    bm.normal_update()
-    duv = make('duvet', bm, 'printCloth', (cx - .035, cy - .175, z + .10), uv=None, recalc=False, bake='V', smooth=80)
-    m = duv.modifiers.new('cl', 'CLOTH')
-    s = m.settings
-    s.quality = 6; s.mass = .5; s.tension_stiffness = 12; s.compression_stiffness = 12; s.shear_stiffness = 5; s.bending_stiffness = 1.2; s.air_damping = 2
-    m.collision_settings.collision_quality = 3; m.collision_settings.distance_min = .008; m.collision_settings.use_self_collision = True; m.collision_settings.self_distance_min = .006
-    m.point_cache.frame_end = 60
-    sc.frame_start, sc.frame_end = 1, 60
-    for fnum in range(1, 53):
-        sc.frame_set(fnum)
-    apply(duv)
-    # Give it loft: puffed between quilting lines, then a turned underside
-    me = duv.data
-    me.update()
-    n = [v.normal.copy() for v in me.vertices]
-    for j in range(ny + 1):
-        for i in range(nx + 1):
-            v = me.vertices[j * (nx + 1) + i]
-            q = (abs(math.sin(math.pi * i / nx * 5)) * abs(math.sin(math.pi * j / ny * 5))) ** .45
-            v.co += n[v.index] * .020 * q
-    m = duv.modifiers.new('sub', 'SUBSURF'); m.levels = 1; m.render_levels = 1
-    m = duv.modifiers.new('sol', 'SOLIDIFY'); m.thickness = .022; m.offset = -1; m.use_rim = True
-    apply(duv)
-    paint(duv.data, None); normals(duv.data, 80)
-    duv.modifiers.new('c', 'COLLISION'); duv.collision.thickness_outer = .010; duv.collision.cloth_friction = 20
-    # Throw across the foot
-    bm = grid(1.50, .62, 80, 36)
-    for v in bm.verts:
-        X, Y = v.co.x, v.co.y
-        v.co.y = Y * .84 + .018 * math.sin(X * 11 + .6) + .008 * math.sin(X * 25)
-        v.co.z = .022 * math.sin(Y * 34 + 1.4 * math.sin(X * 3))
-        v.co.x = X * .97
-    bm.normal_update()
-    thr = make('throw', bm, 'knit', (cx - .075, yf + .42, z + .15), (0, 0, .05), uv=None, recalc=False, bake='V', smooth=80)
-    m = thr.modifiers.new('cl', 'CLOTH'); s = m.settings
-    s.quality = 6; s.mass = .6; s.tension_stiffness = 10; s.compression_stiffness = 10; s.bending_stiffness = 1.5
-    m.collision_settings.distance_min = .008; m.collision_settings.use_self_collision = True
-    m.point_cache.frame_end = 50
-    for fnum in range(1, 45):
-        sc.frame_set(fnum)
-    apply(thr)
-    m = thr.modifiers.new('sol', 'SOLIDIFY'); m.thickness = .009; m.offset = 1
-    apply(thr)
-    paint(thr.data, None); normals(thr.data, 80)
-    for o in col:
-        bpy.data.objects.remove(o)
-    for o in pil + [duv]:
+    crease, small = field(5, 30, .34, .022, .017, .8), field(9, 70, .15, .011, .007, 1.4)
+    dy0, dy1 = yf + .055, yh - .50
+    def puff(X, Y, a, b_):
+        rim = min(1, min(a, 1 - a, b_, 1 - b_) * 14)
+        q = (abs(math.sin(math.pi * a * 5)) * abs(math.sin(math.pi * b_ * 4.5))) ** .4
+        x_, y_ = X - .8, Y - (dy0 + dy1) / 2
+        return .012 + rim * (.020 * q + crease(x_, y_) + small(x_, y_)) + .010 * math.sin(X * 5 + 1) * math.sin(Y * 4.3 + .6)
+    cloth_sheet('duvet', 'printCloth', 1.46, dy0, dy1, 132, 120, .012, .020, puff, lambda a, c: (u0 + a * k, v0 + c * k), .7)
+    # The top edge is turned back, showing the plain underside
+    def turn(X, Y, a, b_):
+        x_, y_ = X - .8, Y - dy1
+        return .046 + .014 * math.sin(math.pi * min(1, b_ * 1.0)) + .012 * math.sin(X * 7 + .4) * b_ + crease(x_, y_ + .3) * .8 + small(x_ + .2, y_) * .8
+    cloth_sheet('duvetTurn', 'cotton', 1.45, dy1 - .24, dy1 + .012, 120, 24, .012, .014, turn, lambda a, c: (a, c), .7, tint='#e9c9a0')
+    # Knitted throw across the foot, a little askew, with a fringe
+    c2, s2 = field(21, 13, .30, .026, .016, .5), field(23, 26, .16, .013, .007, 1.2)
+    ty = yf + .20
+    def heavy(X, Y, a, b_):
+        base = puff(X, Y, min(.95, X / 1.46), min(.95, max(.05, (Y - dy0) / (dy1 - dy0))))
+        return .006 + base + .5 * (abs(c2(X - .8, Y - ty - .25)) + abs(s2(X - .8, Y - ty - .25)))
+    cloth_sheet('throw', 'knit', 1.40, ty, ty + .52, 110, 50, .024, .010, heavy, lambda a, c: (a, c), .7, skew=.09)
+    bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0')
+    q = random.Random(31)
+    for i in range(46):
+        c = (i + .5) / 46
+        X = 1.395; Y = ty + .52 * c + .09 * (X - .70)
+        p, _ = drape(X + .010 * math.sin(Y * 9 + .7), Y, heavy(X, Y, 1, c), .024, 0, .7)
+        ln = q.uniform(.055, .075); sx, sy = q.uniform(-.006, .010), q.uniform(-.012, .012)
+        rings = []
+        for t in range(4):
+            f_ = t / 3; r_ = .0036 * (1 - .35 * f_)
+            c_ = p + Vector((sx * f_ * f_ + .003, sy * f_ * f_, -ln * f_ + .006))
+            rings.append([bm.verts.new(c_ + Vector((r_ * math.cos(a_), r_ * math.sin(a_), 0))) for a_ in (0, 1.257, 2.513, 3.77, 5.027)])
+        for A, B in zip(rings, rings[1:]):
+            for j in range(5):
+                f = bm.faces.new((A[j], A[(j + 1) % 5], B[(j + 1) % 5], B[j]))
+                for lp in f.loops:
+                    lp[l].uv = (lp.vert.co.y * 4, lp.vert.co.z)
+    make('throwFringe', bm, 'knit', uv=None, bake='V')
+    for o in pil:
         for m in list(o.modifiers):
             o.modifiers.remove(m)
+    for o in col:
+        bpy.data.objects.remove(o)
 
 
 def bedside():

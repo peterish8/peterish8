@@ -1,0 +1,264 @@
+"""Turn the baked scene into compact buffers and images for the page."""
+import bpy, numpy as np, json, os, time, gzip
+from multiprocessing import Pool
+from PIL import Image
+import lib
+
+K, RANGE = 40.0, 16.0
+T0 = time.time()
+
+
+def say(*a):
+    print(f'[{time.time() - T0:6.1f}]', *a, flush=True)
+
+
+def enc(L, rng=RANGE):
+    """Log-encode linear light into bytes. The shader inverts it."""
+    return np.clip(np.log2(1 + np.maximum(L, 0) * K) / np.log2(1 + rng * K) * 255 + .5, 0, 255).astype(np.uint8)
+
+
+def shift(a, dy, dx):
+    r = np.zeros_like(a)
+    H, W = a.shape[:2]
+    y0, y1, x0, x1 = max(0, dy), min(H, H + dy), max(0, dx), min(W, W + dx)
+    r[y0:y1, x0:x1] = a[y0 - dy:y1 - dy, x0 - dx:x1 - dx]
+    return r
+
+
+def denoise(L, pos, nrm, mask, texel, its=4, sig=.55):
+    """Edge-aware a-trous filter in light space: only mixes texels that are neighbours in the room."""
+    e = np.log2(1 + np.maximum(L, 0) * K).astype(np.float32)
+    m = mask.astype(np.float32)
+    for it in range(its):
+        s = 1 << it
+        num, den = e * m[..., None], m.copy()
+        lum = e.mean(-1)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if not (dx or dy):
+                    continue
+                q, sm = shift(e, dy * s, dx * s), shift(m, dy * s, dx * s)
+                d2 = ((shift(pos, dy * s, dx * s) - pos) ** 2).sum(-1)
+                c = np.maximum((shift(nrm, dy * s, dx * s) * nrm).sum(-1), 0)
+                w = sm * m * (.5 if dx and dy else .75) * np.exp(-d2 / (2.2 * s * texel) ** 2) * c ** 24 * np.exp(-((q.mean(-1) - lum) / (sig / (1 + .8 * it))) ** 2)
+                num += q * w[..., None]; den += w
+        e = np.where(m[..., None] > 0, num / np.maximum(den, 1e-6)[..., None], 0)
+    return (2 ** e - 1) / K
+
+
+def fill(L, mask):
+    """Push light into the gutters, then a pull-push so empty texels compress well."""
+    L, m = L.copy(), mask.copy()
+    for _ in range(4):
+        num, den = np.zeros_like(L), np.zeros(m.shape, np.float32)
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (-1, -1), (1, -1), (-1, 1)):
+            sm = shift(m, dy, dx)
+            num += shift(L, dy, dx) * sm[..., None]; den += sm
+        g = ~m & (den > 0)
+        L[g] = (num / np.maximum(den, 1)[..., None])[g]; m = m | g
+    lv = [(L * m[..., None], m.astype(np.float32))]
+    while lv[-1][0].shape[0] > 1:
+        a, b = lv[-1]
+        h = a.shape[0] // 2
+        lv.append((a.reshape(h, 2, h, 2, 3).sum((1, 3)), b.reshape(h, 2, h, 2).sum((1, 3))))
+    up = lv[-1][0] / max(lv[-1][1].max(), 1)
+    for a, b in reversed(lv[:-1]):
+        up = up.repeat(2, 0).repeat(2, 1)
+        up = np.where(b[..., None] > 0, a / np.maximum(b, 1e-6)[..., None], up)
+    return np.where(m[..., None], L, up)
+
+
+def atlas(job):
+    work, out, k, st, texel = job
+    L = np.load(f'{work}/lm_{k}_{st}.npy').astype(np.float32)
+    pos, nrm, mask = np.load(f'{work}/pos_{k}.npy'), np.load(f'{work}/nrm_{k}.npy').astype(np.float32), np.load(f'{work}/mask_{k}.npy')
+    L[~np.isfinite(L)] = 0
+    L = denoise(L, pos, nrm, mask, texel)
+    # A few texels sit inside other objects and bake black: borrow from neighbours instead
+    L = fill(L, mask)
+    if st == 'd':
+        n = L.shape[0] // 2
+        L = L.reshape(n, 2, n, 2, 3).mean((1, 3))
+    p = f'{out}/lm{k}_{st}.webp'
+    Image.fromarray(enc(L)).save(p, quality=90 if st != 'd' else 84, method=6)
+    return p, os.path.getsize(p), [float(np.percentile(L[mask] if st != 'd' else L, q)) for q in (5, 50, 95, 99.9)]
+
+
+def arr(col, name, n, t=np.float32):
+    a = np.empty(n, t); col.foreach_get(name, a); return a
+
+
+def run(work, out, size):
+    os.makedirs(out, exist_ok=True)
+    bpy.ops.wm.open_mainfile(filepath=work + '/bake.blend')
+    extra = json.load(open(work + '/extra.json'))
+    states = [s for s in 'abcd' if os.path.exists(f'{work}/v_{s}.npz')]
+    vl = {s: np.load(f'{work}/v_{s}.npz') for s in states}
+    blob, groups = [], []
+    off = 0
+
+    def put(a):
+        nonlocal off
+        b = a.tobytes(); b += b'\0' * (-len(b) % 4)
+        o = off; blob.append(b); off += len(b)
+        return o
+    LO, HI = np.array([-3.0, -3.0, -.1]), np.array([3.0, 3.0, 2.9])
+    LO3, HI3 = np.array([LO[0], LO[2], -HI[1]]), np.array([HI[0], HI[2], -LO[1]])
+    tv = tt = 0
+    objs = sorted([o for o in bpy.data.objects if o.type == 'MESH'], key=lambda o: o.name)
+    slats = [o for o in objs if o.name.startswith('S_')]
+    ph = {}
+
+    def gather(o):
+        me = o.data
+        me.calc_loop_triangles()
+        nt, nl = len(me.loop_triangles), len(me.loops)
+        g = dict(tri=arr(me.loop_triangles, 'loops', nt * 3, np.int32).reshape(-1, 3), mat=arr(me.loop_triangles, 'material_index', nt, np.int32),
+                 vi=arr(me.loops, 'vertex_index', nl, np.int32), n=arr(me.corner_normals, 'vector', nl * 3).reshape(-1, 3), uv=arr(me.uv_layers['uv0'].data, 'uv', nl * 2).reshape(-1, 2),
+                 col=arr(me.color_attributes['col'].data, 'color_srgb', nl * 4).reshape(-1, 4))
+        co = arr(me.vertices, 'co', len(me.vertices) * 3).reshape(-1, 3)
+        g['p'] = co[g['vi']]
+        g['sw'] = arr(me.attributes['sw'].data, 'value', len(co))[g['vi']]
+        g['tag'] = arr(me.attributes['tag'].data, 'value', len(co))[g['vi']]
+        if 'uv1' in me.uv_layers:
+            g['uv1'] = arr(me.uv_layers['uv1'].data, 'uv', nl * 2).reshape(-1, 2)
+        if o.name in vl[states[0]]:
+            key = np.concatenate([g['vi'][:, None], np.round(g['n'] * 6).astype(np.int32)], 1)
+            _, inv = np.unique(key, axis=0, return_inverse=True); inv = inv.ravel()
+            c = np.bincount(inv).astype(np.float32)
+            for s in states:
+                L = vl[s][o.name].astype(np.float32); L[~np.isfinite(L)] = 0
+                L = np.log2(1 + np.clip(L, 0, 60) * K)
+                L = np.stack([np.bincount(inv, L[:, i]) / c for i in range(3)], 1)
+                # One gentle pass along the surface evens out sampling grain
+                a, b = g['tri'][:, [0, 1, 2]].ravel(), g['tri'][:, [1, 2, 0]].ravel()
+                a, b = inv[a], inv[b]
+                w = np.bincount(a, minlength=len(L)) + np.bincount(b, minlength=len(L)) + 2.5
+                L = np.stack([(np.bincount(a, L[b, i], len(L)) + np.bincount(b, L[a, i], len(L)) + 2.5 * L[:, i]) / w for i in range(3)], 1)
+                g['l' + s] = ((2 ** L - 1) / K)[inv]
+        return g
+
+    def emit(kind, name, g, tris):
+        nonlocal tv, tt
+        li = tris.ravel()
+        cols = []
+        # three.js axes from here on: x, z, -y
+        q = g['p'][li]
+        p = np.round((np.stack([q[:, 0], q[:, 2], -q[:, 1]], 1) - LO3) / (HI3 - LO3) * 65535).astype(np.uint16)
+        n = g['n'][li]; n = np.round(np.stack([n[:, 0], n[:, 2], -n[:, 1]], 1) * 127).astype(np.int8)
+        d = lib.MATS.get(name, {})
+        uv = g['uv'][li] / d.get('tile', 1)
+        # Bring each triangle's tile close to the origin, keeping neighbours joined where they already are
+        if 'tile' in d:
+            uv = uv - np.floor(uv.min(0))
+        us, uo = np.maximum(np.ptp(uv, 0), 1e-6), uv.min(0)
+        uvq = np.round((uv - uo) / us * 65535).astype(np.uint16)
+        c = np.round(np.clip(g['col'][li], 0, 1) * 255).astype(np.uint8)
+        c[:, 3] = np.where(g['tag'][li] >= 0, g['tag'][li], 255).astype(np.uint8)
+        parts = [('p', np.concatenate([p, np.zeros((len(p), 1), np.uint16)], 1)), ('n', np.concatenate([n, np.zeros((len(n), 1), np.int8)], 1)), ('u', uvq), ('c', c)]
+        if 'uv1' in g:
+            parts.append(('l', np.round(np.clip(g['uv1'][li], 0, 1) * 65535).astype(np.uint16)))
+        if 'la' in g:
+            z = np.zeros((len(li), 3), np.float32)
+            A, B, C, D = [g.get('l' + s, None) for s in 'abcd']
+            A, B, C, D = [z if q is None else q[li] for q in (A, B, C, D)]
+            sw = np.clip(g['sw'][li] / .02 * 255, 0, 255).astype(np.uint8)
+            parts += [('x', np.concatenate([enc(A), sw[:, None]], 1)), ('y', np.concatenate([enc(B), enc(D.mean(1))[:, None]], 1)), ('z', np.concatenate([enc(C), np.zeros((len(li), 1), np.uint8)], 1))]
+        raw = np.concatenate([a.view(np.uint8).reshape(len(li), -1) for _, a in parts], 1)
+        v = np.ascontiguousarray(raw).view(np.dtype((np.void, raw.shape[1]))).ravel()
+        _, first, inv = np.unique(v, return_index=True, return_inverse=True)
+        # Keep first-seen order so neighbouring vertices stay together
+        o_ = np.argsort(first); rank = np.empty_like(o_); rank[o_] = np.arange(len(o_)); first = first[o_]; idx = rank[inv.ravel()]
+        it = np.uint16 if len(first) < 65536 else np.uint32
+        rec = dict(kind=kind, mat=name, nv=len(first), ni=len(idx), i16=it is np.uint16, uvs=[float(x) for x in us], uvo=[float(x) for x in uo], idx=put(idx.astype(it)))
+        for k, a in parts:
+            rec[k] = put(np.ascontiguousarray(a[first]))
+        q = g['p'][li]; rec['box'] = [[float(q[:, 0].min()), float(q[:, 2].min()), float(-q[:, 1].max())], [float(q[:, 0].max()), float(q[:, 2].max()), float(-q[:, 1].min())]]
+        groups.append(rec); tv += len(first); tt += len(idx) // 3
+
+    for o in objs:
+        if not o.name.startswith('G_'):
+            continue
+        g = gather(o)
+        kind = o['bake']
+        for i, m in enumerate(o.data.materials):
+            t = g['tri'][g['mat'] == i]
+            if len(t):
+                emit(kind, m.name, g, t)
+                if m.name not in lib.MATS and m.use_nodes:
+                    ph[m.name] = m
+    # The blind: every slat in its own space, tagged with its number, lit in both poses
+    gs = [gather(o) for o in slats]
+    base = 0
+    for g in gs:
+        g['tri'] = g['tri'] + base; base += len(g['p'])
+    G = {k: np.concatenate([g[k] for g in gs]) for k in gs[0]}
+    loc = slats[0].location
+    G['p'] = G['p'] + np.array([loc.x, loc.y, 0], np.float32)
+    emit('S', 'honey', G, G['tri'])
+    say(len(groups), 'draw groups', tv, 'vertices', tt, 'triangles', off / 1e6, 'MB')
+
+    # Live panels (the framed picture, the clock) take their light from the baked wall around them
+    pos, nrm, mask = [np.load(f'{work}/{n}_A.npy') for n in ('pos', 'nrm', 'mask')]
+    near = {}
+    for r in groups:
+        if r['kind'].startswith('N_'):
+            lo, hi = np.array(r['box'][0]), np.array(r['box'][1])
+            lo, hi = np.array([lo[0], -hi[2], lo[1]]), np.array([hi[0], -lo[2], hi[1]])
+            d = np.maximum(np.maximum(lo - pos, pos - hi), 0); d = np.sqrt((d ** 2).sum(-1)); d[~mask] = 9
+            m = (d < .14) & (nrm[..., 1] < -.8)
+            if m.sum() > 20:
+                near[r['kind'][2:]] = [[float(x) for x in np.median(np.load(f'{work}/lm_A_{s}.npy')[m].astype(np.float32), 0)] for s in states]
+    # City and sky
+    z = np.load(work + '/city.npz'); v = z['v']
+    v = np.stack([v[:, 0], v[:, 2], -v[:, 1]], 1).astype(np.float32)
+    city = dict(nv=len(v), p=put(v), u=put(np.round(np.clip(z['uv'], 0, 1) * 65535).astype(np.uint16)))
+    Image.fromarray(enc(np.load(work + '/city.npy'))).save(out + '/city.webp', quality=88, method=6)
+    S = np.load(work + '/sky.npy')
+    H, W_ = S.shape[:2]
+    # u = .5 looks along -x, straight out of the window: keep that half
+    Image.fromarray(enc(S[:, W_ // 4:W_ * 3 // 4])).save(out + '/sky.webp', quality=88, method=6)
+    for s in 'abcd':
+        p = f'{work}/probe_{s}.npy'
+        if os.path.exists(p):
+            im = Image.fromarray(enc(np.load(p).astype(np.float32)))
+            if s == 'd':
+                im = im.resize((512, 256))
+            im.save(f'{out}/probe_{s}.webp', quality=86, method=6)
+    # Poly Haven surfaces: colour, and normal.xy + roughness in one image
+    phm = {}
+    for name, m in ph.items():
+        T = {}
+        P = m.node_tree.nodes['Principled BSDF']
+        def find(sock, seen=0):
+            for l in sock.links:
+                n = l.from_node
+                if n.type == 'TEX_IMAGE':
+                    return n.image
+                for s in n.inputs:
+                    r = find(s)
+                    if r:
+                        return r
+        for k, s in (('c', 'Base Color'), ('n', 'Normal'), ('r', 'Roughness')):
+            im = find(P.inputs[s])
+            if im:
+                q = arr(im, 'pixels', im.size[0] * im.size[1] * im.channels).reshape(im.size[1], im.size[0], -1)[::-1]
+                T[k] = Image.fromarray((np.clip(q[..., :3], 0, 1) * 255 + .5).astype(np.uint8)).resize((512, 512), Image.LANCZOS)
+        al = P.inputs['Alpha'].links
+        key = name.split('.')[0]
+        T['c'].save(f'{out}/{key}_c.webp', quality=84, method=6)
+        n = np.array(T['n']).copy(); n[..., 2] = np.array(T['r'])[..., 1]
+        Image.fromarray(n).save(f'{out}/{key}_n.webp', quality=84, method=6)
+        phm[name] = dict(key=key, alpha=bool(al), metal=not P.inputs['Metallic'].links and P.inputs['Metallic'].default_value or 0)
+    # Denoise and write lightmaps in parallel
+    texel = {'A': .0085, 'B': .0015}
+    jobs = [(work, out, k, s, texel[k]) for k in 'AB' for s in states]
+    with Pool(4) as p:
+        for r in p.imap(atlas, jobs):
+            say(*r)
+    raw = b''.join(blob)
+    meta = dict(lo=[float(LO[0]), float(LO[2]), float(-HI[1])], hi=[float(HI[0]), float(HI[2]), float(-LO[1])], k=K, range=RANGE, groups=groups, city=city, solids=extra['solids'], near=near, ph=phm, tris=tt, verts=tv,
+                states=states)
+    open(out + '/scene.bin.gz', 'wb').write(gzip.compress(raw, 9))
+    json.dump(meta, open(out + '/scene.json', 'w'), separators=(',', ':'))
+    say('geometry', len(raw) / 1e6, 'MB raw', os.path.getsize(out + '/scene.bin.gz') / 1e6, 'MB gzipped')

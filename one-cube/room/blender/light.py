@@ -79,6 +79,7 @@ def setup(day=1, lamps=1, crt=1, sky=None):
 
 
 def camera(name, loc, target, fov):
+    name = 'cam_' + name
     c = bpy.data.objects.get(name) or bpy.data.objects.new(name, bpy.data.cameras.new(name))
     if c.name not in bpy.context.scene.collection.objects:
         bpy.context.scene.collection.objects.link(c)
