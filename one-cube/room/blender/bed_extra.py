@@ -255,7 +255,7 @@ def bedding():
     V = V + vnormal(V, F) * .0045        # clear of the duvet under it
     G = V.reshape(ny + 1, nx + 1, 3)
     lay = V[F].mean(1)
-    V2, F2, U2, m = two_sided(V, F, U * 1.9, .0022, (lay[:, 0] < X0 + .10) | (row > ny - 4))
+    V2, F2, U2, m = two_sided(V, F, U * 1.9, .0016, (V[F][:, :, 0].min(1) < X0 - .075) | (row > ny - 2))
     stripe = np.ones((len(F2), 3))
     for a, b_ in ((ny - 8, ny - 7), (ny - 6, ny - 5)):
         stripe[:len(F)][(row >= a) & (row < b_)] = np.array(lin('#4f8f8d'))
@@ -397,7 +397,6 @@ def old_book(M, t, h, d, tint, seed=0, spine=None, plate=None, bake='V', **k):
             v.co.x -= .0022 * (1 - q * q) + r.uniform(0, .0005)
     o = make('bookPages2', bm, 'paper', parent=M, bake=bake, tint='#e9dcbd', smooth=30, **k)
     if plate:
-        q = M @ T((d * .02, h * .16, t + .0014)) @ R(-math.pi / 2, 'X') @ R(math.pi, 'X') @ R(0)
         for w_, h_, c_, z_ in ((d * .56, h * .30, plate[0], 0), (d * .48, h * .24, plate[1], .0002)):
             bm = bmesh.new(); pts = rrect(w_, h_, .004, 3); bm.faces.new([bm.verts.new((p[0], p[1], z_)) for p in pts]); bm.normal_update()
             make('bookPlate', bm, 'paper', parent=M @ T((d * .02, h * .14, t + .0014)), bake=bake, tint=c_, recalc=False, **k)
@@ -489,7 +488,7 @@ def bedside(solid):
     x, y, w, d, h = .90, 1.86, .44, .38, .54
     # Top with a rounded nosing and two boards glued edge to edge
     for s, q in ((-1, 1.0), (1, .955)):
-        box('nsTop', (w + .03, (d + .02) / 2 - .0002, .024), (x, y + s * (d + .02) / 4, h - .012), 'honey', .0012 if 0 else .004, 3, tint=(q, q * .99, q * .97))
+        box('nsTop', (w + .03, (d + .02) / 2 - .0002, .024), (x, y + s * (d + .02) / 4, h - .012), 'honey', .004, 3, tint=(q, q * .99, q * .97))
     for s in (-1, 1):
         box('nsBody', (.020, d - .03, .20), (x + s * (w / 2 - .020), y + .005, h - .124), 'honey', .002, grain='y')
     box('nsBody', (w - .04, .014, .20), (x, y + d / 2 - .012, h - .124), 'honey', .002)
@@ -928,7 +927,6 @@ def side_table(solid):
         # The leg comes right through the top and is wedged
         lathe('rtTenon', [(0, .0005), (.0098, .0004), (.0100, 0)], 'honey', t + d * .080 + Vector((0, 0, h)), 18, bake='V', tint='#c79a74')
         box('rtWedge', (.0185, .0028, .0004), t + d * .080 + Vector((0, 0, h + .0006)), 'walnut', 0, 1, (0, 0, a + 1.57), bake='V')
-        b0 = d * .098; b1 = Vector((math.cos(a + 2.094), math.sin(a + 2.094), 0)) * .098
     solid('sideTable', t.x - .17, t.x + .17, t.y - .17, t.y + .17, 0, h)
     old_book(T(t + Vector((-.055, .050, h + .0004))) @ R(1.05), .024, .200, .138, '#5b7467', 21, 'spine6', ('#e8dab6', '#a5482f'))
     m = T(t + Vector((.075, -.045, h))) @ R(-.35)
@@ -984,7 +982,7 @@ def braid(name, R0, z, c, mat, tint, th=.0062, n=33, **k):
 
 def yarn(c, r, tint, seed):
     q = random.Random(seed); c = Vector(c)
-    blob('yarn', c, (r * .95,) * 3, 'knit' if 0 else 'cloth', seg=16, rings=10, lump=0, tint=tint)
+    blob('yarn', c, (r * .95,) * 3, 'cloth', seg=16, rings=10, lump=0, tint=tint)
     for i in range(7):
         ax = Vector((q.gauss(0, 1), q.gauss(0, 1), q.gauss(0, 1))).normalized(); u = ax.orthogonal().normalized(); v = ax.cross(u); off = q.uniform(-.55, .55)
         rr = math.sqrt(1 - off * off) * r

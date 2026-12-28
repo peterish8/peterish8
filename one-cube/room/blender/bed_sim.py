@@ -1,6 +1,6 @@
 """Bedding, simulated once and stored in bedding.npz, which room.py reads. Run again only when the bed changes size.
 
-  python bed_sim.py [pillows|duvet|sheet|throw ...]     redo some pieces, or all of them
+  python bed_sim.py [pillows|under|duvet|turn|cushion|throw ...]     redo some pieces, or all of them
 
 Every piece is a real two-sided or single sheet of cloth dropped on the bed: the pillows and the duvet are sewn from two
 layers and blown up from inside, so seams pucker and folds find their own place.
@@ -12,7 +12,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.environ.get('BED_OUT', HERE + '/bedding.npz')
 X0, X1, YH, YF, Z = 1.24, 2.34, 2.06, .06, .50     # bed sides, head, foot, top of the mattress
 CX = (X0 + X1) / 2
-PR = float(os.environ.get('PR', 8))
 
 
 def mesh(name, v, f):
@@ -121,7 +120,7 @@ def pillows(D):
             c = M @ Vector((.03, .03, 0)); n = (M.to_3x3() @ Vector((0, 0, 1))).normalized()
             for f, q in ((1, .50), (60, .50), (100, .135), (150, .135)):
                 ball.location = c + n * q + Vector((0, 0, -.06)); ball.keyframe_insert('location', frame=f)
-        v = drop(o, 130, mass=.02, tension=30, shear=16, bend=.25, pressure=PR, quality=7, shrink=-.03, self_=0, fric=4)
+        v = drop(o, 130, mass=.02, tension=30, shear=16, bend=.25, pressure=8, quality=7, shrink=-.03, self_=0, fric=4)
         D[f'pillow{k}_v'], D[f'pillow{k}_f'], D[f'pillow{k}_u'] = v, F, U * np.array([w / 46, h / 36])
         if ball:
             bpy.data.objects.remove(ball)
@@ -180,7 +179,7 @@ def duvet(D):
     V, F, S, U = bag(NX, NY, place, lambda i, j: (i, j) in ties)
     o = mesh('duvet', V, F)
     # The cloth is cut a little larger than it lies, so it has something to fold with
-    v = drop(o, int(os.environ.get('DF', 110)), mass=.022, tension=22, shear=9, bend=float(os.environ.get('DB', 1.5)), pressure=float(os.environ.get('DP', 5)), quality=6, shrink=-.05, self_=0, fric=5, damp=6, air=1.5)
+    v = drop(o, 110, mass=.022, tension=22, shear=9, bend=1.5, pressure=5, quality=6, shrink=-.05, self_=0, fric=5, damp=6, air=1.5)
     D['duvet_v'], D['duvet_f'], D['duvet_s'], D['duvet_u'] = v, F, S, U * np.array([w / NX, h / NY])
 
 
