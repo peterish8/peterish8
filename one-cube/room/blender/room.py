@@ -372,7 +372,7 @@ def props():
     T = DESK
     # The physical cube mirrors the one on the screen
     speedcube(-.945, 1.80, T + .0287, .057, math.radians(24), None, 'deskCube', twist=(.035, 0, -.055))
-    # Small digital clock: a tribute to Clockit
+    # Small digital clock
     C = Matrix.Translation((-.685, 1.80, T)) @ Matrix.Rotation(math.radians(-14), 4, 'Z')
     loft('clockBody', [(-.0310, .1440, .0600, .013, .0375), (-.0345, .1500, .0660, .0140, .0375), (-.0365, .1540, .0700, .016, .0375), (.030, .154, .070, .016, .0375), (.034, .146, .062, .014, .0375)], 'walnut', (0, 0, 0), parent=C, bake='B')
     loft('clockFace', [(-.0300, .1420, .0580, .012, .0375), (-.0370, .1400, .0560, .011, .0375), (-.0384, .1370, .0530, .0095, .0375)], 'black', (0, 0, 0), parent=C, bake='V', cap=(True, True))
