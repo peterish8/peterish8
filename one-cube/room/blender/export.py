@@ -2,7 +2,7 @@
 import bpy, numpy as np, json, os, time, gzip
 from multiprocessing import Pool
 from PIL import Image
-import lib
+import lib, light
 
 K, RANGE = 40.0, 16.0
 T0 = time.time()
@@ -231,6 +231,10 @@ def run(work, out, size):
                 w = np.bincount(a, minlength=len(L)) + np.bincount(b, minlength=len(L)) + 2.5
                 L = np.stack([(np.bincount(a, L[b, i], len(L)) + np.bincount(b, L[a, i], len(L)) + 2.5 * L[:, i]) / w for i in range(3)], 1)
                 g['l' + s] = ((2 ** L - 1) / K)[inv]
+                if s == 'c':
+                    # Lamplight through the lantern's paper: even, a little stronger low down
+                    r = g['p'] - np.array(light.LANTERN); on = np.linalg.norm(r, axis=1) < .21
+                    g['lc'][on] = np.array([.36, .235, .128]) * (1 - .9 * r[on, 2:3])
         return g
 
     def emit(kind, name, g, tris):

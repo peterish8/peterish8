@@ -33,6 +33,9 @@ def add(kind, name, loc, energy, colour, **k):
     return o
 
 
+LANTERN = (.55, -.25, 2.22)
+
+
 def setup(day=1, lamps=1, crt=1, sky=None):
     sc = bpy.context.scene
     for o in [o for o in bpy.data.objects if o.type == 'LIGHT']:
@@ -68,6 +71,9 @@ def setup(day=1, lamps=1, crt=1, sky=None):
         add('AREA', 'picLight', (.14, 2.1 - .157, 1.60 + .42 + .024), 1.5 * lamps, (1, .74, .46), shape='RECTANGLE', size=.27, size_y=.012).rotation_euler = (math.radians(28), 0, 0)
         # Teal strip under the wall shelf
         add('AREA', 'strip', (-1.33, 2.1 - .045, 1.640), 5.2 * lamps, (.10, .78, .80), shape='RECTANGLE', size=1.22, size_y=.014).rotation_euler = (math.radians(-12), 0, 0)
+        # The paper lantern, turned low. The light is just larger than the paper, so the paper throws no
+        # shadow; export.py gives the lantern itself its glow
+        add('POINT', 'lantern', LANTERN, 5.0 * lamps, (1, .66, .38), shadow_soft_size=.20)
     swap('bulb', emit('eBulb', warm, 14 * lamps))
     swap('crt', emit('eCrt', (.10, .22, .95), 2.6 * crt))
     swap('led', emit('eLed', (.2, 1, .7), 3 * crt))

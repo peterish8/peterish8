@@ -9,7 +9,7 @@ await build({ stdin: { contents: "export { cameraFor } from './src/views.js'; ex
 const V = await import(f), { Cube } = await import(new URL('src/cube.js', root)), k = +scale
 for (const z of sizes.split(',')) {
   const [w, h] = z.split('x').map(Number), W = Math.round(w * k), H = Math.round(h * k), s = await start({ w: W, h: H, tier: w < 800 ? 'medium' : 'high' }), e = s.eng, cube = new Cube()
-  e.stick(cube); e.screen.draw(cube); e.screen.text(cube, 'Drag to turn', '0 moves'); e.size(W, H); Object.assign(e.S, { closed: +closed, lamps: +lamps, screen: +screen })
+  e.stick(cube); e.screen.draw(cube); e.screen.text(cube, 'Drag to turn', '0 moves'); e.size(W, H); Object.assign(e.S, { closed: +closed, lamps: +lamps, screen: +screen }); e.T.uOn.value = +screen
   // The panel as style.css lays it out: at the right on wide windows, along the bottom on phones
   const panel = w <= 720 || w < h ? { left: 10, top: h - 96 - 268 } : { left: w - 368, top: 120 }
   const walker = new V.Walker(V.ROOM, e.solids, V.SPAWN)
