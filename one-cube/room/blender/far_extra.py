@@ -262,7 +262,7 @@ def jacket(x, zpeg):
         G.hem(k, m([(-.0215, .002), (-.0215, .612)]), (s * .024, 0), .0016, 'cloth', tint=DK)
         G.hem(k, m([(-.0215, .001), (.288, .001)]), (0, .022), .0013, 'cloth', tint=DK)
         G.hem(k, m([(.558, .233), (.4535, .152)]), (-s * .0235, .0305), .0014, 'cloth', tint=DK)
-        for q in ([(.232, .670), (.250, .600), (.264, .520), (.277, .434)], [(.215, .664), (.090, .706)], [(.225, .600), (.10, .600), (.016, .600)]):
+        for q in ([(.232, .670), (.250, .600), (.264, .520), (.277, .434)], [(.225, .600), (.10, .600), (.016, .600)]):
             G.seam(k, m(q), .0085, .0021, uv=ST, tint=TH)
         G.seam(k, m([(-.004, .010), (-.004, .605)]), .0075, .0024, uv=ST, tint=TH)
         # Hand pocket with its flap, and a pen pocket on one side only
@@ -295,7 +295,7 @@ def collar(G, tint):
         s = math.copysign(1, p[0]); q = q + np.array([s * .55, .25]) * max(0, f - .55) / .45; q = q / np.linalg.norm(q)
         w = .050 + .020 * max(0, (f - .6) / .4) ** 1.2
         P0, N = G.at(k, p); P1, N1 = G.at(k, p + q * .018); U = (P0 - P1).normalized()
-        r = [P0 - N * .0045 - U * .012, P0 - N * .0040 + U * .004, P0 + U * .017 - N * .0005, P0 + U * .0215 + N * .0060, P0 + U * .0190 + N * .0112, P0 + U * .0100 + N * .0145]
+        e = .0045 + .0055 * max(0, 1 - f / .5); r = [P0 - N * e - U * .012, P0 - N * e + U * .004, P0 + U * .017 - N * e * .5, P0 + U * .0215 + N * .0060, P0 + U * .0190 + N * .0112, P0 + U * .0100 + N * .0145]
         r += [G.at(k, p + q * w * t, h)[0] for t, h in ((.10, .0150), (.30, .0125), (.52, .0105), (.76, .0092), (1, .0086))]; rows.append(r)
     A = np.array([[list(q) for q in r] for r in rows])
     for _ in range(3): A[1:-1] = (A[:-2] + 2 * A[1:-1] + A[2:]) / 4
@@ -486,6 +486,7 @@ def shoe(M, side, seed, C='#a8432a'):
     g = [[bm.verts.new(sec(t, s * j / 7, .0019 if i else .0002)) for s, jj in ((1, range(0, 8)), (-1, range(6, -1, -1))) for j in jj] for i, t in enumerate(tc)]
     for a, b in zip(g, g[1:]):
         for i in range(14): bm.faces.new((a[i], b[i], b[i + 1], a[i + 1]))
+    bm.faces.new(g[-1])
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.00005); bm.normal_update()
     o = make('toeCap', bm, 'absLight', smooth=60, tint='#efe4cd', **k); recolour(o, lambda p, n: .90 + .13 * noise.noise(p * 48))
     # Heel strip, side stitching, a sewn badge
@@ -549,7 +550,7 @@ def skateboard(x):
         z = q.choice((q.gauss(.40, .055), q.gauss(.40, .055), q.gauss(.085, .022), q.gauss(.725, .02))); z = min(.77, max(.03, z)); a0 = q.uniform(-.9, .7); a1 = min(.92, a0 + q.uniform(.08, .7)); sl = q.gauss(0, .010); wd = q.uniform(.00025, .0011)
         p = [at((z + sl * f) / L, a0 + (a1 - a0) * f, .0060) for f in (0, .33, .66, 1)]
         for (a, b), (u, v) in zip(zip(p, p[1:]), ((.2, 1), (1, .8), (.8, .1))): bm.faces.new([bm.verts.new(x) for x in (a - V3((0, 0, wd * u)), b - V3((0, 0, wd * v)), b + V3((0, 0, wd * v)), a + V3((0, 0, wd * u)))][::-1])
-    bm.normal_update(); make('slide', bm, 'honey', parent=S, recalc=False, tint='#f0d2a4', **k)
+    bm.normal_update(); make('slide', bm, 'gloss', parent=S, recalc=False, tint='#dcb57f', **k)
     def grit(p, n):
         q = IS @ p; a = math.exp(-((q.z - .66) / .09) ** 2 - (q.x / .08) ** 2) + math.exp(-((q.z - .12) / .07) ** 2 - (q.x / .08) ** 2); return 1 + .9 * a + .3 * noise.noise(q * 20)
     recolour(deck(-.0056, False, 'rug', None, tint='#1b1b1c'), grit)
@@ -969,12 +970,12 @@ def magic(solid):
     for s in (-1, 1): tube('bunnyMouth', curve([(0, .0395, .0735), (0, .0390, .0705), (s * .0035, .0380, .0690), (s * .0062, .0362, .0700)], 7), .00045, 'gloss', 4, tint='#7a4b3e', **K)
     pivot('mvBunny', (c.x, c.y, TOP + .0075))
     # Wand, lying along the front edge
-    M = T_(1.355, FRONT + .372, TOP + .0064) @ R_(-.10, 'Z') @ R_(math.pi / 2, 'Y'); K = dict(parent=M, bake='V', live='mvWandM'); L = .30
+    M = T_(1.348, FRONT + .378, TOP + .0064) @ R_(-.10, 'Z') @ R_(math.pi / 2, 'Y'); K = dict(parent=M, bake='V', live='mvWandM'); L = .30
     lathe('wand', [(.0060, -L / 2 + .034 + (L - .068) * i / 7) for i in range(8)], 'gloss', (0, 0, 0), 16, tint='#141316', **K)
     for s in (-1, 1): lathe('wandTip', [(.0063, 0), (.0064, .001), (.0064, .017), (.0064, .0325), (.0056, .0340), (0, .0342)], 'gloss', (0, 0, s * (L / 2 - .034)), 16, (0 if s > 0 else math.pi, 0, 0), tint='#efe4cc', **K)
     pivot('mvWandM', M @ V3((0, 0, 0)))
     # A deck fanned by one hand, and four coins
-    M = T_(1.792, FRONT + .380, TOP + .0006); n = 17
+    M = T_(1.812, FRONT + .380, TOP + .0006); n = 17
     for i in range(n):
         a = .80 - 1.60 * i / (n - 1); q = M @ R_(math.pi + a + .02 * math.sin(i * 5), 'Z') @ T_(0, .052, .0003 + i * .00042) @ R_(-math.pi / 2, 'X')
         f = ('face0', 'face1', 'face2', 'face3')[i % 4]
@@ -993,11 +994,11 @@ def silk():
     co = cloth('silk', 'co').astype(float); uv = cloth('silk', 'uv').astype(float); T = cloth('silk', 'tri')
     # Silk is thinner than the solver's cloth: ease out the smallest lumps, keep it off the wood
     E = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); deg = np.bincount(E.ravel(), minlength=len(co))[:, None]
-    for _ in range(4):
+    for _ in range(1):
         s = np.zeros_like(co)
         for i in range(3): s[:, i] = np.bincount(E[:, 0], co[E[:, 1], i], len(co)) + np.bincount(E[:, 1], co[E[:, 0], i], len(co))
         co = co * .4 + s / deg * .6
-    co[:, 0] *= .84; hang = co[:, 1] > 0; co[hang, 2] *= .86; co[~hang, 2] = np.maximum(co[~hang, 2] * .8, .0016); co += np.array((1.632, FRONT + .3975, TOP))
+    hang = co[:, 1] > .002; co[~hang, 2] = np.maximum(co[~hang, 2], .0016); co *= .64; co += np.array((1.618, FRONT + .3965, TOP + .0004))
     bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0'); vs = [bm.verts.new(p) for p in co]
     for t in T:
         f = bm.faces.new([vs[i] for i in t])
@@ -1074,9 +1075,9 @@ def camera(C):
     pivot('mvLens', C @ (ax + V3((0, -.029, 0)))); lib.lensAxis = C.to_3x3() @ V3((0, -1, 0))
     # Strap: flat webbing on two rings, hanging in a loop
     for s in (-1, 1): tube('strapRing', [(s * (.0665 + .0050 * (1 - math.cos(a))), .008, .0300 + .0055 * math.sin(a)) for a in [2 * math.pi * i / 12 for i in range(13)]], .0009, 'steel', 6, caps=False, **k)
-    pts = curve([(-.0730, .008, .026), (-.0900, .020, -.020), (-.0860, .040, -.100), (-.0480, .056, -.190), (.0100, .060, -.222), (.0620, .050, -.180), (.0900, .032, -.095), (.0900, .018, -.020), (.0745, .008, .026)], 44); sd = []
+    pts = curve([(-.0730, .008, .026), (-.0790, .022, -.020), (-.0690, .044, -.100), (-.0350, .056, -.178), (.0130, .056, -.206), (.0530, .050, -.170), (.0770, .036, -.090), (.0830, .020, -.015), (.0745, .008, .026)], 44); sd = []
     for i in range(45):
-        t = i / 44; tn = (pts[min(44, i + 1)] - pts[max(0, i - 1)]).normalized(); n = V3((math.cos(math.pi * t) * -1, .25, .4 - math.sin(math.pi * t))).normalized(); a = tn.cross(n).normalized(); sd.append(a * (.0050 if 3 < i < 41 else .0036))
+        t = i / 44; tn = (pts[min(44, i + 1)] - pts[max(0, i - 1)]).normalized(); tw = 1.15 * math.sin(math.pi * t * 1.6 + .5); n = V3((-math.cos(math.pi * t) * math.cos(tw), -.25 - abs(math.sin(tw)), .4 - math.sin(math.pi * t))).normalized(); a = tn.cross(n).normalized(); sd.append(a * (.0052 if 3 < i < 41 else .0036))
     ribbon('camStrap', pts, sd, 'cloth', tint='#c9702f', **k)
     for a, b in ((0, 7), (37, 44)): ribbon('strapEnd', [p + V3((0, .0006, 0)) for p in pts[a:b + 1]], [q * 1.12 for q in sd[a:b + 1]], 'absDark', tint='#ffffff', **k)
 

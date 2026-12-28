@@ -300,6 +300,9 @@ def shelf_of_cubes():
     panel('timerLcd', .078, .030, 'black', (0, -.0104, .046), parent=T, bake='N', live='timer')
     for s in (-1, 1):
         box('timerPad', (.052, .004, .046), (s * .072, -.0104, .040), 'gloss', .003, 2, parent=T, bake='V', tint='#d95f2b')
+        lathe('timerBtn', [(0, .0020), (.0042, .0018), (.0048, 0)], 'gloss', (s * .018, -.0098, .0165), 14, (math.pi / 2, 0, 0), parent=T, bake='V', tint='#b9b3a6' if s < 0 else '#2f7a7b')
+        for z_ in (.0125, .0675): lathe('timerScrew', [(0, .0004), (.0018, .0003), (.0021, 0)], 'steel', (s * .1010, -.0100, z_), 8, (math.pi / 2, 0, 0), parent=T, bake='V')
+    box('timerRim', (.086, .0016, .038), (0, -.0098, .046), 'black', .0007, 1, parent=T, bake='V')
 
 
 def door_side(solid):

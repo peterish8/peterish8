@@ -204,22 +204,22 @@ def tote(step=.0125):
 
 
 # ---- A silk square over the front edge of the storage. y = 0 is the edge, z = 0 its top
-def silk(n=40, w=.34):
+def silk(n=42, w=.30):
     reset()
     V, UV, F = [], [], []
     for i in range(n + 1):
         for k in range(n + 1):
-            u, v = i / n - .5, k / n - .5; a = .62
+            u, v = i / n - .5, k / n - .5; a = .92
             x, y = (u * math.cos(a) - v * math.sin(a)) * w, (u * math.sin(a) + v * math.cos(a)) * w
             r = math.hypot(x, y)
-            V.append((x * .80 + .006 * math.sin(y * 40), y * .80 - .020, .030 + .020 * math.sin(x * 55 + 1) * math.cos(y * 31) + .02 * math.sin(y * 48))); UV.append((i / n, k / n))
+            V.append((x * .93, y * .96 + .012, .010 + .010 * (1 + math.sin(x * 62 + y * 14)) * (.4 + .6 * min(1, max(0, .10 - y) / .1)))); UV.append((i / n, k / n))
     for i in range(n):
         for k in range(n):
             a = i * (n + 1) + k; F.append([a, a + n + 1, a + n + 2, a + 1])
     solid(0, -.20, -.02, 1, .40, .04, .003, 60, .002)
     solid(0, -.022, -.45, 1, .04, .80, .003, 8, .002)
-    hold = [i for i, p in enumerate(V) if p[1] < -.115]
-    r = settle(np.array(V), F, hold[:3], 70, None, mass=.10, bend=.02, tension=10, own=.0025, damp=1.6, rub=60)
+    hold = [i for i, p in enumerate(V) if p[1] < -.150]
+    r = settle(np.array(V), F, hold, 80, None, mass=.10, bend=.05, tension=12, own=.0025, damp=2.0, rub=60)
     return dict(co=r, uv=np.array(UV, np.float32), **tris(F))
 
 
