@@ -93,7 +93,7 @@ uniform vec4 uMat; // rough, coat, relief, metal
 uniform vec3 uMix; // blind closed, lamps, screen
 uniform float uDetail, uEnvLod;
 uniform vec4 uLampAt[5]; uniform vec3 uLampI[5]; // desk, bed, ceiling, floor, strip: where, how large, and their strength as baked
-uniform vec3 uSunE;
+uniform vec3 uSunE, uSky; // the sun square on; one half of the window
 #ifdef FLOOR
 uniform sampler2D tMirror; uniform mat4 uMirrorVP; uniform vec2 uMirror; // strength, pixels per unit of angle
 #endif
@@ -221,8 +221,19 @@ void main(){
 #endif
   // Highlights of the lights themselves. The bake says which of them this spot can see
   vec3 hot = vec3(0.), hotc = vec3(0.);
+  float vh;
+#ifndef LOW
+  // Rough things pick up the window over a wide angle, most of all where its light only grazes them. The filtered panorama misses that
+  float broad = smoothstep(.40, .85, rough) * (1. - uMix.x);
+  if (broad > 0.) for (int i = -1; i < 2; i += 2) {
+    vec3 l = vec3(-2.5, 1.62, -.65 + float(i) * .42) - vP; float d2 = dot(l, l) + .25; l *= inversesqrt(dot(l, l));
+    hot += uSky * max(-l.x, 0.) / d2 * glint(N, V, l, rough, .10, nv, vh) * (F0 + (1. - F0) * pow(1. - vh, 5.)) * broad * occ * occ;
+  }
+#endif
+  {
+    float g = glint(N, V, -SUNDIR, rough, .010, nv, vh) * sunny; hot += uSunE * g * (F0 + (1. - F0) * pow(1. - vh, 5.));
+  }
 #ifndef FABRIC
-  float vh, g = glint(N, V, -SUNDIR, rough, .010, nv, vh) * sunny; hot += uSunE * g * (F0 + (1. - F0) * pow(1. - vh, 5.));
   #ifdef COAT
   hotc += uSunE * glint(Nc, V, -SUNDIR, .18, .010, ncv, vh) * sunny * (.04 + .96 * pow(1. - vh, 5.));
   #endif

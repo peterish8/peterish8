@@ -21,7 +21,7 @@ export const LAMPS = ['desk', 'bed', 'ceiling', 'floor', 'strip', 'fairy']
 // Watts, colour and size of each lamp as blender/light.py sets them, for highlights: [name, W, colour, radius]
 const LAMP5 = [['desk', 13, [1, .62, .32], .03], ['bed', 7.5, [1, .62, .32], .03], ['ceiling', 7, [1, .66, .38], .20], ['floor', 11, [1, .62, .32], .035], ['strip', 5.2, [.10, .78, .80], .03]]
 const LAMP_AT = { desk: [-1.80, 1.16, -1.76], bed: [.97, .825, -1.91], ceiling: [.55, 2.22, .25], floor: [-2.23, 1.43, 1.78], strip: [-1.33, 1.64, -2.055] }
-const SUN_E = [17, 11.2, 6.1], GLOW = [5.5, 6.6, 7.5] // sunlight square on, and what the window really looks like beside a room this dark
+const SUN_E = [17, 11.2, 6.1], GLOW = [6.6, 7.9, 9.0] // sunlight square on, and what the window really looks like beside a room this dark
 const V3 = a => new THREE.Vector3(...a)
 const six = () => Array.from({ length: 6 }, () => new THREE.Vector3())
 const lin = h => new THREE.Color(h) // hex is sRGB, stored linear
@@ -80,7 +80,7 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
     uClosed: { value: 0 }, uTime: { value: 0 }, uSway: { value: 1 }, uMix: { value: new THREE.Vector3(0, 1, 1) },
     tEnv: { value: null }, uEnvLod: { value: 5 }, uProbe: { value: V3(PROBE) }, uBoxLo: { value: new THREE.Vector3(-W / 2 - .02, 0, -D / 2) }, uBoxHi: { value: new THREE.Vector3(W / 2, H, D / 2) },
     uRef: { value: new THREE.Vector3(1, 1, 1) },
-    uSunE: { value: V3(SUN_E) }, uLampAt: { value: LAMP5.map(([k, , , r]) => new THREE.Vector4(...(meta.lamps?.[k] || LAMP_AT[k]), r)) }, uLampI: { value: LAMP5.map(([, w, c]) => V3(c).multiplyScalar(w / (4 * Math.PI))) },
+    uSunE: { value: V3(SUN_E) }, uSky: { value: V3(GLOW).multiplyScalar(1.36 * 1.94 / 2 * .67) }, uLampAt: { value: LAMP5.map(([k, , , r]) => new THREE.Vector4(...(meta.lamps?.[k] || LAMP_AT[k]), r)) }, uLampI: { value: LAMP5.map(([, w, c]) => V3(c).multiplyScalar(w / (4 * Math.PI))) },
     tMirror: { value: null }, uMirrorVP: { value: new THREE.Matrix4() }, uMirror: { value: new THREE.Vector2(0, 1) },
     uOnP: { value: new THREE.Vector3(1, 1, 1) }, uOnQ: { value: new THREE.Vector3(1, 1, 1) }, uStrip: { value: V3(meta.tint.strip) }, uTube: { value: V3(meta.tint.crt) }, uArc: { value: new THREE.Vector3(.5, .7, .8) }
   }
