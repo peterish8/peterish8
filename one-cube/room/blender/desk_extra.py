@@ -106,9 +106,9 @@ def small_things(T):
     ring = lambda g, z: [Vector((p[0], p[1], z)) for p in ring_pts(.0720, .1480, .0110, 5, 0, -g)]
     make('phoneRim', skin([ring(.0012, .0004), ring(.0002, .0012), ring(0, .0022), ring(0, .0060), ring(.0002, .0069), ring(.0008, .0075)]), 'steel', parent=m, bake='V', tint='#8f979c', smooth=40)
     make('phoneBack', skin([ring(.0008, .0074), ring(.0014, .0078)]), 'gloss', parent=m, bake='V', tint='#2b2a2c', smooth=30)
-    c = m @ Tz((-.0185, .0560, .0078))
-    make('phoneCams', skin([[Vector((p[0], p[1], z)) for p in ring_pts(.0300, .0300, .0080, 4, 0, -g)] for g, z in ((0, -.0004), (0, .0012), (.0006, .0017))]), 'gloss', parent=c, bake='V', tint='#201f21', smooth=40)
-    for x, y in ((-.0068, .0068), (-.0068, -.0068), (.0070, 0)):
+    c = m @ Tz((-.0060, .0610, .0078))
+    make('phoneCams', skin([[Vector((p[0], p[1], z)) for p in ring_pts(.0520, .0170, .0080, 4, 0, -g)] for g, z in ((0, -.0004), (0, .0012), (.0006, .0017))]), 'gloss', parent=c, bake='V', tint='#201f21', smooth=40)
+    for x, y in ((-.0170, 0), (-.0020, 0)):
         lathe('phoneLens', [(.0056, 0), (.0056, .0022), (.0050, .0028), (.0045, .0026)], 'steel', (x, y, .0010), 16, parent=c, bake='V'); lathe('phoneGlass', [(0, .0030), (.0020, .0029), (.0046, .0026)], 'gloss', (x, y, .0010), 16, parent=c, bake='V', tint='#101418')
     # Sketch, a pencil across it, a rubber, and what the sharpener left
     s = flat(-.605, 1.490, .32)

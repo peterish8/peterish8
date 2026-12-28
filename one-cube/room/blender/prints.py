@@ -116,7 +116,7 @@ for k, n in enumerate(('pageL', 'pageR')):
     put(n, done(im), 1400 + k * 270, 0)
 
 # Sticky notes
-notes = [('ship it,\nthen fix it', '#f3cf55'), ('call\nhome', '#f0a35c'), ('R U R\' U\'', '#8fd0c6'), ('less,\nbut better', '#f3cf55'), ('sleep!!', '#ef8f7a'), ('60 fps\nor bust', '#8fd0c6')]
+notes = [('ship it,\nthen fix it', '#f3cf55'), ('call\nhome', '#f0a35c'), ('R U R\' U\'', '#8fd0c6'), ('one more\nturn', '#f3cf55'), ('sleep!!', '#ef8f7a'), ('60 fps\nor bust', '#8fd0c6')]
 for i, (t, c) in enumerate(notes):
     im, d = new(128, 128, c)
     d.multiline_text((128, 132), t, font=ft('SemiBoldItalic', 44 if '\n' in t else 50), fill='#2a2c2b', anchor='mm', align='center', spacing=10)
@@ -451,7 +451,7 @@ for a in range(4):
     if 6 < y < 166: d.polygon([(x + 9 * c_, y + 9 * s_), (x - 7 * s_, y + 7 * c_), (x + 7 * s_, y - 7 * c_)], fill='#efe3c8')
 for x, t in zip(BX, ('START', 'FAST', 'START')):
     d.ellipse([x - 32, SY - 32, x + 32, SY + 32], outline='#efe3c8', width=3)
-d.text((BX[1], 22), 'ONE BUTTON IS ENOUGH', font=ft('BoldItalic', 17), fill='#efe3c8', anchor='mm')
+d.text((BX[1], 22), 'FENCE OFF THE DARK', font=ft('BoldItalic', 17), fill='#efe3c8', anchor='mm')
 a = done(im); yy, xx = np.mgrid[0:86, 0:330]; sx, sy, bx = SX / 2, SY / 2, [b / 2 for b in BX]
 n1, n2 = cloud(330, 86, 2.2, 5), cloud(330, 86, .9, 6)
 wear = np.exp(-(np.hypot(xx - sx + 8, yy - sy - 12) / 27) ** 2) * 1.05 + sum(np.exp(-(np.hypot(xx - b, yy - sy - 5) / 13) ** 2) for b in bx) * .75 + np.exp(-(np.hypot((xx - 175) / 2.4, yy - 84) / 14) ** 2) * .9
@@ -541,19 +541,15 @@ def isocube(d, cx, cy, s, n, cols, gap=.10, r=.16):
                 d.polygon([(ox + (i + p) * u[0] + (j + q) * v[0], oy + (i + p) * u[1] + (j + q) * v[1]) for p, q in P_], fill=c if isinstance(c, str) else c[(i * 2 + j) % len(c)])
 
 
-# SOLVED: the emblem over a low disc of light, a loud band below it
-im, d = new(640, 960, '#2b2a2b')
+# SOLVED: one great cube that does not fit the sheet, the word climbing its left edge
+im, d = new(640, 960, '#262425')
 W_, H_ = 1280, 1920
-for i in range(0, 1420, 12): d.line([(0, i), (W_, i)], fill='#2f2e2f', width=3)
-d.ellipse([190, 230, 1090, 1130], fill='#e9dfcf')
-hx = [(640 + 414 * math.cos(math.radians(60 * i - 90)), 700 + 414 * math.sin(math.radians(60 * i - 90))) for i in range(6)]
-d.polygon(hx, fill='#2b2a2b'); d.line([*hx, hx[0], hx[1]], fill='#2b2a2b', width=22, joint='curve')
-isocube(d, 640, 700, 132, 3, ('#f7f0e2', '#d2561e', '#736c66'), .13, .17)
-d.rectangle([0, 1420, W_, H_], fill='#d2561e')
-d.text((640, 1618), 'SOLVED', font=ft('Black', 288), fill='#f4ead8', anchor='mm')
-d.text((70, 1806), '43 252 003 274 489 856 000', font=ft('Bold', 46), fill='#2b2a2b', anchor='lm'); d.text((1210, 1806), 'arrangements', font=ft('Bold', 46), fill='#2b2a2b', anchor='rm')
-d.text((70, 1862), 'only one of them is this', font=ft('Medium', 38), fill='#2b2a2b', anchor='lm'); d.text((1210, 1862), 'No. 1', font=ft('Black', 38), fill='#f4ead8', anchor='rm')
-d.text((70, 84), 'ONE CUBE', font=ft('Black', 46), fill='#e9dfcf', anchor='lm'); d.text((1210, 84), 'R U R′ U′', font=ft('Black', 46), fill='#d2561e', anchor='rm')
+for i in range(-1920, 1280, 26): d.line([(i, 0), (i + 1920, 1920)], fill='#2b2829', width=9)
+isocube(d, 1010, 1130, 262, 3, ('#f3e7d2', '#d2561e', '#6a5f58'), .11, .20)
+t = Image.new('L', (1500, 330), 0); ImageDraw.Draw(t).text((0, 165), 'SOLVED', font=ft('Black', 262), fill=255, anchor='lm'); t = t.crop(t.getbbox()).rotate(90, expand=True)
+im.paste('#f3e7d2', (72, 1920 - 84 - t.size[1]), t)
+d.text((78, 92), 'ONE CUBE', font=ft('Black', 46), fill='#d2561e', anchor='lm')
+for i, q in enumerate(('43 252 003 274 489 856 000', 'arrangements, and one of them is this')): d.text((1208, 92 + i * 58), q, font=ft('Bold', 40), fill='#cfc0a8', anchor='rm')
 putU('solved', ink(done(im), 4.5, 1), 0, 0)
 
 # A sleeve worth pulling out: low sun behind a ridge of turned squares. A ring shows where the record has rubbed

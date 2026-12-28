@@ -221,8 +221,8 @@ def weave(box, colour, px, py, seed, keep, soft=.10):
     a = smooth(.46, .34, np.abs(u / px % 1 - .5)) * smooth(.46, .30, np.abs(v / py % 1 - .5)); inside = np.minimum(np.minimum(u - x0, x1 - u), np.minimum(v - y0, y1 - v))
     rub = smooth(-.55, .55, .8 * noise(h, w, 46, 30, seed + 1) + .5 * noise(h, w, 9, 6, seed + 2) + 2.2 * np.clip(inside / soft, -1, 1) - 1 + keep)
     return a * (cell < .84) * rub * smooth(-.004, .004, inside + .012 * mid_)
-rug = over(rug, CH, weave((-1.45, -.62, -1.0, -.16), None, .0125, .0092, 410, .35) * .92); rug = over(rug, UM, weave((.30, 1.45, .22, 1.0), None, .0125, .0092, 420, .25) * .90)
-rug = over(rug, CH, weave((.42, 1.12, -1.0, -.52), None, .0125, .0092, 430, .1) * .9); rug = over(rug, LO, weave((-1.45, -.95, .42, 1.0), None, .0125, .0092, 440, .5) * .85); rug = over(rug, UM, weave((-.55, .20, .55, 1.0), None, .0125, .0092, 450, -.1) * .8)
+rug = over(rug, CH, weave((-1.45, -.62, -1.0, -.16), None, .0088, .0070, 410, .35) * .62); rug = over(rug, UM, weave((.30, 1.45, .22, 1.0), None, .0088, .0070, 420, .25) * .62)
+rug = over(rug, CH, weave((.42, 1.12, -1.0, -.52), None, .0088, .0070, 430, .1) * .62); rug = over(rug, LO, weave((-1.45, -.95, .42, 1.0), None, .0088, .0070, 440, .5) * .60); rug = over(rug, UM, weave((-.55, .20, .55, 1.0), None, .0088, .0070, 450, -.1) * .60)
 worn = lambda seed, k: smooth(k, k - .9, .75 * noise(h, w, 30, 22, seed) + .45 * noise(h, w, 5, 4, seed + 1) + .30 * grit)     # paint that has come off
 def face(cx, cy, s, turn, cols, seed, gap=.90, rubk=1.55):
     """A turned cube face: nine rounded fields."""

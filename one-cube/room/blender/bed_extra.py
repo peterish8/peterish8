@@ -834,7 +834,6 @@ def potted(solid=None):
     c = Vector((1.135, -D / 2 + .150, .800)); r = random.Random(3)
     M = T(c + Vector((.045, .130, .0030))) @ R(2.2) @ R(.10, 'X')
     heart('fallen', .046, .030, M, '#a07a35', '#c9a24e', r, .15, .22, dry=2)
-    solid('plantPot', c.x - .16, c.x + .16, c.y - .16, 2.10, 0, .70)
 
 
 # ---------------------------------------------------------------- pouf, pendants, wall lamp

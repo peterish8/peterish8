@@ -120,11 +120,11 @@ put('bottle', done(im), 400, 390)
 # Cube lubricant: a tiny bottle's label
 im, d = new(96, 60, '#f3ead8')
 d.rectangle([0, 0, 384, 74], fill='#176aed'); d.text((192, 38), 'GLIDE', font=ft('BlackItalic', 60), fill='#ffffff', anchor='mm')
-d.text((192, 126), 'cube lubricant', font=ft('SemiBold', 42), fill=INK, anchor='mm'); d.text((192, 186), '10 ml', font=ft('Medium', 40), fill=INK, anchor='mm')
+d.text((192, 126), 'cube oil', font=ft('SemiBold', 42), fill=INK, anchor='mm'); d.text((192, 186), '10 ml', font=ft('Medium', 40), fill=INK, anchor='mm')
 put('lube', done(im), 660, 390)
 # Sticky pad, top sheet
 im, d = new(96, 96, '#f3cf55')
-hand(d, 36, 40, 'fix cube\ntimer\nbuy lube\nwater plant', 56, '#33383a'); d.line([(30, 214), (300, 206)], fill='#b5402a', width=9)
+hand(d, 36, 40, 'fix cube\ntimer\nbuy cube oil\nwater plant', 56, '#33383a'); d.line([(30, 214), (300, 206)], fill='#b5402a', width=9)
 put('pad', done(im), 760, 390)
 # Ruler, eraser sleeve, envelope
 im, d = new(300, 28, '#e5c98f')
@@ -150,7 +150,7 @@ put('mat', done(im), 160, 504)
 # ---------- Pinned to the boards: notes, instant photos, two cards and a plan. Every picture is made up here
 def note(k, t, c, x, ink='#2a2624', s=58, y=504):
     im, d = new(64, 64, c); d.multiline_text((128, 136), t, font=ft('SemiBoldItalic', s), fill=ink, anchor='mm', align='center', spacing=10); put(k, done(im), x, y)
-note('pin0', "R U R'\nU'", '#e9dfcf', 400, s=74); note('pin1', 'ship it,\nthen\nfix it', '#e2a24c', 468); note('pin2', 'less,\nbut\nbetter', '#d9622c', 536, '#fbf1e2'); note('pin3', 'call\nhome', '#e9dfcf', 604, s=72)
+note('pin0', "R U R'\nU'", '#e9dfcf', 400, s=74); note('pin1', 'ship it,\nthen\nfix it', '#e2a24c', 468); note('pin2', 'one\nmore\nturn', '#d9622c', 536, '#fbf1e2'); note('pin3', 'call\nhome', '#e9dfcf', 604, s=72)
 note('pin4', 'ask\nwhy\ntwice', '#cdbfa6', 872, y=612)
 def photo(k, fn, x, y):
     im, d = new(76, 92, '#f1ebdf'); q = Image.new('RGB', (264, 264)); fn(q, ImageDraw.Draw(q)); im.paste(q, (20, 20)); put(k, done(im), x, y)
