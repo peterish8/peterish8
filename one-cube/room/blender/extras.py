@@ -41,66 +41,12 @@ def frame(name, k, loc, rz, w, h, mat='oak', prn='print2', mount=0.0):
     panel(name, w, h, prn, (0, -.008, 0), uv=P[k], parent=M)
 
 
-def shade(c, r0, r1, z0, z1, seg=96, pleat=.0022):
-    n = 12
-    bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0')
-    g = [[bm.verts.new(((r0 + (r1 - r0) * j / n + pleat * (1 if i % 2 else -1)) * math.cos(2 * math.pi * i / seg), (r0 + (r1 - r0) * j / n + pleat * (1 if i % 2 else -1)) * math.sin(2 * math.pi * i / seg), z0 + (z1 - z0) * j / n)) for i in range(seg)] for j in range(n + 1)]
-    for j in range(n):
-        for i in range(seg):
-            q = (i + 1) % seg
-            f = bm.faces.new((g[j][i], g[j][q], g[j + 1][q], g[j + 1][i]))
-            for lp, (a, b) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))):
-                lp[l].uv = (a / seg * 6.28 * r0, b / n * (z1 - z0))
-    bm.normal_update()
-    make('flShade', bm, 'shade', c, uv=None, recalc=False, bake='V', smooth=20 if pleat else 60, live='shade')
-    for z_, r_ in ((z0, r0 + .0015), (z1, r1 + .0015)):
-        tube('flTrim', [(r_ * math.cos(a), r_ * math.sin(a), z_) for a in [2 * math.pi * i / 48 for i in range(49)]], .0025, 'mustard', 6, c, caps=False, bake='V')
-
-
 def reading_corner(solid):
-    # Floor lamp between the door and the window
-    c = Vector((-2.23, -1.78, 0))
-    lathe('flBase', [(0, .026), (.030, .026), (.120, .020), (.138, .014), (.142, .006), (.140, 0), (0, 0)], 'walnut', c, 56, bake='V')
-    tube('flStem', [(c.x, c.y, .02), (c.x, c.y, .6), (c.x, c.y, 1.1), (c.x, c.y, 1.60)], .0085, 'brass', 14, bake='V')
-    lathe('flCollar', [(.0085, 0), (.020, .003), (.022, .014), (.016, .026), (.0085, .030)], 'brass', c + Vector((0, 0, .024)), 24, bake='V')
-    lathe('flFinial', [(0, .022), (.006, .018), (.008, .010), (.004, .002), (.010, 0)], 'brass', c + Vector((0, 0, 1.60)), 18, bake='V')
-    shade(c, .215, .150, 1.32, 1.585, 110, .0016)
-    for k in range(3):
-        a = k * 2.094
-        tube('flArm', [(c.x, c.y, 1.578), (c.x + .15 * math.cos(a), c.y + .15 * math.sin(a), 1.578)], .0022, 'brass', 6, bake='V')
-    lathe('flBulb', [(0, 1.375), (.018, 1.380), (.031, 1.405), (.029, 1.438), (.014, 1.460), (0, 1.462)], 'shade', c, 22, bake='N', live='bulbFloor')
-    tube('flChain', [(c.x + .05, c.y + .06, 1.40), (c.x + .05, c.y + .06, 1.20)], .0011, 'brass', 6, bake='V')
-    lathe('flPull', [(0, .02), (.005, .016), (.006, .006), (0, 0)], 'brass', c + Vector((.05, .06, 1.182)), 12, bake='V')
-    lib.floorLamp = c + Vector((0, 0, 1.43))
-    solid('floorLamp', c.x - .14, c.x + .14, c.y - .14, c.y + .14, 0, 1.6)
-    # Round side table with a deck of cards, a book and a mug
-    t, h = Vector((-1.98, -1.36, 0)), .50
-    lathe('rtTop', [(0, h - .022), (.150, h - .022), (.176, h - .016), (.180, h - .008), (.178, h - .001), (.172, h), (0, h)], 'honey', t, 64, bake='V')
-    for k in range(3):
-        a = k * 2.094 + .5
-        d = Vector((math.cos(a), math.sin(a), 0))
-        tube('rtLeg', [t + d * .085 + Vector((0, 0, h - .02)), t + d * .115 + Vector((0, 0, .25)), t + d * .150 + Vector((0, 0, .001))], lambda q: .0135 - .004 * q, 'honey', 12, bake='V')
-    solid('sideTable', t.x - .17, t.x + .17, t.y - .17, t.y + .17, 0, h)
-    m = Matrix.Translation(t + Vector((-.055, .05, h + .012))) @ Matrix.Rotation(.5, 4, 'Z') @ Matrix.Rotation(-math.pi / 2, 4, 'Y') @ Matrix.Translation((0, 0, -.10))
-    from room import book, P
-    book(.024, .20, .14, 4, m, 'V')
-    m = Matrix.Translation(t + Vector((.075, -.045, h))) @ Matrix.Rotation(-.35, 4, 'Z')
-    box('deck', (.0630, .0880, .0150), (0, 0, .0076), 'paper', .0008, 1, parent=m, bake='V', tint='#efe6d4')
-    for i, a in enumerate((.95, .70, .42)):
-        q = m @ Matrix.Translation((-.030, -.030, .0004 + .0005 * i)) @ Matrix.Rotation(a, 4, 'Z') @ Matrix.Translation((-.012, .085, 0)) @ Matrix.Rotation(-math.pi / 2, 4, 'X')
-        panel('fan', .063, .088, 'print2', (0, 0, 0), uv=P['cardBack'], parent=q, bake='V')
-    q = m @ Matrix.Translation((0, 0, .0156)) @ Matrix.Rotation(-math.pi / 2, 4, 'X')
-    panel('card', .063, .088, 'print2', (0, 0, 0), parent=q, bake='N', live='card')
-    c = t + Vector((.03, .10, h))
-    lathe('mug2', [(0, .004), (.030, .004), (.034, .010), (.038, .030), (.0385, .078), (.0395, .082), (.0380, .083), (.0355, .080), (.0345, .030), (.028, .014), (0, .012)], 'terracotta', c, 36, bake='V')
-    tube('mug2H', curve([(.036, 0, .068), (.055, 0, .068), (.061, 0, .048), (.054, 0, .028), (.037, 0, .022)], 18), .0050, 'terracotta', 10, c, (0, 0, 2.2), bake='V')
+    import bed_extra as q
+    q.lamp(solid); q.side_table(solid); q.basket(solid); q.floor_cushion(solid)
     # Two prints on the window wall
     frame('moves', 'moves', (-W / 2, -1.60, 1.66), math.pi / 2, .42, .56, 'oak')
     frame('botanic', 'botanic', (-W / 2, -1.13, 1.74), math.pi / 2, .27, .36, 'walnut')
-    # A folded blanket and a magazine by the pouf
-    m = Matrix.Translation((-1.70, -.42, 0)) @ Matrix.Rotation(.35, 4, 'Z')
-    for i, tint in enumerate(('#d9c7a2', '#d9c7a2', '#c98f5a')):
-        box('blanket', (.30 - .012 * i, .40 - .014 * i, .034), (.004 * i, -.003 * i, .018 + i * .034), 'cloth', .015, 4, parent=m, bake='V', tint=tint)
 
 
 def garment(solid):
@@ -426,25 +372,37 @@ def door_side(solid):
 
 
 def fairy():
-    """A string of warm bulbs over the bed."""
+    """A string of warm bulbs over the bed: two twisted wires on small hooks, and a battery box to run it."""
     lib.fairyAt = []
-    pts = []
-    ztop, sag = 2.42, .115
-    y = D / 2 - .020; x = W / 2 - .020
+    ztop = 2.42; y = D / 2 - .020; x = W / 2 - .020; r = random.Random(12)
     anchors = [(0.62, y), (1.24, y), (1.86, y), (x - .01, y - .01), (x, 1.46), (x, .84), (x, .22)]
+    sag = [.110, .128, .104, .118, .131, .112]
     wire = []
-    for a, b in zip(anchors, anchors[1:]):
+    for (a, b), s in zip(zip(anchors, anchors[1:]), sag):
         for i in range(12):
             t = i / 12
-            wire.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, ztop - sag * 4 * t * (1 - t)))
+            wire.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, ztop - s * 4 * t * (1 - t) + (.0025 * math.sin(i * 2.4 + a[0] * 5) if i else 0)))
     wire.append((*anchors[-1], ztop))
-    tube('fairyWire', wire, .0016, 'absDark', 6, bake='V', tint='#4d5b44')
-    for a in anchors:
-        lathe('fairyPin', [(0, .008), (.004, .007), (.005, 0)], 'brass', (a[0], a[1], ztop), 10, bake='V')
+    # The loose end hangs to its battery box
+    tail = curve([(.62, y, ztop), (.612, y + .004, ztop - .05), (.622, y + .006, ztop - .14), (.616, y + .006, ztop - .215)], 12)
+    path = [Vector(p) for p in tail[::-1]] + [Vector(p) for p in wire[1:]]; fine = []
+    for a, b in zip(path, path[1:]):
+        fine += [a.lerp(b, q / 3) for q in range(3)]
+    fine.append(path[-1])
+    for s in (0, 1):
+        # Two strands wound round each other
+        tube('fairyWire', [p + Vector((.0010 * math.cos(i * 1.3 + s * math.pi) * (p.x < W / 2 - .05), .0010 * math.cos(i * 1.3 + s * math.pi) * (p.x > W / 2 - .05), .0010 * math.sin(i * 1.3 + s * math.pi))) for i, p in enumerate(fine)], .00095, 'absDark', 4, bake='V', tint='#5c6a4c', caps=False)
+    box('fairyBox', (.034, .016, .068), (.616, D / 2 - .008, ztop - .249), 'absDark', .003, 2, bake='V', tint='#6d7568')
+    box('fairySwitch', (.007, .004, .012), (.616, D / 2 - .0175, ztop - .236), 'absLight', .001, 1, bake='V')
+    for ax, ay in anchors:
+        wall = Vector((0, 1, 0)) if ay > y - .02 and ax < x - .02 else Vector((1, 0, 0)); o = Vector((ax, ay, ztop)); side = Vector((0, 0, 1)).cross(wall)
+        w0 = o + wall * .0195
+        lathe('fairyPad', [(0, .0030), (.0085, .0028), (.0100, .0012), (.0100, 0)], 'absLight', w0, 16, (math.pi / 2, 0, 0) if wall.y else (0, -math.pi / 2, 0), bake='V')
+        tube('fairyHook', [w0 - wall * .002, w0 - wall * .0135 + Vector((0, 0, -.001)), w0 - wall * .0195 + Vector((0, 0, -.0030)), w0 - wall * .0235 + Vector((0, 0, .0020)), w0 - wall * .0238 + Vector((0, 0, .0062))], .0013, 'brass', 6, bake='V')
     for i in range(3, len(wire) - 1, 3):
-        p = wire[i]
-        lathe('fairyCap', [(0, 0), (.0045, 0), (.0050, -.010), (.0042, -.013), (0, -.013)], 'absDark', (p[0], p[1], p[2] - .001), 10, bake='V', tint='#4d5b44')
-        lathe('fairyBulb', [(0, -.013), (.0045, -.014), (.0085, -.024), (.0080, -.033), (.0035, -.041), (0, -.042)], 'shade', p, 12, bake='N', live='fairy')
+        p = wire[i]; tilt = (r.uniform(-.22, .22), r.uniform(-.22, .22), 0); k = dict(rot=tilt)
+        lathe('fairyCap', [(0, .0015), (.0030, .0010), (.0040, -.0010), (.0046, -.0050), (.0050, -.0115), (.0046, -.0130), (0, -.0130)], 'absDark', (p[0], p[1], p[2] - .001), 10, bake='V', tint='#5c6a4c', **k)
+        lathe('fairyBulb', [(0, -.012), (.0040, -.0135), (.0070, -.0190), (.0086, -.0255), (.0080, -.0320), (.0050, -.0385), (.0018, -.0420), (0, -.0436)], 'shade', p, 14, bake='N', live='fairy', **k)
         lib.fairyAt.append(Vector((p[0] - (.012 if p[1] < y - .02 else 0), p[1] - (.012 if p[1] >= y - .02 else 0), p[2] - .028)))
 
 
