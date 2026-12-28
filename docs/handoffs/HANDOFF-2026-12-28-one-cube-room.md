@@ -130,3 +130,7 @@ The user wants the picture frame to open a clear, zoomed project showcase. Inven
 ## Delivery and continuation
 
 Update this handoff when assumptions change, track exactly which rendering techniques are implemented and measured, and distinguish real-time approximations from physically simulated features. Keep the existing profile photo untouched. The user authorised the prototype branch and the handoff push. Continue work on a reviewable branch and do not merge, deploy or publish changes to the profile without appropriate authorization.
+
+## Reference images available in this branch
+
+The user's five visual references are included under one-cube/references. Review 01-outfit-interface.png, 02-night-workspace.png, 03-retro-portfolio.png, 04-daylight-desk.png and 05-bedroom.png during visual comparison. These are reference images supplied by the user, not scene assets or static backgrounds.
