@@ -67,8 +67,45 @@ def tidy(work, k, st, n, veil):
     key = hashlib.sha1(repr([(os.path.realpath(q), os.stat(q).st_mtime_ns, os.stat(q).st_size) for q in src] + [np.round(veil, 4).tolist()]).encode()).hexdigest()[:16]
     at = os.path.join(tempfile.gettempdir(), f'onecube_{os.getuid()}'); os.makedirs(at, exist_ok=True); at += f'/{key}.npy'
     if os.path.exists(at):
-        return np.load(at).astype(np.float32)
-    L = tidy_(work, k, st, n, veil); np.save(at, L.astype(np.float16))
+        L = np.load(at).astype(np.float32)
+    else:
+        L = tidy_(work, k, st, n, veil); np.save(at, L.astype(np.float16))
+    mask = np.load(f'{work}/mask_{k}{n}.npy')
+    return fill(ease(L, mask, np.load(f'{work}/pos_{k}{n}.npy', mmap_mode='r'), np.load(f'{work}/nrm_{k}{n}.npy', mmap_mode='r'), .035 if st == 'a' else .06), mask)
+
+
+def ease(L, mask, pos, nrm, reach):
+    """Frames, edges and mouldings are a few texels wide: too thin for the denoiser, so they stay blotchy.
+    Average them along their length instead, only with texels near them in the room that face the same way."""
+    def grow(a, r):
+        c = np.pad(np.cumsum(np.cumsum(a.astype(np.int32), 0), 1), ((r + 1, r), (r + 1, r)), 'edge'); c[:r + 1] = 0; c[:, :r + 1] = 0
+        d = 2 * r + 1
+        return c[d:, d:] - c[:-d, d:] - c[d:, :-d] + c[:-d, :-d]
+    R = 4
+    wide = grow(grow(mask, R) == (2 * R + 1) ** 2, R) > 0
+    # Bevels lie against a wide face in the same patch: they have few neighbours that face their way
+    H = mask.shape[0]; n8 = np.asarray(nrm, np.float32); step = np.zeros_like(mask)
+    for dy, dx in ((0, 1), (1, 0)):
+        d = mask & shift(mask, dy, dx) & ((n8 * shift(n8, dy, dx)).sum(-1) < .92); step |= d | shift(d, -dy, -dx)
+    y, x = np.nonzero(mask & wide & (grow(step, 2) > 0)); few = np.zeros(len(y), np.int32)
+    for dy in range(-2, 3):
+        for dx in range(-2, 3):
+            yy, xx = (y + dy).clip(0, H - 1), (x + dx).clip(0, H - 1); few += mask[yy, xx] & ((n8[y, x] * n8[yy, xx]).sum(1) > .92)
+    wide[y[few < 11], x[few < 11]] = False
+    y, x = np.nonzero(mask & ~wide)
+    at = np.full(mask.shape, -1, np.int32); at[y, x] = np.arange(len(y))
+    P, N = pos[y, x].astype(np.float32), nrm[y, x].astype(np.float32); v = L[y, x]; v = v / (1 + v.max(1, keepdims=True))
+    for step in (1, 3, 9, 2):
+        num, den = v.copy(), np.ones(len(y), np.float32)
+        for dy in range(-2, 3):
+            for dx in range(-2, 3):
+                if dy or dx:
+                    yy, xx = y + dy * step, x + dx * step; ok = (yy >= 0) & (yy < H) & (xx >= 0) & (xx < H)
+                    j = np.where(ok, at[yy.clip(0, H - 1), xx.clip(0, H - 1)], -1); i = np.nonzero(j >= 0)[0]; j = j[i]
+                    w = np.maximum((N[i] * N[j]).sum(1), 0) ** 16 * np.exp(-((P[i] - P[j]) ** 2).sum(1) / (2 * reach * reach))
+                    num[i] += v[j] * w[:, None]; den[i] += w
+        v = num / den[:, None]
+    L = L.copy(); L[y, x] = v / np.maximum(1 - v.max(1, keepdims=True), .02)
     return L
 
 
