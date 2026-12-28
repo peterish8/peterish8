@@ -1235,7 +1235,7 @@ def build(cloth=True, ext=True):
                 m = M @ Matrix.Translation((x + t / 2, 0, t / 2 * math.sin(a))) @ Matrix.Rotation(-a, 4, 'Y')
             book(t, h, .15, [2, 5, 7, 0, 10, 1, 6][q], m)
         x += t + .0012; last = h
-    zz = stack(-.985 - .02, D / 2 - .10, z, 2, 12, .05, w=.13, h=.17)
+    zz = stack(-.985 - .02, D / 2 - .10, z, 2, 6, .05, w=.13, h=.17)
     speedcube(-1.0, D / 2 - .105, zz + .0287, .057, .35, [1] * 0 + [i // 9 for i in range(54)], 'cubeSolved')
     solid('wall', 0, 0, 0, 0, 0, 0)
     solids.pop()

@@ -282,7 +282,7 @@ def headphones(M):
             c, o_ = arch(t, g0), arch(t, g0 + (g1 - g0) * e)
             u = (o_ - c); R.append([c + Vector((0, s * hw * w_, 0)) + u * h for s, w_, h in ((-1, .86, 0), (-1, 1, .30), (-1, 1, .62), (-1, .80, .95), (0, 0, 1.08), (1, .80, .95), (1, 1, .62), (1, 1, .30), (1, .86, 0))])
         make(name, skin(R), mat, parent=H, smooth=60, tint=tint, **k)
-    strip('hpBand', .0012, .0052, .0150, 1.63, 'cloth', '#2b2e31'); strip('hpCushion', .0010, -.0068, .0130, .78, 'cloth', '#8a5a38')
+    strip('hpBand', .0012, .0052, .0150, 1.63, 'absDark', '#ffffff'); strip('hpCushion', .0010, -.0068, .0130, .78, 'absLight', '#96603c')
     for s in (-1, 1):
         E = H @ Tz((s * .0790, 0, -.0880)) @ rot(-s * .10, 'Y')
         make('hpSlide', cube(.0030, .0120, .0440, .0008, 1, (s * .0036, 0, -.004)), 'steel', parent=E, **k)
@@ -293,7 +293,7 @@ def headphones(M):
         make('hpCup', dome([oval(.0300, -.0110), oval(.0335, -.0090), oval(.0345, -.0020), oval(.0330, .0045), oval(.0290, .0088), oval(.0262, .0098), oval(.0252, .0092), oval(.0240, .0092), oval(.0100, .0100)], (0, 0, .0102)), 'absLight', parent=C, smooth=40, tint='#f3ead8', **k)
         make('hpRing', skin([oval(.0266, .0100), oval(.0262, .0106), oval(.0254, .0104), oval(.0252, .0094)], (False, False)), 'brass', parent=C, smooth=50, recalc=False, **k)
         pad = [oval(.0238 + .0088 + .0088 * math.cos(a), -.0195 + .0095 * math.sin(a) * (1.0), 1.14) for a in [TAU * i / 10 for i in range(10)]]
-        make('hpPad', skin(pad, loop=True), 'cloth', parent=C, smooth=80, tint='#8a5a38', **k)
+        make('hpPad', skin(pad, loop=True), 'absLight', parent=C, smooth=80, tint='#96603c', **k)
         make('hpMesh', skin([oval(.0245, -.0150), oval(.0245, -.0144)]), 'black', parent=C, **k)
 
 
