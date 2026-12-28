@@ -49,11 +49,12 @@ def fill(L, mask):
         g = ~m & (den > 0)
         L[g] = (num / np.maximum(den, 1)[..., None])[g]; m = m | g
     lv = [(L * m[..., None], m.astype(np.float32))]
-    while lv[-1][0].shape[0] > 1:
+    while lv[-1][0].shape[0] % 2 == 0:
         a, b = lv[-1]
         h = a.shape[0] // 2
         lv.append((a.reshape(h, 2, h, 2, 3).sum((1, 3)), b.reshape(h, 2, h, 2).sum((1, 3))))
-    up = lv[-1][0] / max(lv[-1][1].max(), 1)
+    a, b = lv[-1]
+    up = np.where(b[..., None] > 0, a / np.maximum(b, 1e-6)[..., None], a.sum((0, 1)) / max(b.sum(), 1e-6)).astype(np.float32)
     for a, b in reversed(lv[:-1]):
         up = up.repeat(2, 0).repeat(2, 1)
         up = np.where(b[..., None] > 0, a / np.maximum(b, 1e-6)[..., None], up)
