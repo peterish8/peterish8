@@ -15,7 +15,7 @@ export class Walker {
   halt() { this.v[0] = this.v[2] = 0 }
   look(dx, dy) { this.yaw = wrap(this.yaw - dx); this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch - dy)) }
   hits(p) {
-    const h = BODY.half
+    const h = BODY.half - EPS // sweep leaves the same margin
     return this.solids.find(s => p[0] + h > s.min[0] && p[0] - h < s.max[0] && p[2] + h > s.min[2] && p[2] - h < s.max[2] && p[1] + BODY.tall > s.min[1] && p[1] < s.max[1])
   }
   // input: {x: strafe -1..1, z: forward -1..1, sprint, jump}

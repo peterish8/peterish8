@@ -84,7 +84,8 @@ dialog.glass{background:#231b16e0}
 #closed{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
 .temp{display:block;margin-top:8px;font-size:12.5px;color:var(--soft)}
 #proposal{width:min(500px,calc(100vw - 28px));max-height:calc(100dvh - 28px);padding:22px 24px 24px;overflow:auto}#proposal p{margin-top:12px;color:var(--soft)}#proposal .name{color:var(--ink);font-weight:500}#proposal .button.solid{width:100%;margin-top:14px}details{margin-top:14px}summary{cursor:pointer;padding:10px 0}pre{padding:12px;border-radius:12px;background:#0d0908;white-space:pre-wrap;overflow-wrap:anywhere;max-height:150px;overflow:auto;font-size:13px}
-@media(max-width:1060px){.tools span{display:none}.tools button{width:44px;padding:8px}#projects span{display:inline}#projects{width:auto;padding:8px 14px}}
+/* Labels are hidden by clipping, not removed, so they still name the buttons */
+@media(max-width:1060px){.tools button:not(#projects) span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.tools button{position:relative;width:44px;padding:8px}#projects{width:auto;padding:8px 14px}}
 @media(max-width:720px),(max-aspect-ratio:1/1){
   #panel{left:10px;right:10px;top:auto;bottom:calc(var(--dock) + 24px + var(--safe));width:auto;translate:0 0;padding:14px 16px;border-radius:22px;max-height:52dvh}
   body:not([data-view=cube]) #panel{translate:0 24px}
@@ -92,7 +93,8 @@ dialog.glass{background:#231b16e0}
   .turns{margin-top:9px}#note{min-height:0;margin-top:9px;font-size:13.5px}.moves{margin-top:5px}#trail{flex-wrap:nowrap;overflow:hidden}.small{margin-top:3px}
   #me span{display:none}header{padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px}
 }
-@media(max-width:560px){#dock{left:10px;right:10px;translate:0 0;gap:6px;justify-content:space-between;padding:6px}.seg button{padding:8px 11px}.tools{gap:0}.tools button{width:36px;padding:8px 0;border-radius:10px}#projects{width:38px;padding:8px 0;background:var(--fill2)}#projects span{display:none}#showcase{padding:0 16px 18px}#showcase .top{margin:0 -16px 12px;padding:16px 16px 12px}#showcase h2{font-size:26px}}
+@media(max-width:560px){#dock{left:10px;right:10px;translate:0 0;gap:6px;justify-content:space-between;padding:6px}.seg button{padding:8px 11px}.tools{gap:0}.tools button{width:36px;padding:8px 0;border-radius:10px}#projects{width:38px;padding:8px 0;background:var(--fill2)}#projects span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}#showcase{padding:0 16px 18px}#showcase .top{margin:0 -16px 12px;padding:16px 16px 12px}#showcase h2{font-size:26px}}
+@media(max-width:400px){.seg button{padding:8px 7px;font-size:13px}.tools button,#projects{width:33px}}
 @media(max-height:560px) and (min-aspect-ratio:1/1){#panel{top:54px;translate:0 0;max-height:calc(100dvh - 66px);padding:12px 14px;right:12px;width:310px}#faces{grid-template-columns:repeat(6,1fr);gap:3px}#faces button{font-size:0;gap:0;min-height:44px;padding:4px 0}.mini{width:32px}#dock{left:12px;translate:0 0;bottom:10px}body:not([data-view=cube]) #panel{translate:24px 0}.touch #jump{bottom:80px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition-duration:.01ms!important}}
 @media(forced-colors:active){.glass,button{border:1px solid}.mini i{forced-color-adjust:none}}

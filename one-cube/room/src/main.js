@@ -133,16 +133,16 @@ function go(v) {
 for (const b of all('[data-go]')) b.onclick = () => { go(b.dataset.go); if (b.dataset.go === 'walk' && !coarse.matches) lock() }
 
 // ---------- Walking ----------
-let locked = false, dragLook = null, noLock = false
+let locked = false, dragLook = null, noLock = false, hadLock = false
 const DRAGGING = 'Drag to look. W A S D or arrow keys to walk.'
 function hint(t) { $('ask').textContent = t; $('ask').classList.toggle('on', !!t); clearTimeout(hint.t); if (t && !(view === 'walk' && t.startsWith('Click'))) hint.t = setTimeout(() => $('ask').classList.remove('on'), 6500) }
 function askToLook() { if (view !== 'walk' || locked) return; hint(body.classList.contains('touch') ? 'Left thumb walks, right thumb looks. Tap things to use them.' : noLock ? DRAGGING : 'Click to look with the mouse. W A S D or arrow keys to walk, Esc to let go.') }
 function stopWalking() { input.releaseAll(); walker?.halt(); dragLook = null; $('stick').classList.remove('on'); canvas.classList.remove('held') }
 // Some places (embedded previews, some browsers) refuse the mouse. Dragging works everywhere
-function refuse() { if (!noLock) { noLock = true; if (view === 'walk') hint('The mouse can\'t be held here. ' + DRAGGING) } }
-function lock() { if (noLock || modal() || locked || !canvas.requestPointerLock) { if (!canvas.requestPointerLock) refuse(); return } try { const r = canvas.requestPointerLock({ unadjustedMovement: false }); r?.catch?.(e => { if (e?.name !== 'InvalidStateError' || !lock.tried) { lock.tried = true } refuse() }) } catch { refuse() } }
+function refuse() { if (hadLock) { askToLook(); return } if (!noLock) { noLock = true; if (view === 'walk') hint('The mouse can\'t be held here. ' + DRAGGING) } }
+function lock() { if (noLock || modal() || locked || !canvas.requestPointerLock) { if (!canvas.requestPointerLock) refuse(); return } try { const r = canvas.requestPointerLock({ unadjustedMovement: false }); r?.catch?.(refuse) } catch { refuse() } }
 document.addEventListener('pointerlockerror', refuse)
-document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (locked) hint(''); else if (view === 'walk') { stopWalking(); if (!modal()) askToLook() } })
+document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (locked) { hadLock = true; hint('') } else if (view === 'walk') { stopWalking(); if (!modal()) askToLook() } })
 document.addEventListener('mousemove', e => { if (locked && view === 'walk') { walker.look(Math.max(-90, Math.min(90, e.movementX)) * .0022, Math.max(-90, Math.min(90, e.movementY)) * .0022); touch() } })
 for (const ev of ['blur', 'pagehide']) addEventListener(ev, stopWalking)
 document.addEventListener('visibilitychange', () => { stopWalking(); last = 0; touch() })
@@ -174,7 +174,7 @@ canvas.addEventListener('pointerdown', e => {
   }
   try { canvas.setPointerCapture(e.pointerId) } catch {}
   fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 2) { const [a, b] = fingers.values(); pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: view === 'cube' ? zoom : orbit.fov }; held = null; return }
-  held = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: false, on: view === 'cube' && under(e.clientX, e.clientY)?.name === 'screen' }; canvas.classList.add('held'); if (held.on) tweens.delete('aim')
+  held = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: false, on: view === 'cube' && !turning }; canvas.classList.add('held'); if (held.on) tweens.delete('aim')
 })
 canvas.addEventListener('pointermove', e => {
   if (!eng) return
