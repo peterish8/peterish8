@@ -20,6 +20,7 @@ GROUND = -17.0
 EYE = np.array([-1.95, .60, 1.60])
 S = int(os.environ.get('CITY_S', 2048))
 QUADS = 6000
+PAD = 2                # texels of overscan round each picture, for the smaller mip levels
 R = random.Random(21)
 UP = np.array([0, 0, 1.0])
 # Places a visitor can stand; a stand-in quad nobody can see through the window is dropped
@@ -97,7 +98,7 @@ def tube(F, mat, s, n, t0, t1, r0, r1, col, k=14, cap=True, dirt=0):
     quads(F, mat, V, col, dirt, uv)
 
 
-WARM = [(1, .60, .26), (1, .68, .36), (1, .54, .20), (1, .78, .52), (1, .64, .30), (.86, .88, .80)]
+WARM = [(1, .60, .26), (1, .68, .36), (1, .54, .20), (1, .78, .52), (1, .64, .30), (.95, .86, .70)]
 
 
 def room_box(F, r, w, h, t0, lit, full=True, lim=(-9, 9, 9, 9)):
@@ -520,6 +521,8 @@ def cornice(B, st):
     c = lin(st.get('corn', st['trim'])); top = B['H'] + B['p'] - (0 if kind == 'bracket' else .22)
     for k in st.get('eaves', ['+x']):
         f, u, n, L = B['walls'][k]; f = Frame(f.o, u, n, layer='relief')
+        if k == '+x':          # carried round the corner
+            e = d if '-y' in st['eaves'] else 0; f, L = f.at(-e, 0, 0), L + e + (d if '+y' in st['eaves'] else 0)
         box(f, 'paint', 0, L, 0, d, top - .12, top, c, '-n', .35); box(f, 'paint', 0, L, 0, d * .80, top - .22, top - .12, c * .94, '-n', .45); box(f, 'paint', 0, L, 0, d * .34, top - h, top - .22, c * .9, '-n', .55)
         if kind == 'bracket':
             for i in range(int(L / .46) + 1):
@@ -581,7 +584,7 @@ def detail(B):
             for _ in range(rr.randint(1, 3)):
                 x = rr.uniform(.4, L - .4); rod(F, 'metal', (x, .03, rr.uniform(0, H * .5)), (x, .03, top), .012, lin('#3b3835'))
         x = L - .32 if rr.random() < .5 else .3
-        rod(F, 'metal', (x, .09, 0), (x, .09, top - .5), .055, lin(rr.choice(['#6d6a62', '#4b4a45', '#7a5a42', '#8a8478']))); box(F, 'metal', x - .13, x + .13, 0, .22, top - .62, top - .34, lin('#5a5852'), '-n')
+        rod(F, 'metal', (x, .09, 0), (x, .09, top - 1.0), .055, lin(rr.choice(['#6d6a62', '#4b4a45', '#7a5a42', '#8a8478']))); box(F, 'metal', x - .13, x + .13, 0, .22, top - 1.22, top - .94, lin('#5a5852'), '-n')
         if street and st.get('escape') is not None and st['escape'] < nb:
             i = st['escape']; ironwork(F.at(0, 0, B['gh'] + .14 + .62), rr, i * bw + .1, min(L, (i + 2) * bw) - .1, B['floors'] - 1, B['fh'], st)
         if base:
@@ -801,6 +804,16 @@ def bush(F, r, a, b, t0, h, n=420, col=None):
     quads(F, 'leaf', V, C)
 
 
+def pigeon(o, a, r):
+    F = Frame(o, layer='tree').turn(a); c = lin(r.choice(['#6d7078', '#565a63', '#8a8784'])); k = np.linspace(0, 2 * math.pi, 11)
+    S_ = [(-.21, .100, .012, .006), (-.12, .115, .034, .022), (-.04, .125, .060, .055), (.04, .140, .062, .062), (.10, .170, .045, .050), (.135, .215, .028, .032), (.150, .250, .026, .026), (.175, .255, .014, .014), (.205, .248, .002, .002)]
+    for (x0, z0, w0, h0), (x1, z1, w1, h1) in zip(S_, S_[1:]):
+        quads(F, 'paint', [[(x0, w0 * math.cos(k[i]), z0 + h0 * math.sin(k[i])), (x1, w1 * math.cos(k[i]), z1 + h1 * math.sin(k[i])), (x1, w1 * math.cos(k[i + 1]), z1 + h1 * math.sin(k[i + 1])), (x0, w0 * math.cos(k[i + 1]), z0 + h0 * math.sin(k[i + 1]))] for i in range(10)], c * (.55 if x0 > .09 else 1))
+    for y in (-.022, .022):
+        rod(F, 'paint', (.01, y, 0), (.01, y, .08), .005, (.35, .10, .08))
+    clumps.append((F.pts((0, 0, .13)), .3, 'tree', 5))
+
+
 def clutter(B, r, rich=1.0):
     """Roof furniture for a flat roof, placed with room round each piece."""
     a, b = B['a'] - .8, B['b'] - .8; used = []
@@ -997,6 +1010,7 @@ def tram(y0, y1, r):
                 for s in (-1, 1):
                     V.append([(a, s * (hw - .35 + .35 * math.cos(q)), 2.95 + .35 * math.sin(q)), (b, s * (hw - .35 + .35 * math.cos(q)), 2.95 + .35 * math.sin(q)), (b, s * (hw - .35 + .35 * math.cos(t)), 2.95 + .35 * math.sin(t)), (a, s * (hw - .35 + .35 * math.cos(t)), 2.95 + .35 * math.sin(t))])
                 quads(F, 'car', V, c * .95)
+            box(F, 'car', a, b, -hw + .22, hw - .22, 2.95, 3.26, c)
             quads(F, 'paint', [[(a, -hw + .35, 3.3), (b, -hw + .35, 3.3), (b, hw - .35, 3.3), (a, hw - .35, 3.3)]], lin('#8f8b80'), .6)
             for s in (-1, 1):
                 quads(F, 'glow', [[(a + .1, s * (hw - .10), 1.3), (b - .1, s * (hw - .10), 1.3), (b - .1, s * (hw - .10), 2.45), (a + .1, s * (hw - .10), 2.45)]], np.array([1, .74, .44]) * .75)
@@ -1007,9 +1021,16 @@ def tram(y0, y1, r):
                     box(F, 'paint', x - .65, x + .65, min(s * hw, s * (hw + .015)), max(s * hw, s * (hw + .015)), .4, 2.5, d * .6); quads(F, 'glow', [[(x + e - .22, s * (hw + .02), 1.0), (x + e + .22, s * (hw + .02), 1.0), (x + e + .22, s * (hw + .02), 2.3), (x + e - .22, s * (hw + .02), 2.3)] for e in (-.31, .31)], np.array([1, .72, .42]) * .6)
             for e, k in ((a, -1), (b, 1)):
                 quads(F, 'pane', [[(e + k * .004, -hw + .15, 1.35), (e + k * .004, hw - .15, 1.35), (e + k * .004, hw - .15, 2.45), (e + k * .004, -hw + .15, 2.45)]], (.7, .7, .7))
+                for q in (-.82, .82):
+                    quads(F, 'glow', [[(e + k * .006, q - .13, .78), (e + k * .006, q + .13, .78), (e + k * .006, q + .13, .92), (e + k * .006, q - .13, .92)]], np.array([1, .86, .62]) * 5 if k < 0 else (1.6, .05, .03))
             for i in range(3):
                 x = a + (b - a) * (.2 + .3 * i); box(F, 'paint', x - .7, x + .7, -.55, .55, 3.3, 3.58, lin('#a7a398'), '-t', .5); stand(F, x - .7, x + .7, -.55, .55, 3.3, 3.58, 'relief', .7, .12, '-t')
-        stand(F, a, b, -hw, hw, .3, 2.95, 'relief', .8, .15, '-t'); stand(F, a, b, -hw + .13, hw - .13, 2.95, 3.3, 'relief', .8, .3, '-t')
+        stand(F, a, b, -hw, hw, .3, 2.98, 'relief', .8, .3, '-t +t')
+        for s in (-1, 1):
+            c3 = [(a, s * hw, 2.95), (a, s * (hw - .32), 2.95), (a, s * (hw - .32), 3.28)]; quads(F, 'car', [[*c3, c3[2]]], c); q0, q1, q2 = (F.pts(x) for x in ((a, s * hw, 2.98), (a, s * (hw - .3), 2.98), (a, s * (hw - .3), 3.3)))
+            patch(q0, q1 - q0, q2 - q1, 'relief', .8, .2, [(0, 0), (1, 0), (1, 1), (1, 1)]) if s < 0 else patch(q1, q0 - q1, q2 - q1, 'relief', .8, .2, [(0, 0), (1, 0), (0, 1), (0, 1)])
+            e, g = (a, b) if s > 0 else (b, a); o = F.pts((e, s * hw, 2.98)); patch(o, F.pts((g, s * hw, 2.98)) - o, F.pts((e, s * (hw - .30), 3.3)) - o, 'relief', .8, .3)
+        stand(F, a, b, -hw + .30, hw - .30, 2.98, 3.3, 'relief', .8, .3, '+n -n +t -t'); o = F.pts((a, -hw + .30, 3.3)); patch(o, F.pts((a, hw - .30, 3.3)) - o, F.pts((b, -hw + .30, 3.3)) - o, 'relief', .8, .2)
     box(F, 'cloth', -.4, .4, -hw + .12, hw - .12, .45, 3.1, (.03, .03, .03)); stand(F, -.4, .4, -hw + .12, hw - .12, .45, 3.1, 'relief', .4, .1, '-t')
     x = -L * .45
     for a, b in (((x, 3.4), (x + .9, 4.6)), ((x + .9, 4.6), (x + .1, 5.85))):
@@ -1024,7 +1045,7 @@ def layout():
     r = R
     # Blocks opposite, either side of a street that runs away from us, a little off the sun
     def B_(y0, y1, fl, x0=-33.5, x1=-21, **k):
-        st = style(r, k.get('mat')); st.update(lit=.32); st.update(k); return building(x0, x1, y0, y1, fl, st, 0, r.randrange(9999), True, name=k.get('name', ''))
+        st = style(r, k.get('mat')); st.update(lit=.36); st.update(k); return building(x0, x1, y0, y1, fl, st, 0, r.randrange(9999), True, name=k.get('name', ''))
     corner = dict(street=['+x', '-y'], eaves=['+x', '-y'])
     R1 = B_(5, 15.5, 4, name='R1', mat='stucco', col='#cdb48a', trim='#dcd2bd', frame='#37504c', shutters='#4c6a62', surround=True, head='hood', w=1.05, h=1.85, bay=2.62, sash='case', lites=2, balc=3, cornice='bracket', quoins=True, awning=True, **corner)
     R2 = B_(15.5, 27, 6, name='R2', mat='brick', col='#8a4732', trim='#c8b99e', frame='#d9d2c2', head='stone', w=1.12, h=1.80, bay=2.85, sash='sash', lites=2, escape=1, cornice='bracket', corn='#4a5a50', mural='-y', ac=.14)
@@ -1042,6 +1063,10 @@ def layout():
     # Roof garden opposite the window
     q = random.Random(4); terrace(R1, q, -.6, 5.6, -4.4, 1.6); stair_head(R1, q, -3.6, 3.0); chimney(R1, q, 2.4, 4.4, 1.7, 1.3); chimney(R1, q, -4.9, -4.3, 1.5); ac(R1, q, -3.3, -1.2); ac(R1, q, -3.3, -2.8, .9); vent(R1, q, -1.5, 4.2); vent(R1, q, -5.0, .6); skylight(R1, q, .6, 3.2); washing(R1, q, -1.5, -4.2, .8, 2.0); aerial(R1, q, -4.6, 4.5, 3.4); dish(R1, q, 5.3, 4.6)
     tank(R2, q, -1.2, -2.2, 1.0)
+    for y, a in ((-2.9, 1.9), (-2.45, .4), (-2.0, 2.6), (2.6, -.5), (4.4, 1.2)):
+        pigeon(R1['F'].pts((R1['a'] + .22, y, R1['H'] + R1['p'])), a, q)
+    for y, a in ((3.1, .3), (3.5, 1.4)):
+        pigeon(L1['F'].pts((L1['a'] + .2, y, L1['H'] + L1['p'])), a, q)
     for B in (R4, L2):
         chimney(B, q, 0, B['b'] - 1.6, 1.4, 1.3); chimney(B, q, -2, -B['b'] + 1.5, 1.2); aerial(B, q, 1, 0)
     # Rows along the side streets and further blocks
@@ -1095,7 +1120,7 @@ def layout():
         tree((-18.55, y, GROUND + .14), r, r.uniform(7.2, 8.8), r.uniform(2.1, 2.7), 8000, cells=9 if -26 < y < 26 else 7)
     for x, y in ((-41, 3.6), (-49, -5.6), (-58, 3.6), (-67, -5.6), (-90, 3.5), (-101, -5.5), (-113, 3.5)):
         tree((x, y, GROUND + .14), r, r.uniform(6.2, 7.6), r.uniform(1.8, 2.3), 6500 if x > -60 else 3500, cells=7 if x > -60 else 5)
-    P = ['#8d2f22', '#2f5a66', '#c9c5bb', '#30343a', '#b98a3a', '#7f8a8c', '#e2dccd', '#46583c', '#5c6f86', '#1f2226']
+    P = ['#8d2f22', '#2f5a66', '#c9c5bb', '#4a525c', '#b98a3a', '#7f8a8c', '#e2dccd', '#46583c', '#5c6f86', '#6b5a4a']
     y = -42
     while y < 41:
         k = r.choice(['hatch', 'hatch', 'sedan', 'van' if r.random() < .5 else 'hatch']); L = {'hatch': 4, 'sedan': 4.5, 'van': 4.9}[k]
@@ -1209,11 +1234,11 @@ def ground():
     z = GROUND + .05
     ys = [-236, -150, -100, -66, -45, -27, -13, -1, 10, 22, 36, 56, 86, 130, 180, 248]
     for a, b in zip(ys, ys[1:]):
-        patch((-21.05, a, z), (12.0, 0, 0), (0, b - a, 0), 'base', .62, 1.0)
+        patch((-21.05, a, z), (12.0, 0, 0), (0, b - a, 0), 'base', .62, 2.4 if -45 <= a < 36 else 4.5)
         patch((-9.05, a, z), (4.6, 0, 0), (0, b - a, 0), 'base', .5, 1.0)
     xs = [-21, -28, -37, -50, -68, -95, -140, -200]
     for a, b in zip(xs[1:], xs):
-        patch((a, -7.1, z), (b - a, 0, 0), (0, 12.2, 0), 'base', .9, 1.0)
+        patch((a, -7.1, z), (b - a, 0, 0), (0, 12.2, 0), 'base', .9, 5.0)
     xs, ys = [-21, -34, -72, -84, -134, -146, -240, -400, -900], [-620, -300, -160, -100, -57, -45, -7, 5, 43, 55, 95, 160, 300, 620]
     for a, b in zip(xs[1:], xs):
         for c, d in zip(ys, ys[1:]):
@@ -1251,8 +1276,8 @@ def cull():
         if p['keep']:
             p['eye'] = EYE; out.append(p); continue
         lu, lv = np.linalg.norm(p['u']), np.linalg.norm(p['v'])
-        nu, nv = (int(np.clip(3 + q / D * 30, 3, 14)) for q in (lu, lv))
-        s, t = np.meshgrid((np.arange(nu) + .5) / nu, (np.arange(nv) + .5) / nv, indexing='ij')
+        nu, nv = (int(np.clip(4 + q / D * 30, 4, 16)) for q in (lu, lv))
+        gs, gt = np.linspace(.012, .988, nu), np.linspace(.012, .988, nv); s, t = np.meshgrid(gs, gt, indexing='ij')   # out to the edges, or slivers between houses are missed
         q = np.array(p['st'], float); a = (q[0] * (1 - s[..., None]) + q[1] * s[..., None]) * (1 - t[..., None]) + (q[3] * (1 - s[..., None]) + q[2] * s[..., None]) * t[..., None]
         P = p['o'] + a[..., :1] * p['u'] + a[..., 1:] * p['v']
         ok = seen_from(bvh, P.reshape(-1, 3), p['n'], eyes)
@@ -1263,7 +1288,7 @@ def cull():
         if p['st'] == [(0, 0), (1, 0), (1, 1), (0, 1)] and max(nu, nv) > 4:
             # Keep only the part somebody can see
             g = ok.any(1).reshape(nu, nv); i, j = np.nonzero(g.any(1))[0], np.nonzero(g.any(0))[0]
-            s0, s1, t0, t1 = max(i[0] - 1, 0) / nu, min(i[-1] + 2, nu) / nu, max(j[0] - 1, 0) / nv, min(j[-1] + 2, nv) / nv
+            f = lambda g, a, b: (0 if a < 2 else g[a - 1], 1 if b > len(g) - 3 else g[b + 1]); (s0, s1), (t0, t1) = f(gs, i[0], i[-1]), f(gt, j[0], j[-1])
             p['o'] = p['o'] + s0 * p['u'] + t0 * p['v']; p['u'] = p['u'] * (s1 - s0); p['v'] = p['v'] * (t1 - t0)
         c = corners(p).mean(0); e = EYE
         if (EYE - c) @ p['n'] < .03 * np.linalg.norm(EYE - c):
@@ -1336,7 +1361,7 @@ def pack():
     while True:
         for p in patches:
             p['W'], p['H'] = int(np.clip(round(p['wa'] * K), 3, 1000)), int(np.clip(round(p['ha'] * K), 3, 1000))
-        if sum((p['W'] + 2) * (p['H'] + 2) for p in patches) < S * floor_ * .985 and place(floor_):
+        if sum((p['W'] + 2 * PAD) * (p['H'] + 2 * PAD) for p in patches) < S * floor_ * .985 and place(floor_):
             return K
         K *= .985
 
@@ -1344,7 +1369,7 @@ def pack():
 def place(limit):
     sky = [(0, 0, S)]          # x, height reached, width
     for p in sorted(patches, key=lambda p: (-p['H'], -p['W'])):
-        w, h = p['W'] + 2, p['H'] + 2; best = None
+        w, h = p['W'] + 2 * PAD, p['H'] + 2 * PAD; best = None
         for i in range(len(sky)):
             x = sky[i][0]
             if x + w > S:
@@ -1356,7 +1381,7 @@ def place(limit):
                 best = (y + h, x, y, i)
         if best is None:
             return False
-        top, x, y, i = best; p['x'], p['y'] = x + 1, y + 1; new = [(x, top, w)]; j = i; end = x + w
+        top, x, y, i = best; p['x'], p['y'] = x + PAD, y + PAD; new = [(x, top, w)]; j = i; end = x + w
         while j < len(sky) and sky[j][0] < end:
             a, b, c = sky[j]
             if a + c > end:
@@ -1373,14 +1398,14 @@ def place(limit):
 
 
 def ray_maps(group):
-    """Start point and eye of the ray for every texel, one texel of overscan each way."""
+    """Start point and eye of the ray for every texel, overscan included."""
     P, Q = np.zeros((S, S, 3), np.float32), np.zeros((S, S, 3), np.float32)
     for p in patches:
         if p['group'] != group:
             continue
-        yy, xx = np.mgrid[-1:p['H'] + 1, -1:p['W'] + 1]; s, t = (xx + .5) / p['W'], 1 - (yy + .5) / p['H']
+        yy, xx = np.mgrid[-PAD:p['H'] + PAD, -PAD:p['W'] + PAD]; s, t = (xx + .5) / p['W'], 1 - (yy + .5) / p['H']
         a = p['o'] + s[..., None] * p['u'] + t[..., None] * p['v']; k = 1 - p['delta'] / np.linalg.norm(p['o'] + p['u'] / 2 + p['v'] / 2 - p['eye'])
-        w = slice(p['y'] - 1, p['y'] + p['H'] + 1), slice(p['x'] - 1, p['x'] + p['W'] + 1)
+        w = slice(p['y'] - PAD, p['y'] + p['H'] + PAD), slice(p['x'] - PAD, p['x'] + p['W'] + PAD)
         P[w] = p['eye'] + (a - p['eye']) * k; Q[w] = p['eye']
     return P, Q
 
@@ -1601,7 +1626,7 @@ def trace(out, spp, group):
         r.filepath = f'{out}/atlas_{g}.exr'; bpy.ops.render.render(write_still=True); a = load(r.filepath)
         for p in patches:
             if p['group'] == g:
-                k = slice(p['y'] - 1, p['y'] + p['H'] + 1), slice(p['x'] - 1, p['x'] + p['W'] + 1); C[k] = a[k]; M[k] = True
+                k = slice(p['y'] - PAD, p['y'] + p['H'] + PAD), slice(p['x'] - PAD, p['x'] + p['W'] + PAD); C[k] = a[k]; M[k] = True
         step('traced', g)
     # Flat colours for wires, hazed by hand
     for q in swatches.values():
