@@ -150,15 +150,24 @@ def run(work, out, size):
         c = q.mean(1).astype(int).clip(0, N - 1)
         thin |= ~mask[N - 1 - c[:, 1], c[:, 0]]
         uv, vi, tri = g['uv1'].copy(), g['vi'], g['tri']
-        span = np.max(e, 0) + 2
+        # Strips a few texels wide read their light near the middle. Seen edge-on, a whole strip fits in one pixel
+        # and would otherwise flicker between its lit and its hidden side
+        h = a / np.maximum(np.max(e, 0), 1e-6)
+        strip = np.nonzero(~thin & (h < 3.2) & (np.max(e, 0) > 3 * h))[0]
+        k = np.argmax(np.stack(e, 1), 1)[strip]; T = q[strip]; r_ = np.arange(len(strip))
+        d = T[r_, (k + 1) % 3] - T[r_, k]; d = np.stack([-d[:, 1], d[:, 0]], 1) / np.linalg.norm(d, axis=1, keepdims=True)
+        t = (T * d[:, None]).sum(-1); mid = (t.min(1) + t.max(1)) / 2
+        uv[tri[strip].ravel()] = ((T - (.85 * (t - mid[:, None]))[..., None] * d[:, None]) / N).reshape(-1, 2)
+        P3 = g['p'][g['tri']]; k3 = np.max(e, 0) / np.maximum(np.max([np.linalg.norm(P3[:, i] - P3[:, (i + 1) % 3], axis=1) for i in range(3)], 0), 1e-9)
+        per = float(np.median(k3[~thin]))   # texels per metre
         todo, total = np.nonzero(thin)[0], int(thin.sum())
         good = {}
         for t in np.nonzero(~thin)[0]:
             for l in tri[t]:
                 good.setdefault(vi[l], []).append(l)
         # Work outwards from well-lit faces, one row of slivers at a time
-        dim = True
-        for _ in range(24):
+        dim, loose = True, False
+        for _ in range(30):
             left, fresh = [], []
             for t in todo:
                 L = tri[t]
@@ -173,13 +182,20 @@ def run(work, out, size):
                 if dim and b.max() < .04:
                     left.append(t); continue
                 best = max((float(g['n'][m] @ n) + (.25 if b[i] > .3 * b.max() else 0), m) for i, m in enumerate(cand))
-                ref = uv[best[1]]
-                near = {}
+                ref, at = uv[best[1]], g['p'][best[1]]
+                near, got = {}, {}
                 for l in L:
                     for m in good.get(vi[l], ()):
                         # Only corners on the same face as the best match, or the light would smear across the page
-                        if np.abs(uv[m] - ref).max() * N < span[t]:
-                            near[l] = uv[m].copy()
+                        # As far apart there as they are in the room
+                        far = np.linalg.norm(g['p'][m] - at) * per
+                        miss = abs(np.linalg.norm(uv[m] - ref) * N - far)
+                        if miss < 3 + .045 * far and miss < got.get(l, 9):
+                            near[l] = uv[m].copy(); got[l] = miss
+                # A corner with no match takes the one beside it, never one at the far end of the strip
+                far = [min(((g['p'][l] - g['p'][k]) ** 2).sum() for k in near) for l in L if l not in near]
+                if far and max(far) > max(.0009, 1.1 * min(((g['p'][L[i]] - g['p'][L[i - 1]]) ** 2).sum() for i in range(3))) and not loose:
+                    left.append(t); continue
                 for l in L:
                     if l not in near:
                         near[l] = min((float(((g['p'][l] - g['p'][k]) ** 2).sum()), k) for k in near if k != l)[1]
@@ -193,9 +209,9 @@ def run(work, out, size):
                     good.setdefault(vi[l], []).append(l)
             todo = left
             if not fresh:
-                if not dim:
+                if loose:
                     break
-                dim = False
+                dim, loose = False, not dim
         g['uv1'] = uv
         say('slivers', total, 'of', len(tri), 'left', len(todo))
 
@@ -234,7 +250,7 @@ def run(work, out, size):
                 if s == 'c':
                     # Lamplight through the lantern's paper: even, a little stronger low down
                     r = g['p'] - np.array(light.LANTERN); on = np.linalg.norm(r, axis=1) < .21
-                    g['lc'][on] = np.array([.36, .235, .128]) * (1 - .9 * r[on, 2:3])
+                    g['lc'][on] = np.array([.25, .165, .092]) * (1 - 1.8 * r[on, 2:3])
         return g
 
     def emit(kind, name, g, tris):

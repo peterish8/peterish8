@@ -753,6 +753,8 @@ def cloth_bed(b):
                         lp[l].uv = (lp.vert.co.x, lp.vert.co.y)
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=.0008)
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        if bm.calc_volume(signed=True) < 0:
+            bmesh.ops.reverse_faces(bm, faces=bm.faces)
         bm.normal_update()
         ob = make('pillow', bm, mat, (px, py, z + .075 + ph * .5 * math.sin(tilt) * .72), (tilt, 0, rz), uv=None, bake='V', tint=tint, smooth=80)
         pil.append(ob)

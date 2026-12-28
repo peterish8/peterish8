@@ -20,7 +20,7 @@ uniform vec3 uLo, uHi; uniform vec4 uUv; uniform float uClosed, uTime, uSway;
 #ifdef STICKER
 uniform vec3 uSticker[54];
 #endif
-out vec3 vP, vN; out vec2 vUv; out vec4 vCol;
+out vec3 vP; centroid out vec3 vN; out vec2 vUv; centroid out vec4 vCol;
 ${LIGHT}
 void main(){
   vec3 p = mix(uLo, uHi, position.xyz), n = normal;
@@ -50,7 +50,7 @@ void main(){
 }`
 const FRAG = /* glsl */`
 precision highp float; precision highp int; precision highp samplerCube;
-in vec3 vP, vN; in vec2 vUv; in vec4 vCol;
+in vec3 vP; centroid in vec3 vN; in vec2 vUv; centroid in vec4 vCol;
 #ifdef ATLAS
 centroid in vec2 vL; uniform sampler2D lA, lB, lC, lD;
 #else
