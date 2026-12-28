@@ -523,7 +523,7 @@ def fittings(x, y):
         bar('ventSlat', (.204, .0014, .0135), (vx, y - .0050, vz - .054 + i * .018), 'joinery', .1, 0, 1, bake='V', rot=(-.55, 0, 0), tint='#ddd0b6')
     # Brass hooks and a loop of cord that hold the curtains back on bright days, left empty this evening
     for yb in (WY0 - .062 - .06, WY1 + .115):
-        tube('tieHook', curve([(-x, yb, 1.17), (-x + .030, yb, 1.168), (-x + .046, yb, 1.180), (-x + .050, yb, 1.202)], 12), .0032, 'brass', 8, smooth=75, bake='V')
+        tube('tieHook', curve([(-x, yb, 1.17), (-x + .020, yb, 1.168), (-x + .031, yb, 1.178), (-x + .034, yb, 1.198)], 12), .0032, 'brass', 8, smooth=75, bake='V')
 
 
 def sill_things(X, wy):

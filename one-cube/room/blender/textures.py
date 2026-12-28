@@ -188,11 +188,11 @@ for name, pal, seed, por, rng, off in (('oak', OAK, 1100, 1.0, .0034, 0), ('waln
 
 # --- rolled emulsion on old plaster: orange peel from the roller, the trowel's slow waves under it
 peel = noise(n, 1.7, 1.9, 11) + .75 * noise(n, 3.4, 3.8, 12)
-nap = np.clip(1 + .30 * noise(n, 46, 160, 17), .3, 1.8)           # each pass leaves a heavier or lighter nap
+nap = np.clip(1 + .22 * noise(n, 60, 170, 17), .4, 1.7)           # each pass leaves a heavier or lighter nap
 bumps = np.clip(peel, -1.1, 3) * nap
 nib = np.clip(noise(n, 1.5, 1.5, 18) - 3.05, 0, 1) * 4              # dust caught in the paint
 h = .30 * bumps + 1.7 * noise(n, 85, 85, 13) + .30 * noise(n, 22, 26, 19) + nib
-c = .955 + .016 * noise(n, 120, 150, 14) + .009 * noise(n, 9, 60, 15) + .010 * np.clip(peel, -2, 2)
+c = .955 + .014 * noise(n, 120, 150, 14) + .004 * noise(n, 14, 60, 15) + .008 * np.clip(peel, -2, 2)
 save('plaster', np.repeat(c[..., None], 3, -1), h, .80 + .045 * noise(n, 60, 110, 16) - .030 * np.clip(peel, -1.5, 2), .36, 80)
 
 # --- ceiling: skimmed by hand, limewashed. 1.4 m tile
