@@ -215,7 +215,7 @@ function listThings() {
     const s = document.createElement('section'), h = document.createElement('h3'), d = document.createElement('div'); h.textContent = g; s.append(h, d)
     for (const t of items.filter(t => t.group === g)) {
       const b = document.createElement('button'); b.dataset.name = t.name; b.textContent = t.title; b.title = text(t); if (t.state) b.setAttribute('aria-pressed', !!t.state())
-      b.onclick = () => { if (t.place || t.carry || ['frame', 'screen', 'cube', 'camera'].includes(t.name)) { $('things').close(); use(t) } else { t.name === 'power' ? toggle('power') : use(t); stir = performance.now() + 5000; listThings() } }
+      b.onclick = () => { if (t.place || t.carry || ['frame', 'screen', 'cube', 'camera'].includes(t.name)) { $('things').close(); canvas.focus({ preventScroll: true }); use(t) } else { t.name === 'power' ? toggle('power') : use(t); stir = performance.now() + 5000; listThings() } }
       d.append(b)
     }
     return s

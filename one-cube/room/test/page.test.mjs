@@ -103,6 +103,7 @@ async function undo(p, c, was) {
 }
 test('at least thirty things answer from the plain list, and go back', { skip: !ready, timeout: 900000 }, async t => {
   const p = await open(), { $, d, step } = p, o = p.one; await step(1.5); const list = present(o); t.diagnostic(`${list.length} of ${COUNTED.length} counted things are in this model`)
+  assert.ok(list.length >= 30 || !o.eng.room.moves.mvMug, 'fewer than thirty') // A bake from before the moving pieces has only the first 21
   $('use').click(); const names = [...d.querySelectorAll('#list button')].map(b => b.dataset.name); assert.equal(new Set(names).size, names.length); for (const c of list) assert.ok(names.includes(c.name), c.name + ' is missing from the list'); $('things').close()
   for (const c of list) await t.test(c.title + ' ' + c.does, async () => {
     const read = () => c.name === 'screen' ? d.body.dataset.view : o.eng.toys.read(c.name); d.querySelector('[data-go=walk]').click(); await step(1); const was = read(), press = () => { $('use').click(); d.querySelector(`#list [data-name="${c.name}"]`).click(); if ($('things').hasAttribute('open')) $('things').close() }
@@ -135,6 +136,12 @@ test('touch: two thumbs, cancel, tap', { skip: !ready, timeout: 200000 }, async 
   p.ptr('pointerdown', 40, 150, T(1)); p.ptr('pointerdown', 250, 100, T(2)); p.ptr('pointermove', 40, 90, T(1)); p.ptr('pointermove', 280, 100, T(2)); await p.step(.4)
   assert.ok(Math.hypot(o.walker.p[0] - a[0], o.walker.p[2] - a[2]) > .2); assert.notEqual(o.walker.yaw, y)
   p.ptr('pointercancel', 40, 90, T(1)); const b = o.walker.p.join(); await p.step(.3); assert.equal(o.walker.p.join(), b)
+})
+test('touch: a tap picks up, a tap throws, and the button puts it down', { skip: !ready, timeout: 200000 }, async t => {
+  const p = await open({ touch: true, hash: '#walk' }), o = p.one, T = id => ({ pointerId: id, pointerType: 'touch' }), tap = async id => { p.ptr('pointerdown', 250, 100, T(id)); await p.step(.1); p.ptr('pointerup', 250, 100, T(id)); await p.step(.4) }; await p.step(.2)
+  const b = o.eng.toys.play.bodies.loose; if (!b) return t.skip('no loose cube in this model')
+  o.use(o.eng.things.find(x => x.name === 'loose')); await p.step(.5); assert.equal(o.holding, 'loose'); assert.equal(p.$('leave').textContent, 'Put it down'); assert.match(p.$('ask').textContent, /Tap to throw/); await tap(4); assert.equal(o.holding, null); await p.step(4); assert.equal(o.eng.toys.read('loose'), 'moved')
+  o.use(o.eng.things.find(x => x.name === 'loose')); await p.step(.4); p.$('leave').click(); assert.equal(o.holding, null); assert.equal(p.$('leave').textContent, 'Step back'); assert.deepEqual(p.errors.map(String), [])
 })
 test('reduced motion: views change at once and nothing moves on its own', { skip: !ready, timeout: 200000 }, async () => {
   const p = await open({ calm: true }), o = p.one; await p.step(.5); assert.equal(p.$('motion').getAttribute('aria-pressed'), 'false')

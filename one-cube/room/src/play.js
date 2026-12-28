@@ -55,7 +55,7 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
       const t = P.a[j] += dt; if (t >= l) { P.a[j + 1] = 0; P.c[i * 4 + 3] = 0; continue }
       any = 1; const k = t / l, steam = P.a[j + 2]
       if (steam) { P.v[j] += spill() * dt * .25; P.v[j + 2] += spill() * dt * .25; const b = .022 * Math.sin(Math.PI * k) ** 1.5; P.c.set([b, b * .95, b * .88, .012 + .030 * k], i * 4) }
-      else { P.v[j + 1] -= 1.6 * dt; const g = Math.exp(-1.8 * dt); for (let q = 0; q < 3; q++) P.v[j + q] *= g; const b = (1 - k) ** 1.4 * 5; P.c.set([b, b * (.72 - .3 * k), b * (.34 - .25 * k), .0045 * (1 - .5 * k)], i * 4) }
+      else { P.v[j + 1] -= 1.6 * dt; const g = Math.exp(-1.8 * dt); for (let q = 0; q < 3; q++) P.v[j + q] *= g; const w = i * .618 % 1, b = (1 - k) ** 1.5 * (1.1 + 1.6 * w) * (.65 + .35 * Math.sin(t * 38 + i * 2.4)); P.c.set([b, b * (.56 - .22 * k), b * (.17 - .13 * k), (.0024 + .0042 * w * w) * (1 - .4 * k)], i * 4) }
       for (let q = 0; q < 3; q++) P.p[j + q] += P.v[j + q] * dt
     }
     P.n = any; dust.visible = !!any; pg.attributes.position.needsUpdate = pg.attributes.tone.needsUpdate = true
@@ -290,12 +290,12 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
     liveMat('lava', `uniform vec3 uC; uniform vec2 uS; uniform float uHeat, uFlow, uEye;
       // The glass narrows towards its neck
       float neck(float y){ return y > -.3 ? 1. - .47 * pow((y + .3) / 1.3, 1.7) : 1. - .23 * (y + .3) * (y + .3) / .49; }
-      float wax(vec3 p){ p.xz /= neck(p.y); float f = .052 / (dot(p - vec3(0., -1.12, 0.), (p - vec3(0., -1.12, 0.)) * vec3(.9, 5., .9)) + .03); for (int i = 0; i < 6; i++) { float k = float(i), s = .13 + .05 * fract(k * .37), y = sin(uFlow * s + k * 2.4) * .92; float q = .20 + .13 * fract(k * .618); vec3 d = p - vec3(.34 * sin(k * 2.1 + uFlow * .07), y, .34 * cos(k * 3.3 + uFlow * .05)); d.y *= uS.y / uS.x * (.86 + .14 * cos(uFlow * s + k * 2.4)); f += q * q / (dot(d, d) + .012); } return f; }
+      float wax(vec3 p){ p.xz /= neck(p.y); float f = .085 / (dot(p - vec3(0., -1.12, 0.), (p - vec3(0., -1.12, 0.)) * vec3(.9, 5., .9)) + .03); for (int i = 0; i < 6; i++) { float k = float(i), s = .13 + .05 * fract(k * .37), y = sin(uFlow * s + k * 2.4) * .92; float q = .24 + .16 * fract(k * .618); vec3 d = p - vec3(.34 * sin(k * 2.1 + uFlow * .07), y, .34 * cos(k * 3.3 + uFlow * .05)); d.y *= uS.y / uS.x * (.86 + .14 * cos(uFlow * s + k * 2.4)); f += q * q / (dot(d, d) + .012); } return f; }
       void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP), D = -V; vec3 s = vec3(uS.x, uS.y, uS.x), p = (vP - uC) / s, d = D / s; float l = length(d); d /= l;
         float t = 0., hit = 0., g = 0.; vec3 q = p; for (int i = 0; i < 26; i++) { q = p + d * t; float k = neck(q.y); if (dot(q.xz, q.xz) > 1.06 * k * k && t > .1 || abs(q.y) > 1.02) break; float f = wax(q); g += f * .02; if (f > 1.) { hit = 1.; break; } t += clamp((1. - f) * .16, .03, .16); }
-        vec3 liquid = mix(vec3(.95, .20, .05), vec3(1.0, .42, .10), .5 + .5 * p.y) * (.55 + .5 * smoothstep(1., -1., p.y)) * 1.1, wx = vec3(0.);
-        if (hit > .5) { vec2 e = vec2(.04, 0.); vec3 n = -normalize(vec3(wax(q + e.xyy) - wax(q - e.xyy), wax(q + e.yxy) - wax(q - e.yxy), wax(q + e.yyx) - wax(q - e.yyx)) + 1e-5); float under = .5 - .5 * n.y, rim = pow(1. - max(dot(n, -normalize(d)), 0.), 2.); wx = mix(vec3(1.5, .26, .05), vec3(3.4, 1.25, .28), under * smoothstep(1.1, -1., q.y) + .25 * rim); }
-        vec3 lit = mix(liquid * (.42 + g * .5), wx, hit) * uHeat, cold = mix(vec3(.30, .06, .02), vec3(.42, .11, .04), hit) * here(); float f = fres(N, V);
+        vec3 liquid = mix(vec3(.62, .055, .010), vec3(.60, .13, .018), .5 + .5 * p.y) * (.55 + .5 * smoothstep(1., -1., p.y)) * 1.1, wx = vec3(0.);
+        if (hit > .5) { vec2 e = vec2(.04, 0.); vec3 n = -normalize(vec3(wax(q + e.xyy) - wax(q - e.xyy), wax(q + e.yxy) - wax(q - e.yxy), wax(q + e.yyx) - wax(q - e.yyx)) + 1e-5); float under = .5 - .5 * n.y, rim = pow(1. - max(dot(n, -normalize(d)), 0.), 2.); wx = mix(vec3(.95, .10, .012), vec3(2.1, .62, .09), under * smoothstep(1.1, -1., q.y) + .25 * rim); }
+        vec3 lit = mix(liquid * (.42 + g * .5), wx, hit) * uHeat, cold = mix(vec3(.17, .022, .006), vec3(.30, .06, .018), hit) * here(); float f = fres(N, V);
         o = vec4((lit * 1.25 / uEye + cold) * (1. - f) + env(reflect(-V, N), .08) * f, 1.); }`, { uC: { value: c }, uS: { value: new THREE.Vector2(r, h) }, uHeat: heat, uFlow: flow, uEye: T.uEye })
     toy('lava', ['lava'], { title: 'Lava lamp', group: 'Lights', label: () => on ? 'Turn off the lava lamp' : 'Turn on the lava lamp', state: () => on, read: () => on, home: () => { on = true; s.to = 1 }, busy: () => !s.still, use: () => { on = !on; s.to = +on; return { fx: 'click', say: on ? 'Lava lamp on' : 'Lava lamp off' } },
       step(dt, c) { heat.value = s.step(dt, c.calm); if (!c.calm) ft += dt * (.15 + .85 * s.x); flow.value = ft } })
