@@ -389,6 +389,147 @@ d.ellipse([110, 60, 250, 200], fill='#ffd98a')
 put2('sleeve2', done(im), 368, 840)
 put2('white2', Image.new('RGB', (24, 24), '#ffffff'), 1000, 1000)
 put2('dark2', Image.new('RGB', (24, 24), '#14181a'), 970, 1000)
+
+# ---------- Added for the far side. Own random numbers, so nothing above moves ----------
+Q = random.Random(77)
+NR = np.random.default_rng(77)
+
+
+def cloud(w, h, r, seed=0):
+    """Soft noise, 0 to 1."""
+    g = np.random.default_rng(seed)
+    a = np.asarray(Image.fromarray((g.random((h, w)) * 255).astype('uint8')).filter(ImageFilter.GaussianBlur(r))).astype(float)
+    return np.clip((a - a.mean()) / (a.std() + 1e-6) * .22 + .5, 0, 1)
+
+
+def mixin(im, colour, k):
+    a = np.asarray(im).astype(float); c = np.array([int(colour[i:i + 2], 16) for i in (1, 3, 5)], float)
+    return Image.fromarray(np.clip(a + (c - a) * np.clip(k, 0, 1)[..., None], 0, 255).astype('uint8'))
+
+
+def suit(d, x, y, r, k, c, flip=False):
+    f = -1 if flip else 1
+    if k == 'd': d.polygon([(x, y - r), (x + r * .74, y), (x, y + r), (x - r * .74, y)], fill=c)
+    elif k == 'c':
+        for a, b in ((0, -.42), (-.46, .18), (.46, .18)): d.ellipse([x + (a - .44) * r, y + (b * f - .44) * r, x + (a + .44) * r, y + (b * f + .44) * r], fill=c)
+        d.polygon([(x, y), (x - .3 * r, y + r * f), (x + .3 * r, y + r * f)], fill=c)
+    else:
+        t = 1 if (k == 'h') != flip else -1
+        for a in (-.45, .45): d.ellipse([x + (a - .5) * r, y + (-.38 * t - .5) * r, x + (a + .5) * r, y + (-.38 * t + .5) * r], fill=c)
+        d.polygon([(x - .93 * r, y - .20 * t * r), (x + .93 * r, y - .20 * t * r), (x, y + .95 * t * r)], fill=c)
+        if k == 's': d.polygon([(x, y), (x - .3 * r, y + r * f), (x + .3 * r, y + r * f)], fill=c)
+
+
+# Four card faces for the fan
+for n, (rank, k) in enumerate((('A', 's'), ('7', 'h'), ('4', 'c'), ('9', 'd'))):
+    im, d = new(62, 86, '#f6f0e2'); c = '#a8301f' if k in 'hd' else '#1b2328'
+    pts = {'A': [(62, 86)], '7': [(40, 36), (84, 36), (62, 60), (40, 86), (84, 86), (40, 136), (84, 136)], '4': [(40, 40), (84, 40), (40, 132), (84, 132)], '9': [(40, 32), (84, 32), (40, 68), (84, 68), (62, 86), (40, 104), (84, 104), (40, 140), (84, 140)]}[rank]
+    for x, y in pts: suit(d, x, y, 34 if rank == 'A' else 12, k, c, y > 90)
+    for a in (0, 1):
+        t = Image.new('RGB', (26, 48), '#f6f0e2'); e = ImageDraw.Draw(t); e.text((13, 14), rank, font=ft('SemiBold', 24), fill=c, anchor='mm'); suit(e, 13, 36, 9, k, c)
+        im.paste(t.rotate(180) if a else t, (95, 121) if a else (3, 3))
+    put2(f'face{n}', done(im), 868 + (n % 2) * 64, 244 + (n // 2) * 88)
+
+# Spines of the records: pale stock, so a tint gives each its own colour. Small type, rubbed ends
+WORDS = ['LOW TIDE', 'NIGHT BUS', 'TIN ROOF', 'SLOW CLOCKS', 'NINE SUNS', 'PAPER KITES', 'STATIC GARDEN', 'WARM MACHINE', 'SIDE STREETS', 'GLASS MILK', 'LATE TRAIN', 'HOLLOW BELL', 'AMBER ROOM', 'FIELD TAPES']
+for i in range(14):
+    im, d = new(8, 344, '#f2ece0'); dark = i % 4 != 3
+    k = ['#2b2a28', '#6d2a1c', '#1d4a50', '#3b3327'][i % 4]
+    if i % 5 == 1: d.rectangle([0, 0, 16, 30 + i * 9], fill='#c9bfae')
+    if i % 5 == 3: d.rectangle([0, 640 - i * 11, 16, 688], fill='#a99f90')
+    b = Image.new('L', (420, 14), 0); e = ImageDraw.Draw(b); e.text((0, 7), WORDS[i], font=ft('SemiBold', 12), fill=255, anchor='lm'); e.text((300, 7), f'ONE {100 + i * 17}', font=ft('Medium', 10), fill=255, anchor='lm')
+    b = b.rotate(-90, expand=True); im.paste(Image.new('RGB', b.size, k), (1, 40 + (i * 53) % 210), b)
+    a = np.asarray(done(im)).astype(float); t = np.linspace(0, 1, 344)
+    rub = np.maximum(np.exp(-t / .012), np.exp(-(1 - t) / .012))[:, None] * .5 + (cloud(8, 344, 1.4, 50 + i) > .80) * .35
+    put2(f'lp{i}', mixin(Image.fromarray(a.astype('uint8')), '#d9cdb6', rub), 905 + i * 8 + (i // 14), 542)
+
+# A sleeve worth pulling out: tide lines under a low moon. A ring shows where the record has rubbed
+im, d = new(176, 176, '#16323c')
+for y in range(352):
+    t = y / 352; d.line([(0, y), (352, y)], fill=tuple(int(a + (b - a) * t) for a, b in zip((20, 52, 66), (214, 96, 52))))
+d.ellipse([222, 92, 296, 166], fill='#ffe0a0')
+for i in range(11):
+    pts = [(x, 190 + i * 16 + (5 + i) * math.sin(x / (34 + i * 3) + i * 1.3)) for x in range(-10, 370, 6)]
+    d.polygon(pts + [(370, 360), (-10, 360)], fill=['#0f3038', '#1c5058', '#123a42', '#24666a'][i % 4])
+    d.line(pts, fill='#f3cf8a' if i in (0, 3) else '#3b8a88', width=3)
+d.text((24, 22), 'LOW TIDE', font=ft('ExtraBold', 42), fill='#f6e9cc'); d.text((26, 72), 'seven slow pieces for a window', font=ft('Medium', 15), fill='#f6e9cc')
+a = done(im); yy, xx = np.mgrid[0:176, 0:176]; rr = np.hypot(xx - 88, yy - 88)
+put2('lpArt', mixin(a, '#d8cdb8', np.exp(-((rr - 82) / 1.6) ** 2) * .38 * cloud(176, 176, 5, 3) + (np.minimum(np.minimum(xx, 175 - xx), np.minimum(yy, 175 - yy)) < 1.6 + 2.2 * (cloud(176, 176, 3, 4) > .66)) * .55), 554, 844)
+
+# Control panel of the arcade: a printed overlay, worn through to black where the hands go
+im, d = new(330, 86, '#15282f')
+for i, c in enumerate(('#8f2f22', '#d95f2b', '#e0a03a')):
+    d.polygon([(660 - x, y - i * 14) for x, y in ((0, 172), (240, 172), (330, 118), (660, 118), (660, 130), (334, 130), (244, 184), (0, 184))], fill=c)
+SX, SY = 330 + .13 / .564 * 660, 86
+BX = [330 - b / .564 * 660 for b in (.17, .11, .05)]
+d.ellipse([SX - 66, SY - 66, SX + 66, SY + 66], outline='#efe3c8', width=4)
+for a in range(4):
+    x, y = SX + 78 * math.cos(a * math.pi / 2), SY + 76 * math.sin(a * math.pi / 2); c_, s_ = math.cos(a * math.pi / 2), math.sin(a * math.pi / 2)
+    if 6 < y < 166: d.polygon([(x + 9 * c_, y + 9 * s_), (x - 7 * s_, y + 7 * c_), (x + 7 * s_, y - 7 * c_)], fill='#efe3c8')
+for x, t in zip(BX, ('START', 'FAST', 'START')):
+    d.ellipse([x - 32, SY - 32, x + 32, SY + 32], outline='#efe3c8', width=3)
+d.text((BX[1], 22), 'ONE BUTTON IS ENOUGH', font=ft('BoldItalic', 17), fill='#efe3c8', anchor='mm')
+a = done(im); yy, xx = np.mgrid[0:86, 0:330]; sx, sy, bx = SX / 2, SY / 2, [b / 2 for b in BX]
+n1, n2 = cloud(330, 86, 2.2, 5), cloud(330, 86, .9, 6)
+wear = np.exp(-(np.hypot(xx - sx + 8, yy - sy - 12) / 27) ** 2) * 1.05 + sum(np.exp(-(np.hypot(xx - b, yy - sy - 5) / 13) ** 2) for b in bx) * .75 + np.exp(-(np.hypot((xx - 175) / 2.4, yy - 84) / 14) ** 2) * .9
+k = np.clip((wear + (n1 - .5) * 1.3 + (n2 - .5) * .6 - .55) * 5, 0, 1)
+a = mixin(a, '#1b1a19', k); a = mixin(a, '#8f8a80', np.clip((n2 - .80) * 5, 0, 1) * .30 * (k < .5))
+d = ImageDraw.Draw(a)
+for _ in range(40):
+    x, y, t, L = Q.uniform(0, 330), Q.uniform(30, 86), Q.uniform(-.5, .5), Q.uniform(3, 12); d.line([(x, y), (x + L * math.cos(t), y + L * math.sin(t))], fill='#33464c' if Q.random() < .6 else '#5a6a6c', width=1)
+put2('cpanel', a, 404, 446)
+
+# The kick plate under the coin door: years of shoes
+im = Image.new('RGB', (284, 110), '#141414'); d = ImageDraw.Draw(im)
+for _ in range(170):
+    x = Q.gauss(142, 62); y = 110 - abs(Q.gauss(0, 34)); t = Q.uniform(-.55, .55); L = Q.uniform(4, 26); g = Q.randint(34, 78)
+    d.line([(x, y), (x + L * math.cos(t), y + L * math.sin(t))], fill=(g, g - 2, g - 6), width=1 if Q.random() < .8 else 2)
+im = im.filter(ImageFilter.GaussianBlur(.5)); yy, xx = np.mgrid[0:110, 0:284]
+dust = np.clip((yy / 110) ** 2.2 * .42 * (.45 + cloud(284, 110, 7, 8)) + np.clip(cloud(284, 110, 3, 9) - .72, 0, 1) * .5 * (yy / 110), 0, 1)
+put2('kick', mixin(im, '#6b5f50', dust * np.clip((yy / 110) * 3, 0, 1)), 738, 450 - 26 + 4)
+
+# Small strips: twin stitching, strobe dots, lens scale, record label, coin plate, camera top, sneaker patch, straps
+im, d = new(148, 9, '#f4f0e8')
+for x in range(0, 296, 10): d.line([(x, 4), (x + 6, 4)], fill='#b98a4a', width=3); d.line([(x + 3, 13), (x + 9, 13)], fill='#b98a4a', width=3)
+put2('stitch', done(im), 752, 894)
+im, d = new(148, 9, '#8a8c8d')
+for x in range(0, 350, 7):
+    d.rectangle([x, 1, x + 3, 5], fill='#1c1d1e'); d.rectangle([(x * 6 // 7), 9, (x * 6 // 7) + 3, 15], fill='#1c1d1e')
+put2('strobe', done(im), 752, 906)
+im, d = new(148, 12, '#131416')
+for i, t in enumerate(('0.4', '0.5', '0.7', '1', '1.5', '3', 'm', '1.2', '1.6', '2.3', '3.3')): d.text((14 + i * 27, 12), t, font=ft('SemiBold', 14), fill='#e9e4d8' if i < 7 else '#e0a03a', anchor='mm')
+put2('lens', done(im), 752, 918)
+im, d = new(76, 76, '#d8653a')
+d.ellipse([0, 0, 152, 152], fill='#d8653a'); d.ellipse([10, 10, 142, 142], outline='#f3ddb4', width=2)
+d.rectangle([24, 90, 128, 92], fill='#f3ddb4')
+d.text((76, 38), 'LOW TIDE', font=ft('ExtraBold', 19), fill='#f7ecd2', anchor='mm'); d.text((36, 70), 'A', font=ft('Black', 26), fill='#1f4f58', anchor='mm'); d.text((118, 70), '33', font=ft('Bold', 18), fill='#f7ecd2', anchor='mm')
+for i in range(4): d.text((76, 102 + i * 9), ('1  first light', '2  window seat', '3  small hours', '4  salt air')[i], font=ft('Medium', 8), fill='#f7ecd2', anchor='mm')
+put2('lpLabel', done(im), 752, 934)
+im, d = new(60, 18, '#d8d2c2')
+d.rectangle([2, 2, 118, 34], outline='#5b554a', width=2); d.text((60, 18), '1 PLAY  1 COIN', font=ft('Bold', 14), fill='#a8301f', anchor='mm')
+put2('coinPlate', done(im), 832, 934)
+im, d = new(34, 34, '#26272a')
+d.ellipse([1, 1, 67, 67], fill='#26272a')
+for i, t in enumerate(('A', 'M', 'S', 'P', '1', '2')):
+    q_ = i * math.pi / 3; d.text((34 + 23 * math.cos(q_), 34 + 23 * math.sin(q_)), t, font=ft('Bold', 15), fill='#e9e4d8', anchor='mm')
+put2('dial', done(im), 832, 956)
+im, d = new(34, 22, '#efe6d2')
+d.rounded_rectangle([3, 3, 65, 41], 8, outline='#1f6f73', width=4); d.text((34, 22), 'one', font=ft('BlackItalic', 22), fill='#d95f2b', anchor='mm')
+put2('patch', done(im), 870, 956)
+# Seven plies of maple, one dyed
+im, d = new(60, 12, '#c99a62')
+for i, c in enumerate(('#c99a62', '#a8743f', '#c9543a', '#b98850', '#d2a66e', '#2f7a7b', '#b17d47')): d.rectangle([0, int(i * 24 / 7), 120, int((i + 1) * 24 / 7)], fill=c)
+put2('ply', done(im), 832, 996)
+
+# Painted crate side: red paint rubbed off to the pine at the rims and the hand hole
+im = Image.new('RGB', (118, 100), '#a8301f'); yy, xx = np.mgrid[0:100, 0:118]
+im = mixin(im, '#7d2014', cloud(118, 100, 9, 21) * .55); im = mixin(im, '#c4523a', np.clip(cloud(118, 100, 5, 22) - .6, 0, 1) * .9)
+e = np.minimum(np.minimum(yy, 99 - yy) * 1.0, np.minimum(xx, 117 - xx) * 1.0)
+k = np.clip((np.exp(-e / 3.4) * 1.1 + (cloud(118, 100, 2.4, 23) - .5) * .9 + (cloud(118, 100, .8, 24) - .5) * .5 - .62) * 6, 0, 1)
+im = mixin(im, '#b98b57', k); d = ImageDraw.Draw(im)
+for _ in range(26):
+    x, y, t, L = Q.uniform(4, 112), Q.uniform(4, 96), Q.gauss(0, .5), Q.uniform(4, 20); d.line([(x, y), (x + L * math.cos(t), y + L * math.sin(t))], fill=Q.choice(['#c98f62', '#8c2a1b', '#6f1d12']), width=1)
+put2('crate', im, 904, 892)
 sheet.save(f'{out}/prints2.png')
 sheet.save(f'{out}/prints2.webp', quality=90, method=6)
 json.dump(rects, open(f'{out}/prints.json', 'w'), indent=0)
