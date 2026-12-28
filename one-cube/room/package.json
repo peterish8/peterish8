@@ -1,0 +1,8 @@
+{
+  "name": "one-cube-room",
+  "private": true,
+  "type": "module",
+  "scripts": {"build": "node build.mjs", "test": "node --test test/"},
+  "dependencies": {"three": "0.188.0"},
+  "devDependencies": {"esbuild": "0.28.2", "sculta-3d": "0.5.1"}
+}
