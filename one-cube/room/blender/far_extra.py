@@ -76,8 +76,8 @@ def blob(name, parts, mat, res=.006, **k):
     """Soft bodies melted together: (centre, radii, turn)."""
     mb = bpy.data.metaballs.new('mb'); mb.resolution = mb.render_resolution = res; mb.threshold = .12
     for c, r, *rot in parts:
-        e = mb.elements.new(); e.type = 'ELLIPSOID'; e.co = c; m = 1.42
-        e.radius = 1; e.size_x, e.size_y, e.size_z = [q * m for q in r]; e.stiffness = 1.2
+        e = mb.elements.new(); e.type = 'ELLIPSOID'; e.co = c; m = 1.40
+        e.radius = 1; e.size_x, e.size_y, e.size_z = [q * m for q in r]; e.stiffness = 1.9
         if rot: e.rotation = Euler(rot[0]).to_quaternion()
     o = bpy.data.objects.new('mb', mb); bpy.context.scene.collection.objects.link(o)
     bpy.context.view_layer.update()
@@ -93,6 +93,11 @@ def chip(name, M, r, mat, seed, tint=None, n=9, squash=1, **k):
     bm.faces.new([bm.verts.new((r * q.uniform(.55, 1.1) * math.cos(a), -.0004, r * squash * q.uniform(.55, 1.1) * math.sin(a))) for a in [2 * math.pi * i / n for i in range(n)]])
     bm.normal_update(); k.setdefault('bake', 'V')
     return make(name, bm, mat, parent=M, tint=tint, recalc=False, **k)
+
+
+def opened(*a, **k):
+    """A turned shape seen from inside or in front: it keeps the side its profile was drawn on."""
+    return lathe(*a, recalc=False, **k)
 
 
 def screw(M, r=.0035, mat='steel', **k):
@@ -200,6 +205,17 @@ class Garment:
             t = o.data.color_attributes['col'].data[0].color[:3]
             m = o.modifiers.new('s', 'SOLIDIFY'); m.thickness = thick; m.offset = 0; apply(o); paint(o.data, t); normals(o.data, 80)
         return o
+    def lining(self, keep, mat, off=.0016, weave=1, **k):
+        """The inside of the cloth, where it can be seen: its own surface, so it holds its own light."""
+        n = np.zeros_like(self.co)
+        for i in range(3): np.add.at(n, self.tri[:, i], self.fn)
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12); P = self.co - n * off
+        T = self.tri[[bool(keep(self.tp[j], *self.uv[t].mean(0))) for j, t in enumerate(self.tri)]]; use, inv = np.unique(T, return_inverse=True); inv = inv.reshape(-1, 3)
+        bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0'); vs = [bm.verts.new(p) for p in P[use]]; uv = self.uv[use]
+        for t in inv:
+            f = bm.faces.new([vs[i] for i in t[::-1]])
+            for lp, i in zip(f.loops, t[::-1]): lp[l].uv = uv[i] * weave
+        bm.normal_update(); return make('lining', bm, mat, uv=None, recalc=False, bake='V', smooth=80, **k)
     def patch(self, name, k, o, u, v, nu, nv, h, mat, shape=None, **kw):
         """A pocket or flap: a piece sewn on flat, its edges turned under. shape bends the pattern."""
         bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0'); o, u, v = (np.array(q, float) for q in (o, u, v)); g = []
@@ -255,7 +271,8 @@ def jacket(x, zpeg):
     n_ = lambda p, s: noise.noise(V3((p.x, p.y, p.z)) * s)
     recolour(o, lambda p, n: .90 + .10 * max(0, n.z) + .07 * n_(p, 9) + .05 * n_(p, 34))
     collar(G, CORD)
-    # The back seen through the open front, and the hanger loop with its woven label
+    # The back seen through the open front
+    G.lining(lambda k, a, b: b > .22 and abs(a) < (.17 if k == 0 else .085), 'cloth', weave=2.6, tint='#8d6c40')
     ST, TH = P['stitch'], '#94703f'
     for s, k in ((1, 1), (-1, 2)):
         m = lambda q: [(s * a, b) for a, b in q]
@@ -282,7 +299,7 @@ def jacket(x, zpeg):
     if a.x > b.x: a, b = b, a
     top = V3((x, FRONT + .046, zpeg + .0010))
     pts = curve([a + V3((0, .002, -.004)), a.lerp(top, .55) + V3((-.004, 0, 0)), top + V3((-.005, 0, -.003)), top + V3((0, 0, .001)), top + V3((.005, 0, -.003)), b.lerp(top, .55) + V3((.004, 0, 0)), b + V3((0, .002, -.004))], 22)
-    ribbon('hangLoop', pts, [V3((0, .0042, 0))] * len(pts), 'cloth', tint='#3d2616')
+    tube('hangLoop', pts, .0019, 'cloth', 6, bake='V', tint='#3d2616', smooth=80)
 
 
 def collar(G, tint):
@@ -329,6 +346,7 @@ def tote(x, zpeg):
     n_ = lambda p, s: noise.noise(p * s)
     recolour(f, lambda p, n: (.93 + .07 * n_(p, 12), .92 + .07 * n_(p, 12), .89 + .08 * n_(p, 12)))
     b = G.mesh('toteBack', (0,), 'cloth', weave=.7, tint='#e2d5b9')
+    G.lining(lambda k, a, b: k < 2 and b > .55, 'cloth', .0008, .7, tint='#cdbf9f')
     s = G.mesh('toteStrap', (2, 3), 'cloth', .0022, 2.2, tint='#d9c9a6')
     # Boxes of stitching where the straps are sewn on, and a turned top edge
     for u in (.24, .76):
@@ -347,8 +365,7 @@ def cap(x, zpeg):
     from room import P
     k = dict(live='mvCap', bake='V'); C, B = '#b4512b', '#8f3d20'
     a, b, h = .080, .094, .112
-    A = T_(x, FRONT + .020, zpeg - .074) @ R_(math.radians(-6), 'X') @ R_(.05, 'Y') @ Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))   # own axes: x side, y back of the cap (up), z crown top (out)
-    A = A @ Matrix.Diagonal((1, 1, 1, 1))
+    A = T_(x, FRONT + .020, zpeg - .074) @ R_(math.radians(-6), 'X') @ R_(.05, 'Y') @ Matrix(((-1, 0, 0, 0), (0, 0, 1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))   # own axes: x side, y back of the cap (up), z crown top (out)
     def dome(t, q, off=0):
         """t round from the back, q from the rim to the button."""
         e = q * math.pi / 2; r = math.cos(e) ** .82; s = math.sin(e) ** .92
@@ -372,7 +389,7 @@ def cap(x, zpeg):
         pts = [dome(t, q / 14 * .97, .0008) for q in range(4 if i == 0 else 0, 15)]
         sd = V3((math.cos(t), -math.sin(t), 0)) * .0045
         ribbon('capSeam', pts, [sd] * len(pts), 'print2', P['stitch'], 8, parent=A, tint='#a04a2a', **k)
-        lathe('capEye', [(.0018, .0002), (.0038, .0008), (.0042, 0)], 'cloth', (0, 0, 0), 10, parent=A @ along(dome(t + .52, .62) - V3((0, 0, .02)), at=dome(t + .52, .62, .0006)), tint=B, **k)
+        opened('capEye', [(.0042, 0), (.0038, .0008), (.0018, .0002)], 'cloth', (0, 0, 0), 10, parent=A @ along(dome(t + .52, .62) - V3((0, 0, .02)), at=dome(t + .52, .62, .0006)), tint=B, **k)
     lathe('capButton', [(0, .0055), (.005, .0048), (.0082, .002), (.0085, -.002)], 'cloth', (0, 0, h - .0008), 16, parent=A, tint=B, **k)
     # Sweatband rolled over the rim, the strap and its slider
     rim = [dome(2 * math.pi * i / 60, 0, -.0004) for i in range(5, 56)]
@@ -501,7 +518,7 @@ def shoe(M, side, seed, C='#a8432a'):
     for s in (-1, 1):
         for i, t in enumerate(row):
             p, q = sec(t, s * .86, .0006), sec(t, s * .74, .0006); d = V3((s * .25, 0, 1)); d = (q - p).cross(V3((0, 1, 0))) * -s; d = d if d.z > 0 else -d
-            lathe('eyelet', [(.0016, .0002), (.0024, .0012), (.0036, .0004)], 'steel', (0, 0, 0), 9, parent=M @ along(d, at=p), bake='V'); ey[s, i] = p + d.normalized() * .0014
+            opened('eyelet', [(.0036, .0004), (.0024, .0012), (.0016, .0002)], 'steel', (0, 0, 0), 9, parent=M @ along(d, at=p), bake='V'); ey[s, i] = p + d.normalized() * .0014
     lace = lambda pts, n=8, **q: tube('lace', curve(pts, n), .0021, 'cloth', 5, tint='#f3ead6', smooth=80, **k)
     up = V3((0, 0, .0045))
     lace([ey[-1, 5], (ey[-1, 5] + ey[1, 5]) / 2 + up * .6, ey[1, 5]], 5)
@@ -587,7 +604,7 @@ def skateboard(x):
             c = (s * .0885, .0375, 0); K = dict(bake='V', live=f'mvSkateW{n}')
             lathe('wheel', [(.0118, -.0130), (.0150, -.0150), (.0205, -.0158), (.0252, -.0120), (.0265, -.0060), (.0266, .0060), (.0252, .0120), (.0205, .0158), (.0150, .0150), (.0118, .0130)], 'gloss', c, 28, (0, math.pi / 2, 0), parent=B, tint='#eadcc0', **K)
             o = lathe('bearing', [(.0044, -.0132), (.0062, -.0126), (.0064, -.0120), (.0102, -.0120), (.0104, -.0126), (.0119, -.0130), (.0119, .0130), (.0104, .0126), (.0102, .0120), (.0064, .0120), (.0062, .0126), (.0044, .0132)], 'steel', c, 14, (0, math.pi / 2, 0), parent=B, **K)
-            for q in (-1, 1): lathe('shield', [(.0063, .0123), (.0103, .0123)], 'gloss', c, 14, (0, q * math.pi / 2, 0), parent=B, tint='#a5402a', **K)
+            for q in (-1, 1): opened('shield', [(.0103, .0123), (.0063, .0123)], 'gloss', c, 14, (0, q * math.pi / 2, 0), parent=B, tint='#a5402a', **K)
             for q in range(2): chip('wheelMark', B @ T_(*c) @ R_(q * 2.2 + n, 'X') @ T_(0, -.02668, 0), .0045, 'gloss', n * 3 + q, '#8d7f66', live=f'mvSkateW{n}')
             lathe('axleNut', [(0, .0055), (.0034, .0055), (.0055, .0045), (.0055, 0)], 'steel', (s * .1045, .0375, 0), 6, (0, s * math.pi / 2, 0), parent=B, **k)
             pivot(f'mvSkateW{n}', B @ V3(c)); n += 1
@@ -649,11 +666,11 @@ def spines(cells, y1, r, P):
     return q.done('lpSpines', 'print2', smooth=20)
 
 
-def sleeve(M, art, P, w=.3145, t=.0038, back='#d9cbb0', disc=True, **k):
+def sleeve(M, art, P, w=.3145, t=.0038, back='#d9cbb0', art2=None, **k):
     """One sleeve facing +y, its lower edge on z = 0."""
     W_ = P['white2']; u = ((W_[0] + W_[2]) / 2, (W_[1] + W_[3]) / 2) * 2; q = Quads(); a = w / 2
     q.sheet((a, t / 2, 0), (-w, 0, 0), (0, 0, w), P[art], 4, 4)
-    q.sheet((-a, -t / 2, 0), (w, 0, 0), (0, 0, w), u, 4, 4, back)
+    q.sheet((-a, -t / 2, 0), (w, 0, 0), (0, 0, w), P[art2] if art2 else u, 4, 4, '#ffffff' if art2 else back)
     q.sheet((a, t / 2, w), (-w, 0, 0), (0, -t, 0), u, 5, 1, back); q.sheet((a, -t / 2, 0), (0, t, 0), (0, 0, w), u, 1, 4, back); q.sheet((-a, t / 2, 0), (0, -t, 0), (0, 0, w), u, 1, 4, back)
     q.sheet((-a, t / 2, 0), (w, 0, 0), (0, -t, 0), u, 2, 1, back)
     q.done('sleeve', 'print2', parent=M, smooth=20, **k)
@@ -730,7 +747,7 @@ def fabric_bin(M, w, d, h, tint, tagRect=None, **k):
     # Stitched hem, a leather tab with a brass ring
     from room import P
     pts = [pt(i, h - .012, False) for i in range(s)]; pts.append(pts[0]); N_ = [V3((p.x, p.y, 0)).normalized() for p in pts]
-    ribbon('binStitch', [p + V3((e.x, e.y, 0)) * .0006 for p, e in zip(pts, N_)], [V3((0, 0, -.0045))] * len(pts), 'print2', P['stitch'], 4, parent=M, tint=tint, **k)
+    ribbon('binStitch', [p + V3((e.x, e.y, 0)) * .0006 for p, e in zip(pts, N_)], [V3((0, 0, .0045))] * len(pts), 'print2', P['stitch'], 4, parent=M, tint=tint, **k)
     y = pt(0, h * .68, False).y; y = max(pt(i, h * .68, False).y for i in range(s))
     block('binTab', (.030, .0030, .046), (0, y + .0012, h * .68), 'cloth', .04, .001, parent=M, tint='#5d3822', **k)
     tube('binRing', [(.015 * math.sin(a), y + .0055 + .004 * (1 - math.cos(a)) / 2, h * .68 - .020 - .014 * (1 - math.cos(a)) + .003) for a in [2 * math.pi * i / 18 for i in range(19)]], .0017, 'brass', 7, caps=False, parent=M, **k)
@@ -753,7 +770,7 @@ def in_storage(cell, cy, c, d, h, solid):
     z0, z1 = cell(0, 0)[1], cell(0, 1)[1]
     spines([(w0[0], w1[0], z0, 0), (w0[1], w1[1] - .075, z0, .055), (w0[3], w1[3] - .012, z1, .035)], y1, r, P)
     # One left half out, as if someone had been called away
-    sleeve(T_(w1[1] - .040, y1 - .010, z0 + .0012) @ R_(math.radians(-90 + 4), 'Z') @ R_(-.05, 'X'), 'sleeve2', P, back='#e6d9bf')
+    sleeve(T_(w1[1] - .040, y1 - .010, z0 + .0012) @ R_(math.radians(-90 + 4), 'Z') @ R_(-.05, 'X'), 'sleeve2', P, back='#e6d9bf', art2='sleeve0')
     # Bins: the mustard one slides out
     M = T_(cell(0, 1)[0] + .002, cy + .006, z1 + .0006) @ R_(.008, 'Z'); k = dict(live='mvBin', bake='V'); w, dd, hh = .318, .312, .235
     fabric_bin(M, w, dd, hh, '#cf8a2e', **k)
@@ -776,7 +793,7 @@ def in_storage(cell, cy, c, d, h, solid):
     for i, (q, ln) in enumerate(((.020, .32), (.016, .30))):
         M = T_(x + .080 + i * .040, cy + .150 - i * .02, z0 + .1592 + q) @ R_(math.pi / 2, 'X')
         lathe('rolled', [(q * .72, 0), (q, 0), (q, ln * .33), (q, ln * .66), (q, ln), (q * .72, ln)], 'paper', (0, 0, 0), 18, parent=M, bake='V', tint=('#eee4cf', '#d7c7a4')[i])
-        lathe('rolledIn', [(q * .72, 0), (q * .70, .06), (0, .06)], 'paper', (0, 0, 0), 14, parent=M, bake='V', tint='#8f8063')
+        opened('rolledIn', [(0, .06), (q * .70, .06), (q * .72, 0)], 'paper', (0, 0, 0), 14, parent=M, bake='V', tint='#8f8063')
         tube('band', [((q + .0008) * math.cos(a), (q + .0008) * math.sin(a), .035) for a in [2 * math.pi * j / 18 for j in range(19)]], .0012, 'gloss', 5, caps=False, parent=M, bake='V', tint='#c9552e')
     # Books, the last one leaning
     M = T_(cell(1, 1)[0] + .166, cy + .055, z1) @ R_(math.pi, 'Z'); q = random.Random(2); x = 0
@@ -839,7 +856,7 @@ def turntable(T):
     lathe('restPost', [(0, .0265), (.0030, .0265), (.0034, .025), (.0034, .003), (.0065, .002), (.0065, 0)], 'steel', (.1655, .020, .0888), 12, **k); tube('restHook', [(.1580, .020, .1135), (.1605, .020, .1165), (.1655, .020, .1165), (.1705, .020, .1165), (.1725, .020, .1195)], .0018, 'absDark', 6, **k)
     lathe('skate', [(0, .013), (.0085, .013), (.0092, .012), (.0092, .001), (.0105, 0)], 'steel', (.1960, .066, .0888), 18, **k); box('skateMark', (.0010, .007, .0006), (.1960, .0695, .1021), 'black', 0, 1, **k)
     tube('lever', [(.1910, .110, .0890), (.1930, .096, .1010), (.1940, .076, .1060)], lambda t: .0022 + .0014 * (t > .8), 'steel', 7, **k)
-    lathe('ttBtn', [(0, .0052), (.0165, .0052), (.0180, .0038), (.0180, 0)], 'steel', (-.180, -.134, .0888), 28, **k); lathe('ttRing', [(.0192, .0006), (.0208, .0006)], 'black', (-.180, -.134, .0888), 28, **k)
+    lathe('ttBtn', [(0, .0052), (.0165, .0052), (.0180, .0038), (.0180, 0)], 'steel', (-.180, -.134, .0888), 28, **k); opened('ttRing', [(.0208, .0006), (.0192, .0006)], 'black', (-.180, -.134, .0888), 28, **k)
     for i in range(2): box('ttSpeed', (.017, .0085, .0040), (-.140 + i * .021, -.139, .0905), 'steel', .0010, 1, **k)
     box('ttSlot', (.0032, .072, .0008), (.193, -.095, .0891), 'black', .0003, 1, **k); box('ttPitch', (.0135, .0075, .0065), (.193, -.092, .0925), 'steel', .0012, 1, **k); box('ttPitchL', (.0135, .0008, .0004), (.193, -.092, .0960), 'black', 0, 1, **k)
     for i in range(9): box('ttTick', (.0036 if i % 4 else .0060, .0006, .0003), (.203, -.127 + i * .008, .0890), 'paper', 0, 1, **k)
@@ -862,17 +879,17 @@ def speaker(S, seed):
     # Baffle, set back from the cabinet's edge
     block('spkBaffle', (w - .016, .003, h - .022), (0, y - .0008, h / 2 + .003), 'absDark', .03, .0012, parent=S)
     zw, zt = .096, .204
-    lathe('wFrame', [(.0560, .0010), (.0665, .0012), (.0680, .0030), (.0665, .0046), (.0610, .0050), (.0590, .0030)], 'steel', (0, 0, 0), 44, parent=F(0, zw, .0023), bake='V', tint='#6e6d6b')
-    lathe('wRoll', [(.0600, .0026), (.0585, .0060), (.0555, .0078), (.0520, .0070), (.0498, .0036), (.0488, .0008)], 'black', (0, 0, 0), 40, parent=F(0, zw, .0023), bake='V', smooth=80, tint='#ffffff')
-    o = lathe('wCone', [(.0496, .0014), (.0440, -.0034), (.0360, -.0096), (.0270, -.0160), (.0185, -.0212)], 'paper', (0, 0, 0), 40, parent=F(0, zw, .0023), bake='V', smooth=80, tint='#4a443b')
+    opened('wFrame', [(.0665, .0012), (.0680, .0030), (.0665, .0046), (.0610, .0050), (.0590, .0030)], 'steel', (0, 0, 0), 44, parent=F(0, zw, .0023), bake='V', tint='#6e6d6b')
+    opened('wRoll', [(.0600, .0026), (.0585, .0060), (.0555, .0078), (.0520, .0070), (.0498, .0036), (.0488, .0008)], 'black', (0, 0, 0), 40, parent=F(0, zw, .0023), bake='V', smooth=80, tint='#ffffff')
+    o = opened('wCone', [(.0496, .0014), (.0440, -.0034), (.0360, -.0096), (.0270, -.0160), (.0185, -.0212)], 'paper', (0, 0, 0), 40, parent=F(0, zw, .0023), bake='V', smooth=80, tint='#4a443b')
     lathe('wDust', [(.0205, -.0200), (.0190, -.0168), (.0140, -.0122), (.0070, -.0098), (0, -.0090)], 'cloth', (0, 0, 0), 26, parent=F(0, zw, .0023), bake='V', smooth=80, tint='#2a2826')
-    lathe('wWell', [(.0590, .0032), (.0590, -.0004), (.0490, -.0004)], 'black', (0, 0, 0), 40, parent=F(0, zw, .0023), bake='V')
+    opened('wWell', [(.0590, .0032), (.0590, -.0004), (.0490, -.0004)], 'black', (0, 0, 0), 40, parent=F(0, zw, .0023), bake='V')
     for i in range(6): a = math.pi / 6 + i * math.pi / 3; screw(F(.0638 * math.cos(a), zw + .0638 * math.sin(a), .0072), .0028)
-    lathe('tPlate', [(.0195, .0008), (.0225, .0034), (.0350, .0036), (.0365, .0020), (.0365, 0)], 'absDark', (0, 0, 0), 36, parent=F(0, zt, .0023), bake='V', tint='#ffffff')
-    lathe('tDome', [(.0195, .0008), (.0160, .0002), (.0140, .0030), (.0100, .0062), (.0050, .0080), (0, .0086)], 'gloss', (0, 0, 0), 28, parent=F(0, zt, .0023), bake='V', smooth=80, tint='#201d1a')
+    opened('tPlate', [(.0365, 0), (.0365, .0020), (.0350, .0036), (.0225, .0034), (.0195, .0008)], 'absDark', (0, 0, 0), 36, parent=F(0, zt, .0023), bake='V', tint='#ffffff')
+    opened('tDome', [(.0195, .0008), (.0160, .0002), (.0140, .0030), (.0100, .0062), (.0050, .0080), (0, .0086)], 'gloss', (0, 0, 0), 28, parent=F(0, zt, .0023), bake='V', smooth=80, tint='#201d1a')
     for i in range(3): a = math.pi / 2 + i * 2.094; screw(F(.0292 * math.cos(a), zt + .0292 * math.sin(a), .0060), .0022)
     lathe('spkBadge', [(0, .0012), (.0052, .0012), (.0058, .0004), (.0058, 0)], 'brass', (0, 0, 0), 20, parent=F(.052, .249, .0023), bake='V')
-    for x_, z_ in ((-1, .262), (1, .262), (-1, .016), (1, .016)): lathe('grillePin', [(.0016, .0004), (.0030, .0016), (.0036, .0002)], 'black', (0, 0, 0), 9, parent=F(x_ * .068, z_ - .004, .0023), bake='V')
+    for x_, z_ in ((-1, .262), (1, .262), (-1, .016), (1, .016)): opened('grillePin', [(.0036, .0002), (.0030, .0016), (.0016, .0004)], 'black', (0, 0, 0), 9, parent=F(x_ * .068, z_ - .004, .0023), bake='V')
     # Terminals and cable at the back
     for s in (-1, 1): lathe('term', [(0, .014), (.0045, .014), (.0052, .012), (.0052, .002), (.0040, 0)], 'gloss', (0, 0, 0), 12, parent=S @ T_(s * .012, d / 2, .070) @ R_(-math.pi / 2, 'X'), bake='V', tint='#c43a24' if s > 0 else '#1a1a1c')
 
@@ -894,7 +911,7 @@ def painted_board(M, w, h, t, rect, seed, P):
     """A painted plank in the xz plane, worn to the pine along its edges."""
     r = random.Random(seed); q = Quads(); W_ = P['white2']; u = ((W_[0] + W_[2]) / 2, (W_[1] + W_[3]) / 2) * 2; nu, nv = max(2, round(w / .05)), max(2, round(h / .05))
     q.sheet((-w / 2, -t / 2, -h / 2), (w, 0, 0), (0, 0, h), rect, nu, nv); q.sheet((w / 2, t / 2, -h / 2), (-w, 0, 0), (0, 0, h), rect, nu, nv)
-    for o, a, b, n in (((-w / 2, -t / 2, h / 2), (w, 0, 0), (0, t, 0), nu * 2), ((w / 2, -t / 2, -h / 2), (0, 0, h), (0, t, 0), nv * 2), ((-w / 2, t / 2, -h / 2), (0, 0, h), (0, -t, 0), nv * 2)):
+    for o, a, b, n in (((-w / 2, -t / 2, h / 2), (w, 0, 0), (0, t, 0), nu * 2), ((w / 2, t / 2, -h / 2), (0, 0, h), (0, -t, 0), nv * 2), ((-w / 2, -t / 2, -h / 2), (0, 0, h), (0, t, 0), nv * 2)):
         for i in range(n):
             o_, a_ = V3(o) + V3(a) * i / n, V3(a) / n; q.sheet(o_, a_, b, u, 1, 1, r.choice(('#c29562', '#a8693f', '#93301f', '#a03624')))
     q.done('crateSide', 'print2', parent=M, smooth=20)
@@ -933,21 +950,21 @@ def magic(solid):
         normals(o.data, 50); return o
     # Upside down on its crown, open to the room. A slight waist, a stiff brim, a lining of dark red
     hh = .156
-    oval(lathe('hat', [(0, .0004), (.078, .0004), (.0835, .0018), (.0850, .0060), (.0842, .020), (.0815, .045), (.0795, .075), (.0790, .105), (.0800, .130), (.0835, .148), (.0880, .1545), (.1000, .1572), (.1160, .1572), (.1275, .1562)], 'cloth', (0, 0, 0), 60, smooth=60, tint=SILK, **k))
-    oval(lathe('hatIn', [(.1275, .1602), (.1160, .1606), (.1000, .1606), (.0880, .1590), (.0800, .1540), (.0768, .146)], 'cloth', (0, 0, 0), 60, smooth=60, tint=SILK, **k))
-    o = oval(lathe('hatLining', [(.0768, .1462), (.0756, .120), (.0752, .095), (.0758, .060), (.0775, .030), (.0785, .012), (.0740, .006), (0, .006)], 'gloss', (0, 0, 0), 48, smooth=60, tint='#7e1d1c', **k))
+    oval(opened('hat', [(0, .0004), (.078, .0004), (.0835, .0018), (.0850, .0060), (.0842, .020), (.0815, .045), (.0795, .075), (.0790, .105), (.0800, .130), (.0835, .148), (.0880, .1545), (.1000, .1572), (.1160, .1572), (.1275, .1562)], 'cloth', (0, 0, 0), 60, smooth=60, tint=SILK, **k))
+    oval(opened('hatIn', [(.1275, .1602), (.1160, .1606), (.1000, .1606), (.0880, .1590), (.0800, .1540), (.0768, .146)], 'cloth', (0, 0, 0), 60, smooth=60, tint=SILK, **k))
+    o = oval(opened('hatLining', [(.0768, .1462), (.0756, .120), (.0752, .095), (.0758, .060), (.0775, .030), (.0785, .012), (.0740, .006), (0, .006)], 'gloss', (0, 0, 0), 48, smooth=60, tint='#7e1d1c', **k))
     oval(lathe('hatEdge', [(.1268, .1560), (.1290, .1568), (.1298, .1582), (.1290, .1598), (.1268, .1604)], 'gloss', (0, 0, 0), 60, smooth=80, tint='#2a272e', **k))
-    oval(lathe('hatBand', [(.0795, .108), (.0803, .1085), (.0818, .134), (.0838, .1455), (.0836, .1465), (.0828, .1462)], 'gloss', (0, 0, 0), 60, smooth=60, tint='#c9762a', **k))
-    oval(lathe('hatSweat', [(.0762, .1462), (.0766, .128), (.0748, .1275), (.0754, .1465), (.0768, .1470)], 'absDark', (0, 0, 0), 48, smooth=60, tint='#ffffff', **k))
+    oval(opened('hatBand', [(.0795, .108), (.0803, .1085), (.0818, .134), (.0838, .1455), (.0836, .1465), (.0828, .1462)], 'gloss', (0, 0, 0), 60, smooth=60, tint='#c9762a', **k))
+    oval(opened('hatSweat', [(.0768, .1470), (.0754, .1465), (.0748, .1275), (.0766, .128)], 'absDark', (0, 0, 0), 48, smooth=60, tint='#ffffff', **k))
     pivot('mvHat', c)
     # The rabbit, crouched at the bottom until it is called. It looks into the room
     B = T_(c.x, c.y, TOP + .0075) @ R_(.12, 'Z'); K = dict(parent=B, bake='V', live='mvBunny')
-    fur = [((0, -.004, .024), (.040, .038, .030)), ((0, .003, .046), (.030, .029, .024)), ((0, .006, .074), (.0275, .029, .0245)), ((-.011, .027, .066), (.0135, .0125, .0110)), ((.011, .027, .066), (.0135, .0125, .0110)), ((0, .030, .073), (.0095, .0100, .0085)),
+    fur = [((0, -.004, .024), (.040, .038, .030)), ((0, .003, .046), (.030, .029, .024)), ((0, .006, .074), (.0275, .029, .0245)), ((-.0115, .0275, .066), (.0145, .0130, .0120)), ((.0115, .0275, .066), (.0145, .0130, .0120)), ((0, .031, .0735), (.0095, .0095, .0085)),
            ((-.0235, .034, .040), (.0095, .0130, .0085)), ((.0235, .034, .040), (.0095, .0130, .0085)), ((-.025, .018, .035), (.0105, .015, .011)), ((.025, .018, .035), (.0105, .015, .011))]
     CR, CA = lin('#efe4d0'), lin('#b57a45')
-    o = blob('bunny', fur, 'rug', .0052, **K); IB = B.inverted()
+    o = blob('bunny', fur, 'cotton', .0050, **K); IB = B.inverted()
     def coat(p, n):
-        q = IB @ p; a = max(0, min(1, (.020 - (q - V3((.019, .018, .083))).length) / .006)); a = max(a, max(0, min(1, (.020 - q.z + .012 * noise.noise(q * 60)) / .012))); f = .93 + .16 * noise.noise(q * 150)
+        q = IB @ p; a = max(0, min(1, (.020 - (q - V3((.019, .018, .083))).length) / .006));  f = .95 + .07 * noise.noise(q * 90)
         return tuple((x + (y - x) * a) * f for x, y in zip(CR, CA))
     recolour(o, coat)
     for s in (-1, 1):
@@ -958,14 +975,14 @@ def magic(solid):
             g.append([bm.verts.new(ctr + V3((w * u, -.0050 * (1 - u * u) + .0015, 0))) for u in (-1, -.6, 0, .6, 1)])
         for a, b in zip(g, g[1:]):
             for i in range(4): bm.faces.new((a[i], b[i], b[i + 1], a[i + 1]))
-        bm.normal_update(); o = make('bunnyEar', bm, 'rug', smooth=80, recalc=False, **K); m = o.modifiers.new('s', 'SOLIDIFY'); m.thickness = .0030; m.offset = 0; apply(o); paint(o.data, None); normals(o.data, 80)
+        bm.normal_update(); o = make('bunnyEar', bm, 'cotton', smooth=80, recalc=False, **K); m = o.modifiers.new('s', 'SOLIDIFY'); m.thickness = .0030; m.offset = 0; apply(o); paint(o.data, None); normals(o.data, 80)
         recolour(o, lambda p, n: tuple(x * (.95 + .14 * noise.noise(p * 120)) for x in (lin('#dd9f88') if (IB.to_3x3() @ n).y > .35 and abs((IB @ p).x - s * .019) < .0085 else (CA if s > 0 else CR))))
         e = V3((s * .0190, .0235, .0785)); E = B @ along(V3((s * .86, .50, .16)), at=e)
         lathe('bunnyEye', [(0, .0046), (.0024, .0040), (.0042, .0020), (.0048, -.0010)], 'gloss', (0, 0, 0), 14, smooth=80, tint='#120d0b', **{**K, 'parent': E})
         lathe('bunnyGlint', [(0, .0002), (.0009, 0)], 'paper', (.0012, .0016, .0043), 8, **{**K, 'parent': E})
         for i in range(3):
             a = V3((s * .012, .0365, .0655)); tube('whisker', [a, a + V3((s * .012, .004, .001 - .002 * i)), a + V3((s * .027, .002, .003 - .005 * i))], .00022, 'paper', 4, **K)
-        for i in (-1, 1): box('toe', (.0006, .0060, .0040), (s * .0235 + i * .0030, .0452, .0395), 'rug', 0, 1, tint='#8f6d55', **K)
+        for i in (-1, 1): box('toe', (.0006, .0060, .0040), (s * .0235 + i * .0030, .0452, .0395), 'rug', 0, 1, tint='#b08d72', **K)
     lathe('bunnyNose', [(0, .0024), (.0022, .0020), (.0034, .0004), (.0030, -.001)], 'gloss', (0, 0, 0), 12, tint='#c9776a', **{**K, 'parent': B @ along(V3((0, 1, .35)), at=V3((0, .0388, .0765)))})
     for s in (-1, 1): tube('bunnyMouth', curve([(0, .0395, .0735), (0, .0390, .0705), (s * .0035, .0380, .0690), (s * .0062, .0362, .0700)], 7), .00045, 'gloss', 4, tint='#7a4b3e', **K)
     pivot('mvBunny', (c.x, c.y, TOP + .0075))
@@ -1027,7 +1044,8 @@ def plane(at, turn, live='mvPlane'):
         tri(nose, rt, wt); tri(nose + V3((0, 0, .0004)), rt.lerp(wt, .02) + V3((0, .002, .0009)), rt.lerp(wt, .52) + V3((0, .004, .0011)))
         tri(nose, nk, rt); tri(nk, kt, rt)
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6); bm.normal_update()
-    o = make('paperPlane', bm, 'paper', parent=M, uv=None, bake='V', live=live, smooth=12, tint='#f3ecdc')
+    o = make('paperPlane', bm, 'paper', parent=M, uv=None, bake='V', live=live, smooth=12, recalc=False, tint='#f3ecdc')
+    m = o.modifiers.new('s', 'SOLIDIFY'); m.thickness = .0006; m.offset = 0; m.use_rim = True; apply(o); paint(o.data, '#f3ecdc'); normals(o.data, 12)
     pivot(live, M @ V3((0, 0, .02)))
 
 
@@ -1069,17 +1087,20 @@ def camera(C):
     box('lensDot', (.0022, .0100, .0006), ax + V3((0, -.029, .0331)), 'gloss', 0, 1, tint='#e0a03a', **q)
     s = 40; pts = [ax + V3((.03136 * math.sin(2 * math.pi * i / s), -.0480, .03136 * math.cos(2 * math.pi * i / s))) for i in range(s + 1)]
     ribbon('lensScale', pts, [V3((0, .0062, 0))] * (s + 1), 'print2', P['lens'], 20, **k)
-    lathe('lensGlass', [(0, .0560), (.0080, .0555), (.0160, .0538), (.0230, .0512)], 'gloss', ax, 40, R, smooth=80, tint='#1c1426', **k)
-    lathe('lensGlow', [(.0085, .0562), (.0120, .0556), (.0135, .0551)], 'gloss', ax + V3((0, .0002, 0)), 40, R, smooth=80, tint='#3a2a5e', **k)
-    lathe('lensRim', [(.0265, .0672), (.0300, .0674), (.0312, .0668)], 'steel', ax, 48, R, tint='#4c4d50', **k)
+    opened('lensGlass', [(.0230, .0512), (.0160, .0538), (.0080, .0555), (0, .0560)], 'gloss', ax, 40, R, smooth=80, tint='#1c1426', **k)
+    opened('lensGlow', [(.0135, .0551), (.0120, .0556), (.0085, .0562)], 'gloss', ax + V3((0, .0002, 0)), 40, R, smooth=80, tint='#3a2a5e', **k)
+    opened('lensRim', [(.0312, .0668), (.0300, .0674), (.0265, .0672)], 'steel', ax, 48, R, tint='#4c4d50', **k)
     pivot('mvLens', C @ (ax + V3((0, -.029, 0)))); lib.lensAxis = C.to_3x3() @ V3((0, -1, 0))
     # Strap: flat webbing on two rings, hanging in a loop
     for s in (-1, 1): tube('strapRing', [(s * (.0665 + .0050 * (1 - math.cos(a))), .008, .0300 + .0055 * math.sin(a)) for a in [2 * math.pi * i / 12 for i in range(13)]], .0009, 'steel', 6, caps=False, **k)
     pts = curve([(-.0730, .008, .026), (-.0790, .022, -.020), (-.0690, .044, -.100), (-.0350, .056, -.178), (.0130, .056, -.206), (.0530, .050, -.170), (.0770, .036, -.090), (.0830, .020, -.015), (.0745, .008, .026)], 44); sd = []
     for i in range(45):
         t = i / 44; tn = (pts[min(44, i + 1)] - pts[max(0, i - 1)]).normalized(); tw = 1.15 * math.sin(math.pi * t * 1.6 + .5); n = V3((-math.cos(math.pi * t) * math.cos(tw), -.25 - abs(math.sin(tw)), .4 - math.sin(math.pi * t))).normalized(); a = tn.cross(n).normalized(); sd.append(a * (.0052 if 3 < i < 41 else .0036))
-    ribbon('camStrap', pts, sd, 'cloth', tint='#c9702f', **k)
-    for a, b in ((0, 7), (37, 44)): ribbon('strapEnd', [p + V3((0, .0006, 0)) for p in pts[a:b + 1]], [q * 1.12 for q in sd[a:b + 1]], 'absDark', tint='#ffffff', **k)
+    nm = [(pts[min(44, i + 1)] - pts[max(0, i - 1)]).normalized().cross(sd[i].normalized()) for i in range(45)]
+    for w in (1, -1):
+        face = lambda h: [p + n * w * h for p, n in zip(pts, nm)]
+        ribbon('camStrap', face(.0006), [q * w for q in sd], 'cloth', tint='#c9702f', **k)
+        for a, b in ((0, 7), (37, 44)): ribbon('strapEnd', face(.0013)[a:b + 1], [q * 1.12 * w for q in sd[a:b + 1]], 'absDark', tint='#ffffff', **k)
 
 
 def tripod(c, C):
@@ -1092,7 +1113,7 @@ def tripod(c, C):
             M = along(ax, at=at(p1, q)); lathe('triLock', [(r * .82, -.020), (r, -.018), (r, .012), (r * .86, .016)], 'black', (0, 0, 0), 14, parent=M, **k); block('triFlip', (.010, .006, .030), (0, r + .002, -.002), 'absGrey', .03, .0015, parent=M, tint='#8b867c', **k); tube('flipPin', [(-.008, r - .001, .010), (.008, r - .001, .010)], .0018, 'steel', 6, parent=M, **k)
         # Foam grip on one leg
         if i == 0: lathe('triFoam', [(.0136, 0), (.0170, .004), (.0172, .06), (.0172, .12), (.0170, .176), (.0136, .180)], 'black', (0, 0, 0), 16, parent=along(ax, at=at(p1, .10)), **k)
-        lathe('triFoot', [(0, -.010), (.0115, -.009), (.0140, -.004), (.0135, .008), (.0090, .013)], 'black', p1, 16, **k)
+        opened('triFoot', [(0, -.010), (.0115, -.009), (.0140, -.004), (.0135, .008), (.0105, .013), (.0080, .0145)], 'black', p1, 16, **k)
         block('triHinge', (.026, .034, .034), c + d * .030 + V3((0, 0, 1.034)), 'absDark', .03, .004, 2, (0, 0, a), tint='#ffffff', **k); lathe('triBolt', [(0, .003), (.0050, .003), (.0055, 0)], 'steel', c + d * .034 + V3((-math.sin(a), math.cos(a), 0)) * .017 + V3((0, 0, 1.034)), 6, (-math.pi / 2, 0, a), **k)
         tube('triBrace', [c + V3((0, 0, .62)), p0.lerp(p1, .39) - d * .004], .0042, 'steel', 7, tint='#77787a', **k)
     tube('triCol', [c + V3((0, 0, z)) for z in (.58, .75, .90, 1.02, 1.10, 1.186)], .0130, 'steel', 16, tint='#8b8c8e', **k)
@@ -1113,7 +1134,7 @@ def tripod(c, C):
 def build(solid):
     y, z = FRONT, 1.70
     peg = lambda x: z + .0115                      # top of a peg where a loop rests
-    cap(-.850, peg(0)); jacket(-.685, peg(0)); tote(-.355, peg(0))
+    cap(-.850, peg(0)); jacket(-.668, peg(0)); tote(-.355, peg(0))
     for i, (x, dy, a, lift) in enumerate(((-.735, .215, .20, 0), (-.612, .235, -.13, 0))):
         shoe(T_(x, y + dy, .0002) @ R_(a, 'Z'), 1 if i else -1, 5 + i)
     skateboard(-.345)

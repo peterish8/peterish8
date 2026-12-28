@@ -128,7 +128,7 @@ def garment(solid):
     block('hookRail', (.70, .018, .088), (-.5925, y + .010, z), 'honey', .05, .0045, 2, bake='A')
     for x in (-.895, -.7675, -.4375, -.29):
         screw(Matrix.Translation((x, y + .0193, z)) @ Matrix.Rotation(-math.pi / 2, 4, 'X'), .0042, 'brass')
-    for i, x in enumerate((-.850, -.685, -.520, -.355)):
+    for i, x in enumerate((-.850, -.668, -.512, -.355)):
         M = Matrix.Translation((x, y + .019, z - .004)) @ Matrix.Rotation(-math.pi / 2 + .17, 4, 'X')
         lathe('peg', [(.0150, 0), (.0150, .003), (.0118, .0055), (.0085, .010), (.0074, .022), (.0074, .040), (.0084, .052), (.0112, .060), (.0126, .0655), (.0120, .0710), (.0085, .0745), (0, .0755)], 'walnut', (0, 0, 0), 20, parent=M, bake='V', tint=('#ffffff', '#ecd9c4', '#ffffff', '#e2ccb2')[i])
 
