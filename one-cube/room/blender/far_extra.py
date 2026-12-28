@@ -366,11 +366,12 @@ def cap(x, zpeg):
     k = dict(live='mvCap', bake='V'); C, B = '#b4512b', '#8f3d20'
     a, b, h = .080, .094, .112
     A = T_(x, FRONT + .020, zpeg - .074) @ R_(math.radians(-6), 'X') @ R_(.05, 'Y') @ Matrix(((-1, 0, 0, 0), (0, 0, 1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))   # own axes: x side, y back of the cap (up), z crown top (out)
-    def dome(t, q, off=0):
+    def dome(t, q, off=0, plain=False):
         """t round from the back, q from the rim to the button."""
         e = q * math.pi / 2; r = math.cos(e) ** .82; s = math.sin(e) ** .92
         d = .0045 * noise.noise(V3((math.cos(t) * 2, math.sin(t) * 2, q * 2.5 + 4))) * (1 - q) + .0035 * noise.noise(V3((math.cos(t) * 4 + 7, math.sin(t) * 4, q * 5)))
         seam = .0016 * math.exp(-((((t / (math.pi / 3) + .5) % 1) - .5) / .035) ** 2) * (1 - q ** 6)
+        if plain: d = seam = 0
         k_ = 1 + (d - seam + off) / .085
         # The front panels stand a little taller than the back
         return V3((a * r * math.sin(t) * k_, b * r * math.cos(t) * k_, (h * s + off * .6 + d) * (1 - .07 * math.cos(t) * (1 - q))))
@@ -422,7 +423,7 @@ def cap(x, zpeg):
         ribbon('capRow', pts, [(brim(.06 + .88 * i / 24, v + .06, .0018) - brim(.06 + .88 * i / 24, v - .02, .0018)).normalized() * .0022 for i in range(25)], 'print2', P['stitch'], 6, parent=A, tint='#a04a2a', **k)
     # A sewn patch on the front
     u0, v0, u1, v1 = P['patch']; bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0')
-    g = [[bm.verts.new(dome(math.pi + (i / 6 - .5) * .72, .16 + .30 * j / 4, .0016)) for i in range(7)] for j in range(5)]
+    g = [[bm.verts.new(dome(math.pi + (i / 6 - .5) * .72, .17 + .26 * j / 4, .0034, True)) for i in range(7)] for j in range(5)]
     for j in range(4):
         for i in range(6):
             f = bm.faces.new((g[j][i], g[j][i + 1], g[j + 1][i + 1], g[j + 1][i]))
@@ -967,6 +968,11 @@ def magic(solid):
         q = IB @ p; a = max(0, min(1, (.020 - (q - V3((.019, .018, .083))).length) / .006));  f = .95 + .07 * noise.noise(q * 90)
         return tuple((x + (y - x) * a) * f for x, y in zip(CR, CA))
     recolour(o, coat)
+    for q in o.data.uv_layers['uv0'].data: q.uv = q.uv * 1.8
+    def onto(a, d):
+        """Where a line from a along d meets the fur."""
+        ok, p, n, _ = body.ray_cast(V3(a), V3(d).normalized()); return p, n
+    body = o
     for s in (-1, 1):
         # Ears: a cupped leaf, warm inside
         n = 12; bm = bmesh.new(); g = []
@@ -977,14 +983,14 @@ def magic(solid):
             for i in range(4): bm.faces.new((a[i], b[i], b[i + 1], a[i + 1]))
         bm.normal_update(); o = make('bunnyEar', bm, 'cotton', smooth=80, recalc=False, **K); m = o.modifiers.new('s', 'SOLIDIFY'); m.thickness = .0030; m.offset = 0; apply(o); paint(o.data, None); normals(o.data, 80)
         recolour(o, lambda p, n: tuple(x * (.95 + .14 * noise.noise(p * 120)) for x in (lin('#dd9f88') if (IB.to_3x3() @ n).y > .35 and abs((IB @ p).x - s * .019) < .0085 else (CA if s > 0 else CR))))
-        e = V3((s * .0190, .0235, .0785)); E = B @ along(V3((s * .86, .50, .16)), at=e)
+        e, n = onto((s * .060, .055, .0850), (-s * .060, -.047, -.0050)); E = B @ along(n, at=e - n * .0006)
         lathe('bunnyEye', [(0, .0046), (.0024, .0040), (.0042, .0020), (.0048, -.0010)], 'gloss', (0, 0, 0), 14, smooth=80, tint='#120d0b', **{**K, 'parent': E})
         lathe('bunnyGlint', [(0, .0002), (.0009, 0)], 'paper', (.0012, .0016, .0043), 8, **{**K, 'parent': E})
         for i in range(3):
-            a = V3((s * .012, .0365, .0655)); tube('whisker', [a, a + V3((s * .012, .004, .001 - .002 * i)), a + V3((s * .027, .002, .003 - .005 * i))], .00022, 'paper', 4, **K)
+            a = onto((s * .0135, .09, .0668 + .0015 * (1 - i)), (0, -1, 0))[0]; tube('whisker', [a, a + V3((s * .012, .004, .001 - .002 * i)), a + V3((s * .027, .002, .003 - .005 * i))], .00022, 'paper', 4, **K)
         for i in (-1, 1): box('toe', (.0006, .0060, .0040), (s * .0235 + i * .0030, .0452, .0395), 'rug', 0, 1, tint='#b08d72', **K)
-    lathe('bunnyNose', [(0, .0024), (.0022, .0020), (.0034, .0004), (.0030, -.001)], 'gloss', (0, 0, 0), 12, tint='#c9776a', **{**K, 'parent': B @ along(V3((0, 1, .35)), at=V3((0, .0388, .0765)))})
-    for s in (-1, 1): tube('bunnyMouth', curve([(0, .0395, .0735), (0, .0390, .0705), (s * .0035, .0380, .0690), (s * .0062, .0362, .0700)], 7), .00045, 'gloss', 4, tint='#7a4b3e', **K)
+    lathe('bunnyNose', [(0, .0028), (.0024, .0023), (.0036, .0004), (.0032, -.001)], 'gloss', (0, 0, 0), 12, tint='#c9776a', **{**K, 'parent': B @ along(V3((0, 1, .35)), at=onto((0, .09, .0775), (0, -1, 0))[0])})
+    for s in (-1, 1): tube('bunnyMouth', curve([onto((x_, .09, z_), (0, -1, 0))[0] + V3((0, .0003, 0)) for x_, z_ in ((0, .0750), (0, .0715), (s * .0035, .0697), (s * .0064, .0706))], 7), .00045, 'gloss', 4, tint='#7a4b3e', **K)
     pivot('mvBunny', (c.x, c.y, TOP + .0075))
     # Wand, lying along the front edge
     M = T_(1.348, FRONT + .378, TOP + .0064) @ R_(-.10, 'Z') @ R_(math.pi / 2, 'Y'); K = dict(parent=M, bake='V', live='mvWandM'); L = .30
@@ -1060,8 +1066,8 @@ def camera(C):
     loft('camGrip', [(-.0265, .012, .050, .005, 0), (-.0240, .020, .060, .008, 0), (-.0160, .026, .066, .009, 0), (.0100, .027, .068, .009, 0)], 'absDark', (-.0500, 0, -.001), n=4, smooth=60, **k)
     loft('camHump', [(-.0170, .026, .012, .004, .004), (-.0150, .036, .018, .006, .006), (.0100, .040, .020, .006, .007), (.0290, .034, .018, .005, .006)], 'steel', (.008, .002, .040), n=3, smooth=50, tint='#5a5b5e', **k)
     block('eyecup', (.030, .010, .019), (.008, .0345, .044), 'black', .03, .004, 2, **k); block('camScreen', (.076, .004, .050), (-.004, .0285, -.006), 'gloss', .03, .0015, tint='#17191d', **k)
-    for s in (-1, 1): block('shoeRail', (.0030, .017, .0024), (.008 + s * .0085, .004, .0612), 'steel', .02, .0004, **k)
-    block('shoePlate', (.0190, .017, .0008), (.008, .004, .0602), 'steel', .02, 0, **k)
+    for s in (-1, 1): block('shoeRail', (.0030, .017, .0024), (.008 + s * .0085, .004, .0579), 'steel', .02, .0004, **k)
+    block('shoePlate', (.0190, .017, .0008), (.008, .004, .0567), 'steel', .02, 0, **k)
     def knurl(name, r, h, at, mat='steel', n=36, rot=(0, 0, 0), d=.0004, **q):
         o = lathe(name, [(0, h), (r * .82, h), (r * .95, h * .93), (r, h * .80), (r, h * .12), (r * .95, 0)], mat, at, n, rot, smooth=20, **{**k, **q})
         for v in o.data.vertices:
