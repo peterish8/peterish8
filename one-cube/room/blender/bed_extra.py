@@ -198,7 +198,7 @@ def beam(name, L, w, h, M, art=0, off=0, r=.006, low=None, high=None, step=.085,
             for p, q in zip(pts, pts[1:] + pts[:1]):
                 d.append(d[-1] + math.dist(p, q))
     m = len(rings[0]); per = .25         # a board's picture is 2 m by .25 m
-    U = lambda x: a[0] + (a[2] - a[0]) * min(1, max(0, (x + L / 2) / 2.0 + off)); fold = lambda t: abs((t / per + seed * .37) % 2 - 1)
+    turn = seed % 2; U = lambda x: a[0] + (a[2] - a[0]) * abs(turn - min(1, max(0, (x + L / 2) / 2.0 + off))); fold = lambda t: abs((t / per + seed * .37) % 2 - 1)
     for i in range(len(xs) - 1):
         for j in range(m):
             q = (j + 1) % m; f = bm.faces.new((rings[i][j], rings[i + 1][j], rings[i + 1][q], rings[i][q])); va, vb = fold(d[j]), fold(d[j + 1])
@@ -211,7 +211,16 @@ def beam(name, L, w, h, M, art=0, off=0, r=.006, low=None, high=None, step=.085,
                 y, z = lp.vert.co.y, lp.vert.co.z; t = max(w, h) * 1.02
                 lp[l].uv = (e[0] + (e[2] - e[0]) * (y / t + .5), e[1] + (e[3] - e[1]) * (min(1, max(0, (z - (lo(xs[i]) + hi(xs[i])) / 2) / t + .5))))
     bm.normal_update(); bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return make(name, bm, 'timber', parent=M, uv=None, recalc=False, bake=bake, smooth=40, tint=tint, **k)
+    base = np.array(lin(tint) if isinstance(tint, str) else tint or (1, 1, 1)); co = np.array([v.co[:] for v in bm.verts]); bm.verts.index_update()
+    # No two boards are the same colour, nor one board all along; the cut ends drink in the oil and go dark
+    q = 1 + .10 * math.sin(seed * 2.7) + .11 * fuzz(co * np.array([1.0, 5, 5]), 1.6, seed) + .05 * fuzz(co * np.array([.5, 9, 9]), 6, seed + 3); c = []
+    for f in bm.faces:
+        e = .46 if abs(f.normal.x) > .9 else 1
+        for lp in f.loops:
+            c.append([*(base * q[lp.vert.index] * e * (1, 1 - .05 * (q[lp.vert.index] < .95), .97)), 1])
+    o = make(name, bm, 'timber', parent=M, uv=None, recalc=False, bake=bake, smooth=40, tint=None, **k)
+    o.data.color_attributes['col'].data.foreach_set('color', np.clip(np.array(c, np.float32), 0, 1).ravel())
+    return o
 
 
 def sculpted(name):
@@ -246,7 +255,7 @@ def bed(solid):
         x = X0 + th / 2 if s < 0 else X1 - th / 2; mid = YF - .012 + L / 2
         beam('bedSide', L, th, .150, T((x, mid, TOP - .075)) @ Y, art, 0, .0075, across=(2, 4), seed=1 + art, step=.06 if s < 0 else .2)
         z0 = TOP - .1525 - .066
-        low = cuts([(-L / 2, -.034), (-L / 2 + .50, -.034), (-L / 2 + .66, -.126), (L / 2, -.126)])
+        low = cuts([(-L / 2, -.030), (-L / 2 + .50, -.030), (-L / 2 + .60, -.0705), (L / 2, -.0705)])       # a finger's width off the floor, so a line of shadow runs under it
         beam('bedSideLow', L, th - .006, .132, T((x - s * .003, mid, z0)) @ Y, art + 2, .0, .0075, low=low, high=lambda q: .066, across=(2, 3), seed=4 + art, step=.07 if s < 0 else .2, tint=(.90, .87, .84))
     for z_, h, art, tn in ((TOP - .075, .150, 1, None), (TOP - .1525 - .050, .100, 0, (.90, .87, .84))):
         beam('bedFoot', w - 2 * th - .001, th, h, T((cx, YF + th / 2 + .004, z_)), art, .22, .0075, across=(2, 4 if h > .12 else 3), seed=8 + art, step=.06, tint=tn)
@@ -267,6 +276,10 @@ def bed(solid):
     mw, ml = MX1 - MX0, MY1 - MY0
     bm = cube(mw, ml, Z - ZD, .045, 5, (0, 0, (Z + ZD) / 2))
     bmesh.ops.subdivide_edges(bm, edges=[e for e in bm.edges if e.calc_length() > .5], cuts=17, use_grid_fill=True)
+    # Sun and lamplight cross the bare end by the pillows, so it gets a closer mesh to hold their edges
+    for n, at in ((Vector((0, 0, 1)), (ZD + .055, ZD + .09, ZD + .125)), (Vector((0, 1, 0)), np.arange(1.33, MY1 - .06, .045) - (MY0 + MY1) / 2)):
+        for q in at:
+            bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=n * float(q), plane_no=n, dist=1e-4)
     for v in bm.verts:
         p = v.co; u, q = abs(p.x) / (mw / 2), abs(p.y) / (ml / 2); e = max(0, u - .55) / .45 * max(0, q - .72) / .28
         if p.z > Z - .03:
@@ -279,7 +292,7 @@ def bed(solid):
     solid('bedHead', X0 - .02, X1 + .08, YB - .12, YH + .06, 0, ZB)
 
 
-ORANGE, CHAR, CREAM, SHEET = '#b4500e', '#302e30', '#d9cbb4', '#e6d9c4'
+ORANGE, CHAR, CREAM, SHEET = '#b4500e', '#2b2724', '#d9cbb4', '#e6d9c4'
 
 
 def headboard():
@@ -309,103 +322,115 @@ def headboard():
 
 
 def grid_of(U, F):
-    nx = round(U[..., 0].max() / (U[0, 1, 0] - U[0, 0, 0]))
+    nx = round(U[..., 0].max() / abs(U[0, 1, 0] - U[0, 0, 0]))
     return nx, len(F) // nx
 
 
-def spread(name, V, F, U, tint, fat, trim, uv=1.7, fold=None, inside=None):
-    """A filled cover: the simulated face, a rolled and piped edge, and its underside where that shows.
-    fold: the row (0 or -1) that carries on into another piece, so it has no edge there."""
-    nx, ny = grid_of(U, F); n = vnormal(V, F); G = lambda a: a.reshape(ny + 1, nx + 1, -1)
-    if G(n)[ny // 2:, nx // 4:nx * 3 // 4, 2].mean() < 0:
-        F, U = F[:, ::-1], U[:, ::-1]; n = -n
-    J, I = np.divmod(np.arange(len(V)), nx + 1); up, dn = (J if fold != 0 else J + 9), (ny - J if fold != -1 else ny - J + 9)
-    deep = np.minimum(np.minimum(I, nx - I), np.minimum(up, dn)); hug = np.interp(deep, [0, 1, 2, 4], [0, .55, .85, 1.0]); V = V + n * (fat * hug)[:, None]
-    cloth(name, V, F, U * uv, 'cloth', tint=tint)
-    b = deep[F].min(1) < 7
-    cloth(name + 'Under', V - n * (fat * 1.8 * hug + .0015)[:, None], F[b][:, ::-1], U[b][:, ::-1] * uv, 'cloth', tint=inside or tint)
-    g = G(V); sides = [g[0, :], g[:, nx], g[ny, ::-1], g[::-1, 0]]
-    if fold == -1: path = np.concatenate([g[::-1, 0][:-1], g[0, :-1], g[:, nx]])
-    elif fold == 0: path = np.concatenate([g[:-1, 0], g[ny, :-1], g[::-1, nx]])
-    else: path = np.concatenate(sides)
-    keep = np.r_[True, np.linalg.norm(np.diff(path, axis=0), axis=1) > 1e-6]
-    tube(name + 'Pipe', path[keep], .0045, 'cloth', 5, bake='V', tint=trim, caps=False)
+def outline(V, F, nx, ny, first=True):
+    """The points round the edge of a sheet, or of a bag's first side, in order."""
+    at = lambda i, j: V[F[min(j, ny - 1) * nx + min(i, nx - 1)][_corner(F, nx)[(i == nx) + 2 * (j == ny)]]]
+    return [at(i, 0) for i in range(nx)] + [at(nx, j) for j in range(ny)] + [at(i, ny) for i in range(nx, 0, -1)] + [at(0, j) for j in range(ny, -1, -1)]
 
 
-def bag_of(B, name, mat, tint, uv, seen, edge, hem=None, **k):
-    """A stuffed cover: faces nobody can see are left out, and a cord runs round its seam."""
-    V, F, U, S = B[name + '_v'], B[name + '_f'], B[name + '_u'], B[name + '_s']
-    nx = round(U[..., 0].max() / abs(U[0, 1, 0] - U[0, 0, 0])); ny = len(F) // 2 // nx; n = vnormal(V, F)
-    fn = n[F].mean(1); on = seen(fn) if seen else np.ones(len(F), bool); u = U
+def _corner(F, nx):
+    """Which corner of a cell is (0, 0), (1, 0), (0, 1), (1, 1): bags may be stored turned over."""
+    a, b, c = set(F[0]), set(F[1]), set(F[nx]); o = lambda q: int(np.where(F[0] == q)[0][0]); i1 = a & b; j1 = a & c; both = (i1 & j1).pop()
+    return [o((a - i1 - j1).pop()), o((i1 - {both}).pop()), o((j1 - {both}).pop()), o(both)]
+
+
+def seen(V, F, others, far=.45, rays=28):
+    """Faces somebody could see: a ray from them gets out past the rest of the bedding. Their neighbours are kept too."""
+    from mathutils.bvhtree import BVHTree
+    vs, fs, k = [], [], 0
+    for v, f in others:
+        vs.append(v); fs += (f + k).tolist(); k += len(v)
+    tree = BVHTree.FromPolygons(np.concatenate(vs).tolist(), fs); n = vnormal(V, F); c = V[F].mean(1); fn = np.cross(V[F[:, 2]] - V[F[:, 0]], V[F[:, 3]] - V[F[:, 1]]); fn /= np.maximum(np.linalg.norm(fn, axis=1), 1e-9)[:, None]
+    g = np.arange(rays) + .5; ph = g * 2.399963; h = 1 - g / rays * .96; D = np.stack([np.sqrt(1 - h * h) * np.cos(ph), np.sqrt(1 - h * h) * np.sin(ph), h], 1); on = np.zeros(len(F), bool)
+    for i in range(len(F)):
+        z = Vector(fn[i]); x = z.orthogonal().normalized(); y = z.cross(x); o = Vector(c[i]) + z * .003
+        for d in D:
+            r = x * d[0] + y * d[1] + z * d[2]
+            if r.z > -.55 and tree.ray_cast(o, r, far)[0] is None:
+                on[i] = True; break
+    for _ in range(2):
+        q = np.zeros(len(V), bool); q[F[on]] = True; on = q[F].any(1)
+    return on
+
+
+def deep(V, F, k=.20):
+    """Cloth is darker down in its folds, where it is rubbed less and holds its own shadow."""
+    n = vnormal(V, F); d = np.zeros(len(V)); m = np.zeros(len(V))
+    for a, b in ((0, 1), (1, 2), (2, 3), (3, 0)):
+        for p, q in ((F[:, a], F[:, b]), (F[:, b], F[:, a])):
+            e = V[q] - V[p]; np.add.at(d, p, (e * n[p]).sum(1) / np.maximum(np.linalg.norm(e, axis=1), 1e-6)); np.add.at(m, p, 1)
+    d /= np.maximum(m, 1)
+    for _ in range(2):
+        t = d[F].mean(1); d = np.zeros(len(V)); m = np.zeros(len(V))
+        for i in range(4):
+            np.add.at(d, F[:, i], t); np.add.at(m, F[:, i], 1)
+        d /= np.maximum(m, 1)
+    return np.clip(1 - d * k * 5, 1 - k * 1.6, 1 + k * .5)
+
+
+def cover(B, name, tints, trim, others, turned=9., mat='percale'):
+    """A duvet: what can be seen of the stuffed bag, and the piped seam round it. Its reverse shows from `turned` (a part of its length) on."""
+    V, F, U, S = (B[name + q] for q in ('_v', '_f', '_u', '_s')); back = (S == 1) & (U[..., 1].mean(1) > U[..., 1].max() * turned); on = seen(V, F, others); sh = deep(V, F)[F][..., None].repeat(3, -1)
+    for s in (0, 1):
+        q = on & (back == s)
+        if q.any():
+            # The solver needs an even weave; the eye only needs points where the cloth bends
+            o = cloth(name + 'AB'[s], V, F[q], U[q], mat, tint=tints[s], col=sh[q]); m = o.modifiers.new('d', 'DECIMATE'); m.ratio = .66; apply(o); normals(o.data, 80)
+    nx, ny = grid_of(U, F[S == 0]); tube(name + 'Pipe', outline(V, F[S == 0], nx, ny), .0036, mat, 4, bake='V', tint=trim, caps=False)
+
+
+def bag_of(B, name, mat, tint, uv, see, edge, hem=None, **k):
+    """A stuffed pillow: faces nobody can see are left out, and a cord runs round its seam."""
+    V, F, U, S = B[name + '_v'], B[name + '_f'], B[name + '_u'], B[name + '_s']; f0 = F[S == 0]
+    nx, ny = grid_of(U, f0); n = vnormal(V, F); on = see(n[F].mean(1)) if see else np.ones(len(F), bool); sh = deep(V, F, .16)[F][..., None].repeat(3, -1)
     if mat == 'printCloth':
         from room import P
         p = P['weave']; sz = U.reshape(-1, 2).max(0); u = np.array([p[0], p[1]]) + U / sz * np.array([p[2] - p[0], p[3] - p[1]])
     else:
         u = U * uv
-    cloth(name, V, F[on], u[on], mat, tint=tint, **k)
-    at = lambda i, j: V[F[(min(j, ny - 1)) * nx + min(i, nx - 1)][(0, 1, 3, 2)[(i == nx) + 2 * (j == ny)]]]
-    ring = [at(i, 0) for i in range(nx)] + [at(nx, j) for j in range(ny)] + [at(i, ny) for i in range(nx, 0, -1)] + [at(0, j) for j in range(ny, -1, -1)]
-    tube(name + 'Seam', ring, edge[1], 'cloth', 5, bake='V', tint=edge[0], caps=False, **k)
+    cloth(name, V, F[on], u[on], mat, tint=tint, col=sh[on], **k)
+    tube(name + 'Seam', outline(V, f0, nx, ny), edge[1], mat if mat != 'printCloth' else 'cloth', 5, bake='V', tint=edge[0], caps=False, **k)
     if hem:
-        q = [F[j * nx + hem[0]][0] for j in range(1, ny)]; seam(name + 'Hem', V[q], n[q], hem[1])
+        c = _corner(f0, nx)[0]; q = [f0[j * nx + hem[0]][c] for j in range(1, ny)]; seam(name + 'Hem', V[q], n[q], hem[1])
     return V
 
 
 def bedding():
+    from bed_sim import MX0, MX1, MY0, MY1, X0, X1, YF, YB, Z
     B = np.load(HERE_ + '/bedding.npz'); B = {k: B[k].astype(float if B[k].dtype.kind == 'f' else int) for k in B.files}
-    spread('duvetCream', B['cream_v'], B['cream_f'], B['cream_u'], CREAM, .010, '#bfae92')
-    # The charcoal cover has a warm grey reverse, which its folded end shows. Both pieces share the fold
-    spread('duvetDark', B['dark_v'], B['dark_f'], B['dark_u'], CHAR, .009, '#232224', fold=-1, inside='#6e665e')
-    spread('duvetLip', B['lip_v'], B['lip_f'], B['lip_u'], '#6e665e', .009, '#232224', fold=0, inside=CHAR)
+    def slab(x0, x1, y0, y1, z0, z1):
+        v = np.array([(x, y, z) for z in (z0, z1) for y in (y0, y1) for x in (x0, x1)], float); return v, np.array([(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)])
+    solid_ = [slab(MX0 + .01, MX1 - .01, MY0 + .01, MY1, .2, Z - .008), slab(X0 + .01, X1 - .01, YF + .01, 2.0, 0, .29), slab(X0, X1, YB, 2.1, 0, 1.0), slab(2.499, 2.6, -1, 2.2, 0, 2.5)]
+    of = lambda *q: [(B[k + '_v'], B[k + '_f']) for k in q]; every = solid_ + of('cream', 'dark', 'throw')
+    cover(B, 'cream', (CREAM, CREAM), '#c3b295', every)
+    # The charcoal cover has a warm grey reverse, which its folded end shows
+    cover(B, 'dark', (CHAR, '#4d453f'), '#1d1a18', every, .72)
     front = lambda n: (n[:, 1] < .62) & (n[:, 2] > -.80)
-    bag_of(B, 'pillowA', 'cloth', CHAR, 1.8, front, ('#2a282a', .0026), (4, '#6a6668'))
-    bag_of(B, 'pillowB', 'cloth', CHAR, 1.8, front, ('#2a282a', .0026), (39, '#6a6668'))
-    bag_of(B, 'pillowC', 'cloth', SHEET, 1.8, lambda n: n[:, 2] > -.55, ('#cdbfa6', .0024), (4, '#a8987c'))
+    bag_of(B, 'pillowA', 'percale', CHAR, 1, front, ('#2b2622', .0026), (3, '#7a7068'))
+    bag_of(B, 'pillowB', 'percale', CHAR, 1, front, ('#2b2622', .0026), (40, '#7a7068'))
+    bag_of(B, 'pillowC', 'percale', SHEET, 1, lambda n: n[:, 2] > -.75, ('#cdbfa6', .0024), (3, '#a8987c'))
     V = bag_of(B, 'cushion', 'cloth', '#c4540c', 1.6, None, ('#93400c', .0042), live='mvPillow')
     base = Vector((*V[:, :2].mean(0), V[:, 2].min())); pivot('mvPillow', base); lib.cushionAt = base
     bag_of(B, 'patch', 'printCloth', None, 1, lambda n: n[:, 2] > -.80, ('#262425', .0040))
-    knit(B['throw_v'], B['throw_f'], B['throw_u'])
+    knit(B['throw_v'], B['throw_f'], B['throw_u'], every)
 
 
-def knit(V, F, U):
-    """A throw in yarn as thick as a finger. The cloth under it came from the solver; every stitch is laid on it as two soft legs."""
-    nx, ny = grid_of(U, F); w, h = U[..., 0].max(), U[..., 1].max(); G = V.reshape(ny + 1, nx + 1, 3)
-    n = vnormal(V, F)
+def knit(V, F, U, others):
+    """A thick throw in moss stitch. Its folds come from the solver; the loops are in the wool's own relief, and the hem is a cast-on cord."""
+    nx, ny = grid_of(U, F); n = vnormal(V, F)
     if n[:, 2].mean() < 0:
-        F, n = F[:, ::-1], -n
-    N = n.reshape(G.shape); cols, rows = 21, 31; cw, rh = w / cols, h / rows; r = np.random.default_rng(4)
-    def at(A, s, t):
-        x, y = np.clip(s / w, 0, 1) * nx, np.clip(t / h, 0, 1) * ny; i, j = np.minimum(x.astype(int), nx - 1), np.minimum(y.astype(int), ny - 1); a, b = (x - i)[..., None], (y - j)[..., None]
-        return (A[j, i] * (1 - a) + A[j, i + 1] * a) * (1 - b) + (A[j + 1, i] * (1 - a) + A[j + 1, i + 1] * a) * b
-    nl, nw = 3, 2; q, m = np.arange(nl + 1) / nl, np.arange(nw + 1) / nw * 2 - 1
-    j, i, sd = np.meshgrid(np.arange(rows), np.arange(cols), [-1, 1], indexing='ij'); j, i, sd = j.ravel(), i.ravel(), sd.ravel(); K = len(j)
-    fat = r.uniform(.92, 1.08, K); tone = r.uniform(.84, 1.0, K); ds, dt = r.normal(0, .0011, K), r.normal(0, .0011, K)
-    Q, E = np.meshgrid(q, m, indexing='ij'); rib = np.where(i % 4 == 3, -.0060, 0.0)      # every fourth column sinks: a rib
-    body = np.sin(np.pi * (.12 + .80 * Q)) ** .6
-    mid = sd[:, None, None] * cw * (.43 - .34 * Q ** .8); hw = cw * .285 * body * fat[:, None, None]
-    s = (i[:, None, None] + .5) * cw + ds[:, None, None] + mid + E * hw; t = (j[:, None, None] + 1.20 - 1.62 * Q) * rh + dt[:, None, None] + E * sd[:, None, None] * rh * .16
-    lift = .0175 * body * np.sqrt(np.clip(1 - E ** 2 * .96, 0, 1)) + .0010 + rib[:, None, None]
-    s, t = np.clip(s, -.004, w + .004), np.clip(t, -.004, h + .004)
-    P_ = at(G, s, t) + at(N, s, t) * lift[..., None]; C = tone[:, None, None] * (.60 + .40 * np.sqrt(np.clip(1 - E ** 2, 0, 1))) * (.78 + .22 * np.sin(np.pi * Q)) * np.where(rib < 0, .80, 1)[:, None, None]
-    k = (nl + 1) * (nw + 1); base = np.arange(K)[:, None, None] * k; a, b = np.mgrid[0:nl, 0:nw]; c = a * (nw + 1) + b
-    f = np.stack([c, c + 1, c + nw + 2, c + nw + 1], -1).reshape(-1, 4)[None] + base; f = f.reshape(-1, 4); P_ = P_.reshape(-1, 3); C = C.ravel()
-    uv = np.stack([(E.ravel() + 1) * .024, Q.ravel() * .075], 1); u = uv[f % k] + (f // k % 97)[..., None] * .013
-    # Facing out from the cloth
-    fn = np.cross(P_[f[:, 1]] - P_[f[:, 0]], P_[f[:, 3]] - P_[f[:, 0]]); cn = at(N, s, t).reshape(-1, 3)[f].mean(1); fl = (fn * cn).sum(1) < 0; f[fl] = f[fl][:, ::-1]; u[fl] = u[fl][:, ::-1]
-    cloth('throw', P_, f, u, 'cloth', tint='#c85f18', col=C[f][..., None].repeat(3, -1), smooth=70)
-    # What shows between the stitches, and the back where it hangs
-    g = resample(G, 28, 23); Fb, Ub = quads(23, 28), quad_uv(23, 28, w, h); Vb = g.reshape(-1, 3); nb = vnormal(Vb, Fb)
-    if (nb[:, 2].mean() < 0) != (n[:, 2].mean() < 0):
-        Fb, nb = Fb[:, ::-1], -nb
-    lo = Vb[Fb].mean(1); V2, F2, U2, _ = two_sided(Vb + nb * .001, Fb, Ub * 3, .009, np.ones(len(Fb), bool))
-    cloth('throwIn', V2, F2, U2, 'knitWarm', tint='#a04a22')
-    # Cast-on and cast-off edges, and the slipped stitches down the sides: a fat chain all the way round
-    per = [G[0, a] for a in range(nx)] + [G[b, nx] for b in range(ny)] + [G[ny, a] for a in range(nx, 0, -1)] + [G[b, 0] for b in range(ny, -1, -1)]
-    per = np.array(per); d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(per, axis=0), axis=1))]; z = np.arange(0, d[-1], .0090); pts = np.stack([np.interp(z, d, per[:, a]) for a in range(3)], 1); L = len(pts)
-    tube('throwEdge', pts, lambda t_: .0060 + .0036 * abs(math.sin(math.pi * t_ * (L - 1) * .0090 / .0300)), 'cloth', 5, bake='V', tint='#bd5916', caps=False)
+        F, U, n = F[:, ::-1], U[:, ::-1], -n
+    V2, F2, U2, k = two_sided(V + n * .004, F, U, .011, np.ones(len(F), bool)); on = seen(V2, F2, others); sh = deep(V, F, .16); sh = np.concatenate([sh, sh * .85])[F2][..., None].repeat(3, -1)
+    cloth('throw', V2, F2[on], U2[on], 'wool', col=sh[on], smooth=80)
+    # Loops along the edge: a fat cord that swells once a stitch
+    G = V.reshape(ny + 1, nx + 1, 3); per = np.concatenate([G[0, :-1], G[:-1, nx], G[ny, :0:-1], G[::-1, 0]]); d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(per, axis=0), axis=1))]; z = np.arange(0, d[-1], .0112)
+    pts = np.stack([np.interp(z, d, per[:, a]) for a in range(3)], 1); L = len(pts)
+    tube('throwEdge', pts, lambda t: .0068 + .0026 * abs(math.sin(math.pi * t * (L - 1) / 2)), 'wool', 6, bake='V', tint='#d8b8a0', caps=False)
 
-
-# ---------------------------------------------------------------- bedside
 
 def text(name, words, size, mat, tint=None, **k):
     """Raised lettering from Blender's own font, one sheet thick. words: (string, matrix) pairs."""
@@ -1198,8 +1223,9 @@ def bear(M):
 
 
 def build(solid):
-    # The bear sits on whatever the bedding came to under it, leaning back on the far pillow
-    B = np.load(os.path.dirname(os.path.abspath(__file__)) + '/bedding.npz'); x, y = 2.13, 1.02
-    z = max(np.percentile(q[:, 2], 85) for q in (v[(np.hypot(v[:, 0] - x, v[:, 1] - y) < .07)] for v in (B['dark_v'], B['cream_v'])) if len(q))
-    bear(T((x, y, float(z) + .006)) @ R(-.55) @ R(-.12, 'X'))
+    # The bear sits on whatever the bedding came to under it, leaning as the ground there leans
+    B = np.load(HERE_ + '/bedding.npz'); c = np.array([2.19, 1.09]); v = np.concatenate([B['dark_v'], B['cream_v'], B['throw_v']]).astype(float); v = v[np.hypot(*(v[:, :2] - c).T) < .10]
+    g = np.floor((v[:, :2] - c) / .025).astype(int); up = v[[max(np.flatnonzero((g == q).all(1)), key=lambda i: v[i, 2]) for q in np.unique(g, axis=0)]]      # the top of it, a point for each finger's width
+    A = np.c_[up[:, :2] - c, np.ones(len(up))]; k = np.linalg.lstsq(A, up[:, 2], rcond=None)[0]; z = k[2] + np.percentile(up[:, 2] - A @ k, 60); tilt = Vector((0, 0, 1)).rotation_difference(Vector((-k[0], -k[1], 1)).normalized()).to_matrix().to_4x4()
+    bear(T((*c, float(z))) @ tilt @ R(-.55) @ R(-.12, 'X'))
     wall_lamp()

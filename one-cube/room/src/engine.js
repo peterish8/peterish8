@@ -15,7 +15,7 @@ import { makeScreen, TUBE } from './screen.js'
 import { poster, catBadge, brandPlate, clock } from './art.js'
 import { makeToys, COUNTED } from './toys.js'
 import { lava } from './lava.js'
-import { glows } from './glow.js'
+import { glows, lines } from './glow.js'
 import { logoSheet } from './logos.js'
 import { gallery } from './gallery.js'
 import { WINDOW, D, ROOM } from './layout.js'
@@ -62,7 +62,7 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   // The poster wall
   const wall = gallery(room); if (wall) liveMat('gallery', wall.body, wall.uniforms, wall.extra)
   const hover = { get value() { return painted.art?.uGlow.value.x / .16 || 0 }, set value(v) { painted.art?.uGlow.value.setScalar(v * .16) } }
-  glows(liveMat, T.uEye)
+  glows(liveMat, T.uEye); const tape = lines(shared, room.meta.lamps, T.uEye); if (tape) scene.add(tape)
   liveMat('glass', 'void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); o = vec4(env(reflect(-V, N), .06) * fres(N, V) * .8, 1.); }', {}, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
   // Small clear things: a jar, a vase, a glass. Tinted a little by their colour, darker and more mirror-like at the edge
   liveMat('glassy', 'uniform vec3 uClear; void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); if (!gl_FrontFacing) N = -N; float nv = clamp(dot(N, V), 0., 1.), e = pow(1. - nv, 2.5), f = fres(N, V); vec3 c = env(reflect(-V, N), .04) * f + env(refract(-V, N, .74), .25) * uClear * (.05 + .28 * e); o = vec4(gl_FrontFacing ? c : c * .5, .05 + .42 * e); }', { uClear: { value: new THREE.Vector3(.80, .92, .88) } }, { transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.DoubleSide })
@@ -70,11 +70,11 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   for (const [tag, tex] of [['cat', catBadge(canvas)], ['brand', brandPlate(canvas)]]) {
     const l = live[tag]; put(tag, surface(shared, { ...l.uniforms, tC: { value: tex }, uTint: { value: new THREE.Color(1, 1, 1) }, uMat: { value: new THREE.Vector4(.6, 0, 0, 0) }, uMine: { value: 0 } }, { ...l.def, ATLAS: false, RELIEF: false, DECAL: true, TWOSIDE: false }), 4)
   }
-  // Window glass: only its reflection is visible from inside
+  // Window glass: only its reflection is visible from inside. Two panes a finger apart, never quite parallel, so the lit room hangs in it twice
   const pane = new THREE.PlaneGeometry(WINDOW.z1 - WINDOW.z0 - .1, WINDOW.y1 - WINDOW.y0 - .1); pane.rotateY(Math.PI / 2); pane.translate(WINDOW.x - .115, (WINDOW.y0 + WINDOW.y1) / 2, (WINDOW.z0 + WINDOW.z1) / 2)
   const glass = new THREE.Mesh(pane, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { ...shared, uL: L4('x', DEF) },
     vertexShader: 'precision highp float; in vec3 position; uniform mat4 viewMatrix, projectionMatrix; out vec3 vP, vN; out vec2 v; void main(){ v = vec2(0.); vP = position; vN = vec3(1., 0., 0.); gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }',
-    fragmentShader: HEAD + 'void main(){ vec3 N = vec3(1., 0., 0.), V = normalize(cameraPosition - vP); vec3 R = reflect(-V, N); o = vec4(env(R, .04) * fres(N, V) * .8, 1.); }' }))
+    fragmentShader: HEAD + 'void main(){ vec3 N = vec3(1., 0., 0.), V = normalize(cameraPosition - vP); o = vec4((env(reflect(-V, normalize(N + vec3(0., .004, .003))), .05) + env(reflect(-V, normalize(N - vec3(0., .006, .005))), .07)) * fres(N, V) * 1.6, 1.); }' }))
   glass.matrixAutoUpdate = false; glass.renderOrder = 5; scene.add(glass)
   // Dust that only shows inside the sunbeam
   let dust
@@ -118,12 +118,14 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   const color = ['#e92722', '#fffef9', '#00b56a', '#ff7011', '#ffdb16', '#176aed'].map(h => { const c = new THREE.Color().setStyle(h, THREE.LinearSRGBColorSpace); return new THREE.Vector3(c.r, c.g, c.b) })
   toys.update(0, { calm: true, dir: null, now: 0, seen: false })
   await room.warm(cam, post.main)
-  let exposure = 1, at = -9; const shared_eye = new THREE.Vector3(), KEY = .21
+  let exposure = 1, at = -9; const shared_eye = new THREE.Vector3(), KEY = .26
   return {
     room, scene, cam, toys, screen, post, liveMat, picture, pick, things, live, hover, T, S, tier,
     solids: room.solids, near,
+    // Give up finer passes on a slow machine: src/pace.js says when
+    ease(level) { room.ease(level); post.ease(level); if (dust) dust.visible = level < 2 },
     stick(cube) { cube.slots().forEach((f, i) => room.stickers.value[i].copy(color[f])) },
-    size(w, h) { post.size(w, h); cam.aspect = w / h; if (dust) dust.material.uniforms.uPx.value = h * 1.2 },
+    size(w, h) { post.size(w, h); cam.aspect = w / h; tape?.userData.size.set(w, h); if (dust) dust.material.uniforms.uPx.value = h * 1.2 },
     frame(t, target) {
       shared.uTime.value = t; time.tick(new Date(), toys.s.h12); post.F.uSeed.value = t * 60 % 97; post.S.uFrame.value = Math.floor(t * 60) % 64; post.S.uClosed.value = S.closed
       cam.updateMatrixWorld(); cam.updateProjectionMatrix()
@@ -133,7 +135,7 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
       const stats = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }
       // Eyes adjust to how bright the view is, about two thirds of the way, slower into the dark than into the light
       post.finish(cam, target, level => {
-        const want = Math.max(.62, Math.min(3.2, 1.0 * Math.pow(KEY / level, .62))); return exposure = cut ? want : exposure + (want - exposure) * (1 - Math.exp(-(want < exposure ? 3 : 1.5) * dt))
+        const want = Math.max(.62, Math.min(2.9, 1.0 * Math.pow(KEY / level, .62))); return exposure = cut ? want : exposure + (want - exposure) * (1 - Math.exp(-(want < exposure ? 3 : 1.5) * dt))
       }, cut)
       stats.passes = post.passes; return stats
     }

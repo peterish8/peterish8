@@ -23,14 +23,14 @@ export function tidy(text, max = 40) {
 // ---------- The screen, in its own units: 512 across, 386 down. Glass covers the outer edge, so nothing sits there ----------
 export const W = 512, H = 386, SAFE = { x: 15, y: 13, w: 482, h: 360 }
 const BAR = 33, PAGE = { x: SAFE.x, y: SAFE.y + BAR, w: SAFE.w, h: H - SAFE.y - BAR - 11 }
-const INK = '#2a211a', SOFT = '#7a6a57', CREAM = '#f6ecd7', EDGE = '#d9c6a4', TEAL = '#1f7f82', RUST = '#d4582a', GOLD = '#e8a63c'
+const INK = '#2a211a', SOFT = '#7a6a57', CREAM = '#f6ecd7', EDGE = '#d9c6a4', TEAL = '#2f5d7c', RUST = '#d4582a', GOLD = '#e8a63c'
 export const STICKERS = ['#00a75f', '#e92722', '#ffdb16', '#ff7011', '#2f7df6', '#fffef9']
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = t => t * t * (3 - 2 * t)
 const font = (c, size, w = 500) => { c.font = `${w} ${size}px ${FONT}` }
 const box = (c, x, y, w, h, r, fill) => { c.beginPath(); c.roundRect(x, y, w, h, r); if (fill) { c.fillStyle = fill; c.fill() } }
 const poly = (c, p, fill) => { c.beginPath(); for (let i = 0; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]); c.closePath(); c.fillStyle = fill; c.fill() }
 const words = (c, t, x, y, size, color, w = 500, align = 'left') => { font(c, size, w); c.fillStyle = color; c.textAlign = align; c.textBaseline = 'middle'; c.fillText(t, x, y) }
-function cubeIcon(c, x, y, s, tone = ['#ffdb16', '#e8773c', '#309d9f']) { const a = s * .5, b = s * .27; poly(c, [x, y - 2 * b, x + a, y - b, x, y, x - a, y - b], tone[0]); poly(c, [x - a, y - b + 1.5, x - 1, y + 1.2, x - 1, y + 2 * b + .8, x - a, y + b], tone[1]); poly(c, [x + 1, y + 1.2, x + a, y - b + 1.5, x + a, y + b, x + 1, y + 2 * b + .8], tone[2]) }
+function cubeIcon(c, x, y, s, tone = ['#ffb454', '#e0632b', '#5a4f47']) { const a = s * .5, b = s * .27; poly(c, [x, y - 2 * b, x + a, y - b, x, y, x - a, y - b], tone[0]); poly(c, [x - a, y - b + 1.5, x - 1, y + 1.2, x - 1, y + 2 * b + .8, x - a, y + b], tone[1]); poly(c, [x + 1, y + 1.2, x + a, y - b + 1.5, x + a, y + b, x + 1, y + 2 * b + .8], tone[2]) }
 function globe(c, x, y, r, color, w = 1.7) { c.strokeStyle = color; c.lineWidth = w; c.beginPath(); c.arc(x, y, r, 0, 7); c.moveTo(x + r * .45, y); c.ellipse(x, y, r * .45, r, 0, 0, 7); c.moveTo(x - r, y); c.lineTo(x + r, y); c.stroke() }
 
 // The two programs, always at the top left of the tube

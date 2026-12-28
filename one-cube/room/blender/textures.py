@@ -110,7 +110,7 @@ def plank(n, m, size, seed, depth, ring=.0032, off=0, knots=0, ss=2, wander=.007
 OAK = [(0, hexc('e2bf8e')), (.30, hexc('cb9d66')), (.52, hexc('ab7a47')), (.78, hexc('74492a')), (1, hexc('40261a'))]
 WALNUT = [(0, hexc('a87c55')), (.30, hexc('835a3b')), (.52, hexc('61402a')), (.78, hexc('3c2619')), (1, hexc('1f130d'))]
 
-# --- floor: honed limestone. Four 0.9 m tiles sawn from four slabs, two quiet and two veined; shell_extra.floor() lays each
+# --- floor: honed limestone. Four 0.9 m tiles sawn from four slabs, two quiet and two with soft seams; shell_extra.floor() lays each
 # tile of the room from one of them, turned or mirrored, so no two neighbours match. The joint is drawn at the tile's edge
 def aniso(n, su, sv, a, seed):
     """noise() with its long side turned by a. Filtered in the Fourier domain, so it still wraps."""
@@ -138,28 +138,26 @@ for t in range(4):
     cloud = .55 * fold(noise(m, 90, 90, sd + 7)) + .35 * noise(m, 26, 26, sd + 8) + .18 * noise(m, 8, 8, sd + 9)
     grain = .5 * noise(m, .8, .8, sd + 10) + .45 * noise(m, 1.9, 1.9, sd + 11) + .45 * fold(aniso(m, 14, 2.2, ang, sd + 15))
     tone = .49 + .040 * bed + .042 * cloud + .046 * grain
-    def vein(field, w, some, soft):
-        """Where a slow field crosses zero: a line that wanders, forks, thickens and dies away."""
-        g = np.hypot(np.roll(field, -1, 1) - np.roll(field, 1, 1), np.roll(field, -1, 0) - np.roll(field, 1, 0)) * .5 + 2e-3
-        d = np.abs(field) / g                                          # about the distance to the line, in pixels
-        live = np.clip(some, 0, 1.4)
-        return np.exp(-(d / (w * (.45 + live))) ** 1.25) * np.clip(live, 0, 1) + soft * np.exp(-d / (w * 7)) * np.clip(live, 0, 1)
-    rich = (.45, 1, .30, .85)[t]
-    def run(a, per, bend, k):
-        """A family of lines that all run along a and bend, but never close into rings."""
-        return np.sin(2 * np.pi * (-gx * np.sin(a) + gy * np.cos(a)) / m * per + per * (bend * noise(m, 190, 190, k) + .15 * noise(m, 52, 52, k + 1) + .050 * noise(m, 17, 17, k + 2) + .014 * noise(m, 5, 5, k + 3)) + k)
-    big = vein(run(ang, 1.15, .72, sd + 12), 1.15, .22 + .62 * rich + .55 * noise(m, 130, 130, sd + 40), .06)
-    mid = vein(run(ang - .62, 1.6, .70, sd + 16), .95, .06 + .50 * rich + .60 * noise(m, 100, 100, sd + 41), .05)
-    hair = vein(run(ang + .85, 2.6, .72, sd + 20), .6, .02 + .60 * noise(m, 80, 80, sd + 42), 0) + vein(run(ang - .15, 3.1, .74, sd + 30), .55, -.10 + .60 * noise(m, 80, 80, sd + 43), 0)
-    v = np.clip(.88 * big + .66 * mid + .44 * hair, 0, 1)
+    rich = (.50, 1, .30, .80)[t]
+    def vein(a, per, bend, w, live, k):
+        """One family of seams that all run along a and bend, but never close into rings. Each is a soft band of paler stone that
+        widens, thins and dies away, with a finer core here and there. Returns the band and the core."""
+        f = np.sin(2 * np.pi * (-gx * np.sin(a) + gy * np.cos(a)) / m * per + per * (bend * noise(m, 170, 170, k) + .20 * noise(m, 48, 48, k + 1) + .060 * noise(m, 15, 15, k + 2) + .012 * noise(m, 4, 4, k + 3)) + k)
+        g = np.hypot(np.roll(f, -1, 1) - np.roll(f, 1, 1), np.roll(f, -1, 0) - np.roll(f, 1, 0)) * .5 + 1.2e-3; d = np.abs(f) / g      # about the distance to the seam, in pixels
+        on = smooth(0, 1, live + .75 * noise(m, 95, 95, k + 4) + .22 * noise(m, 26, 26, k + 5)); wide = w * np.exp(.55 * noise(m, 60, 60, k + 6))
+        side = .5 + .5 * np.tanh(1.2 * f / g / wide)                          # it fades out more slowly on one side than on the other
+        return on * np.exp(-(d / (wide * (.8 + 1.5 * side))) ** 1.1), on * smooth(.2, 1.1, noise(m, 34, 34, k + 7)) * np.exp(-(d / 1.3) ** 1.6)
+    b1, c1 = vein(ang, 1.05, .95, 8.0, -.12 + .60 * rich, sd + 12); b2, c2 = vein(ang - .55, 1.3, 1.05, 5.0, -.50 + .55 * rich, sd + 20)
+    v = np.clip(.62 * b1 + .42 * b2 + .07 * noise(m, 3, 3, sd + 44) * (b1 + b2), 0, 1); core = np.clip(c1 + .7 * c2, 0, 1)
+    tone = tone + .095 * fold(noise(m, 150, 105, sd + 45)) + .030 * fold(aniso(m, 90, 26, ang, sd + 46))             # slow clouds
     c = ramp(tone, STONE)
     c = c * (1 + np.array([.009, 0, -.014]) * np.clip(fold(noise(m, 120, 120, sd + 22)), -1.5, 1.5)[..., None])   # iron stains it warm here, clay cool there
-    c = c + (np.array([.880, .850, .800]) - c) * (.82 * v)[..., None]
+    c = c + (np.array([.850, .800, .730]) - c) * np.minimum(.74 * v + .36 * core, .85)[..., None]
     fleck = np.clip(noise(m, 1.5, 1.2, sd + 23) - 2.5, 0, 1); shell_ = np.clip(aniso(m, 5, 1.3, ang + 1, sd + 24) - 2.7, 0, 1)
     c = c * (1 - .20 * fleck)[..., None] + .10 * shell_[..., None]
     e = np.minimum(np.minimum(gx, m - 1 - gx), np.minimum(gy, m - 1 - gy)) + .5 + .22 * noise(m, 30, 30, sd + 25)
     lay = smooth(.9, 2.0, e); arris = smooth(1.0, 3.4, e)             # tight joint, a hair of softened edge
-    c = c * lay[..., None] + np.array([.395, .362, .325]) * (1 - lay)[..., None]
+    c = c * lay[..., None] + np.array([.330, .300, .268]) * (1 - lay)[..., None]
     s = (slice(t // 2 * m, t // 2 * m + m), slice(t % 2 * m, t % 2 * m + m))
     col[s], hgt[s] = c, 1.9 * arris + .07 * grain - .5 * fleck + .5 * noise(m, 120, 120, sd + 26)
     rough[s] = .40 + .030 * noise(m, 70, 70, sd + 27) + .014 * grain + .05 * cloud * .5 - .05 * v + .10 * fleck + .38 * (1 - lay)
@@ -257,14 +255,10 @@ h = .30 * bumps + 1.7 * noise(n, 85, 85, 13) + .30 * noise(n, 22, 26, 19) + nib
 c = .955 + .014 * noise(n, 120, 150, 14) + .004 * noise(n, 14, 60, 15) + .008 * np.clip(peel, -2, 2)
 save('plaster', np.repeat(c[..., None], 3, -1), h, .80 + .045 * noise(n, 60, 110, 16) - .030 * np.clip(peel, -1.5, 2), .36, 80)
 
-# --- limewash over trowelled plaster, for the dark walls: crossed strokes of a wide brush, each a shade off the last. 1.8 m tile
-strokes = np.zeros((n, n)); w_ = np.zeros((n, n)) + 1e-6
-for i in range(7):
-    k = np.exp(1.7 * noise(n, 62, 62, 1900 + i)); a = aniso(n, 74, 5.5, .55 + i * 1.05 + (i % 2) * .4, 1920 + i) * .75 + aniso(n, 60, 1.6, .55 + i * 1.05 + (i % 2) * .4, 1940 + i) * .30
-    strokes += k * a; w_ += k
-strokes = strokes / w_; strokes /= strokes.std()
-c = .925 + .020 * strokes + .018 * noise(n, 150, 120, 1960) + .006 * noise(n, 1.2, 1.2, 1961)
-save('limewash', np.repeat(c[..., None], 3, -1), .22 * noise(n, 1.3, 1.3, 1962) + .30 * noise(n, 5, 5, 1963) + 1.3 * noise(n, 60, 60, 1964) + .22 * strokes, .84 + .020 * strokes + .02 * noise(n, 40, 40, 1965), .34, 82, 82)
+# --- limewash over fine plaster, for the dark walls. 1.8 m tile
+# Rubbed back until no stroke shows from the middle of the room: a breath of slow tone, and a fine sanded grain up close
+c = .955 + .0055 * noise(n, 170, 140, 1960) + .0030 * noise(n, 46, 40, 1961) + .0035 * noise(n, 1.3, 1.3, 1966)
+save('limewash', np.repeat(c[..., None], 3, -1), .20 * noise(n, 1.3, 1.3, 1962) + .24 * noise(n, 4, 4, 1963) + .55 * noise(n, 90, 90, 1964), .86 + .008 * noise(n, 60, 60, 1965) + .006 * noise(n, 1.5, 1.5, 1967), .30, 86, 84)
 
 # --- concrete cast against sawn boards: eight boards to the 0.99 m tile. Nearly white, since the material (or the painting on it)
 # gives the colour; the boards' grain, their joints, the pores and the cement's cloud are here
@@ -350,31 +344,28 @@ shade_u, shade_v = k.normal(0, 1, N)[iu], k.normal(0, 1, N)[iv]
 c = .50 + .47 * h ** .8 + .035 * np.where(top, shade_u, shade_v) + .030 * fib * h + .018 * spin * h + .012 * noise(n, 120, 120, 50)
 save('linen', np.repeat(c[..., None], 3, -1), h * 2.6 + .16 * fib + .12 * spin * h, .88 + .06 * (1 - h) + .02 * fib, .70, 72, 80)
 
-# --- chunky knit: every stitch is two leaning legs of a three-ply yarn that tuck under the row above
-cols, rows_ = 20, 26
-u, v = x / n * cols, (n - 1 - y) / n * rows_
-u = u + .045 * noise(n, 26, 26, 53); v = v + .06 * noise(n, 26, 26, 54)
-h, ply, sid = np.full((n, n), -.2), np.zeros((n, n)), np.zeros((n, n))
-asp = (n / rows_) / (n / cols)
+# --- chunky knit: moss stitch in soft three-ply wool. Fat loops, every row set half a loop on, with small dark wells between
+m = 768; cols, rows_ = 16, 20
+yk, xk = np.mgrid[0:m, 0:m].astype(float)
+u, v = xk / m * cols, (m - 1 - yk) / m * rows_
+u = u + .085 * noise(m, 30, 30, 53); v = v + .085 * noise(m, 34, 24, 54)
 k = np.random.default_rng(55)
-size_ = k.normal(1, .055, (rows_, cols)); hue_ = k.normal(0, 1, (rows_, cols))
+size_ = k.normal(1, .05, (rows_, cols)); hue_ = k.normal(0, 1, (rows_, cols)); lean_ = k.normal(0, .05, (rows_, cols))
+h, ply, sid = np.full((m, m), -.9), np.zeros((m, m)), np.zeros((m, m)); asp = cols / rows_
 for dv in (-1, 0, 1):
-    for leg in (-1, 1):
-        iv = np.floor(v) + dv
-        px_, py_ = (u % 1) - .5 - leg * .235, (v - iv - .62) * asp
-        tilt = leg * .46
-        q, w_ = px_ * np.cos(tilt) - py_ * np.sin(tilt), px_ * np.sin(tilt) + py_ * np.cos(tilt)
-        q = q - leg * .16 * w_ * w_                                   # each leg bows outwards
-        s_ = size_[iv.astype(int) % rows_, np.floor(u).astype(int) % cols]
-        d2 = (q / (.235 * s_)) ** 2 + (w_ / .74) ** 4
-        z = np.sqrt(np.clip(1 - d2, 0, 1)) - .34 * w_                 # the foot is on top, the head tucks in
-        on = (z > h) & (d2 < 1)
-        h = np.where(on, z, h); ply = np.where(on, np.sin(2 * np.pi * (w_ * 2.7 + leg * q * 2.2)), ply)
-        sid = np.where(on, hue_[iv.astype(int) % rows_, np.floor(u).astype(int) % cols], sid)
-H_ = np.clip(h, -.1, 1.1)
-fuzz = noise(n, 1.0, 1.0, 52); hair = np.clip(noise(n, 9, .7, 56) - 2.1, 0, 1) + np.clip(noise(n, .7, 9, 57) - 2.1, 0, 1)
-c = .30 + .52 * np.clip(H_, 0, 1) ** .8 + .060 * ply * H_ + .035 * fuzz + .015 * sid + .06 * hair
-save('knit', np.repeat(c[..., None], 3, -1), H_ * 13 + 1.7 * ply * np.clip(H_, 0, 1) + .55 * fuzz + 1.0 * hair, .95 - .04 * H_, .50, 76, 78)
+    for du in (-1, 0, 1):
+        iv = np.floor(v) + dv; half = .5 * (iv % 2); iu = np.floor(u - half) + du
+        px_, py_ = u - half - iu - .5, (v - iv - .5) * asp; q = (iv.astype(int) % rows_, iu.astype(int) % cols)
+        t = lean_[q] + .20 * (1 - 2 * (iv % 2)); a_, b_ = px_ * np.cos(t) - py_ * np.sin(t), px_ * np.sin(t) + py_ * np.cos(t)
+        b_ = b_ + .30 * a_ * a_                                        # a loop arches over the one below
+        d2 = (a_ / (.61 * size_[q])) ** 2 + (b_ / (.445 * size_[q])) ** 2
+        z = np.sqrt(np.clip(1 - d2, 0, 1)) - .10 * py_
+        on = (z > h) & (d2 < 1); h = np.where(on, z, h)
+        ply = np.where(on, np.sin(2 * np.pi * (a_ * 3.1 + b_ * 3.4 * (1 - 2 * (iv % 2)))), ply); sid = np.where(on, hue_[q], sid)
+H_ = np.clip(h, -.35, 1.05)
+fuzz = noise(m, .9, .9, 52); hair = np.clip(noise(m, 8, .7, 56) - 1.9, 0, 1) + np.clip(noise(m, .7, 8, 57) - 1.9, 0, 1)
+c = .46 + .38 * np.clip(H_, 0, 1) ** .7 + .055 * ply * np.clip(H_, 0, 1) + .035 * fuzz + .018 * sid + .07 * hair + .32 * np.minimum(H_, 0)
+save('knit', np.repeat(c[..., None], 3, -1), H_ * 9.5 + 1.3 * ply * np.clip(H_, 0, 1) + .5 * fuzz + .9 * hair, .95 - .04 * np.clip(H_, 0, 1), .52, 74, 76)
 
 # --- hand-knotted pile: rows of cut tufts, each leaning its own way
 N = 168

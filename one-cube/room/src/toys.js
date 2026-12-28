@@ -100,13 +100,13 @@ export function makeToys({ canvas, room, live, liveMat, art, meta, S, T }) {
   lamp('bed', 'Globe lamps', [bulb && grow(bulb, .07, .09, .07)]); lamp('floor', 'Reading lamp', [floor && { min: [mid(floor)[0] - .22, mid(floor)[1] - .85, mid(floor)[2] - .22], max: [mid(floor)[0] + .22, mid(floor)[1] + .2, mid(floor)[2] + .22] }])
   lamp('ceiling', 'Ceiling spots', spot.length ? spot.map(b => grow(b, .05, .05, .05)) : [hang && about(hang, .2, .22, .2)])
   lamp('strip', 'Shelf lights', live.ledStrip ? parts('ledStrip').map(b => grow(b, .01, .035, .05)) : [lampAt('strip') && about(lampAt('strip'), .6, .07, .12)])
-  { const h = tag('ledHalo'), t = h && add('lamp:halo', { min: [h.min[0], Math.max(h.min[1], 1.2), h.min[2] - .02], max: [h.max[0], h.max[1], h.max[2] + .06] }, { title: 'Wall glow', label: () => S.on.halo && S.lamps > .5 ? 'Turn off' : 'Turn on', group: 'Lights', state: () => S.on.halo > .5 && S.lamps > .5, lamp: 'halo' }); if (t && !('halo' in S.on)) things.pop(); else if (t) { t.near = 'wall'; const c = mid(t); places.wall = square([c[0], c[1], t.max[2]], outward(c, ROOM), t.max[0] - t.min[0], 1.3) } }
+  { const h = tag('ledHalo'), t = h && add('lamp:halo', { min: [h.min[0], Math.max(h.min[1], 1.2), h.min[2] - .02], max: [h.max[0], h.max[1], h.max[2] + .06] }, { title: 'Wall glow', label: () => S.on.halo && S.lamps > .5 ? 'Turn off' : 'Turn on', group: 'Lights', state: () => S.on.halo > .5 && S.lamps > .5, lamp: 'halo' }); if (t && !('halo' in S.on)) things.pop(); else if (t) { t.near = 'wall'; const c = mid(t); places.wall = square([c[0], c[1], t.max[2]], outward(c, ROOM), t.max[0] - t.min[0], 1.3, 3.2) } }
   const sw = tag('mvSwitch'), disc = tag('mvPlatter'), lens = tag('mvLens'), red = tag('rec'), knob = tag('mvKnob'), pot = solid('plant'), cardBox = tag('card'), time = tag('timer'), tray = tag('mvDrawer'), dial = tag('clock')
   add('switch', sw && grow(sw, .05), { title: 'Light switch', label: () => S.lamps > .5 ? 'All lights off' : 'All lights on', group: 'Lights', state: () => S.lamps > .5 })
   add('record', disc && about([mid(disc)[0] + .03, mid(disc)[1] - .01, mid(disc)[2]], .22, .09, .17), { title: 'Record player', label: () => s.play ? 'Stop' : 'Play', state: () => s.play, near: 'record' })
   add('arcade', solid('arcade'), { title: 'Arcade cabinet', label: 'Play Claim', place: 'arcade' }, ['arcadePanel'])
   add('cards', cardBox && grow(cardBox, .09, .05, .11), { title: 'Deck of cards', label: 'Turn one over', place: 'cards' })
-  add('timer', time && grow(time, .03), { title: 'Solve timer', label: () => s.timer.on ? 'Stop' : 'Start', state: () => s.timer.on, place: 'timer' })
+  add('timer', time && grow(time, .03), { title: 'Solve timer', label: () => s.timer.on ? 'Stop' : 'Start', state: () => s.timer.on, place: 'timer', near: time && 'timer' })
   add('drawer', tray && grow(tray, .02), { title: 'Bedside drawer', label: () => s.wantDrawer ? 'Close' : 'Open', state: () => !!s.wantDrawer })
   if (lens || red) { const l = [lens, red].filter(Boolean), b = { min: [0, 1, 2].map(i => Math.min(...l.map(q => q.min[i]))), max: [0, 1, 2].map(i => Math.max(...l.map(q => q.max[i]))) }; add('camera', about(mid(b), .14, .15, .14), { title: 'Instant camera', label: 'Take a photo' }) }
   add('clock', dial && grow(dial, .035), { title: 'Desk clock', label: () => s.h12 ? 'Show 24 hours' : 'Show 12 hours' })
@@ -117,7 +117,7 @@ export function makeToys({ canvas, room, live, liveMat, art, meta, S, T }) {
   { const b = solid('bed'); add('sit:bed', b && { min: [b.min[0], .2, b.min[2]], max: [b.max[0], b.max[1] + .12, b.max[2]] }, { title: 'Bed', label: 'Lie down', group: 'Rest', place: 'bed' }, ['bedHead']) }
   // Close-ups
   if (live.arcade) { const c = mid(tag('arcade')); places.arcade = { ...square(c, [0, .30, -.954], .50, .56, .74) } }
-  if (time) { const o = outward(mid(time), ROOM); places.timer = square(mid(time), [o[0], .36, o[2]], .34, .16) }
+  if (time) { const o = outward(mid(time), ROOM); places.timer = square(mid(time), [o[0], 1.05, o[2]], .30, .20) }
   if (cardBox) { const c = mid(cardBox), o = outward(c, ROOM); places.cards = square([c[0], c[1], c[2]], [o[0] * .5, .84, o[2] * .5], .34, .28) }
   if (live.art) { const b = tag('art'); places.frame = square(mid(b), outward(mid(b), ROOM), b.max[0] - b.min[0] + .08, b.max[1] - b.min[1] + .08) }
 
@@ -135,7 +135,7 @@ export function makeToys({ canvas, room, live, liveMat, art, meta, S, T }) {
   }
   things.push(...play.things)
   // Small things worth a close look get a second option
-  for (const [n, o] of [['record', { least: .34, tilt: .7 }], ['cradle', {}], ['alarm', {}], ['hat', { least: .3 }], ['teddy', {}], ['lava', {}], ['drawer', { least: .4, tilt: 1.1 }], ['camera', {}], ['fan', {}]]) { const t = things.find(t => t.name === n), p = t && closeUp(t, solids, o); if (p) { places[n] = p; t.near = n } }
+  for (const [n, o] of [['record', { least: .34, tilt: .7, turn: .4 }], ['cradle', {}], ['alarm', {}], ['hat', { least: .3 }], ['teddy', { tilt: .7, turn: -.9 }], ['lava', {}], ['drawer', { least: .4, tilt: 1.1 }], ['camera', {}], ['fan', {}], ['deskDrawer', { least: .42, tilt: 1.0 }], ['bin', { least: .42, tilt: .62 }], ['basket', { least: .34, tilt: .95 }], ['lp', { least: .42, tilt: .3, turn: .6 }]]) { const t = things.find(t => t.name === n), p = t && closeUp(t.span ? { min: t.span.min, max: t.span.max } : t, solids, o); if (p) { places[n] = p; t.near = n } }
   for (const k in play.act) act[k] = (now, c) => play.act[k](c)
   // How far the arm has to turn for its needle to stand a given way from the middle of the record
   const armTo = (() => {

@@ -37,7 +37,8 @@ def add(kind, name, loc, energy, colour, **k):
 LAMPS = ('desk', 'bed', 'ceiling', 'floor', 'strip', 'halo')
 # How a camera set for this room sees 2400 K tape, 2700 K globes and bulbs, and spots
 LED, GLOBE, BULB, SPOT = (1, .50, .17), (1, .66, .36), (1, .62, .32), (1, .70, .42)
-TAPE, HALO, PIC = 10, 11, (.14, 1.943, 2.044)   # watts per metre, watts per metre, the bulb of the picture light
+GLOW_LED = (1, .43, .11)   # the tape round the concrete is a deeper amber than the shelves'
+TAPE, HALO, PIC = 13, 30, (.14, 1.943, 2.044)   # watts per metre, watts per metre, the bulb of the picture light
 
 
 def line(name, p, q, n, watts, colour):
@@ -77,29 +78,29 @@ def setup(day=1, lamps=LAMPS, crt=1, arcade=1, sky=None, shut=0):
         q.rotation_euler = (0, -math.pi / 2, 0)
     if 'desk' in lamps:
         # A spot from the shade of the arm lamp
-        a = add('SPOT', 'deskLamp', getattr(lib, 'lampHead', Vector((-1.80, 1.76, 1.16))), 55, BULB, spot_size=math.radians(118), spot_blend=.55, shadow_soft_size=.025)
+        a = add('SPOT', 'deskLamp', getattr(lib, 'lampHead', Vector((-1.80, 1.76, 1.16))), 70, BULB, spot_size=math.radians(118), spot_blend=.55, shadow_soft_size=.025)
         a.rotation_euler = getattr(lib, 'lampAim', (0, 0, 0))
     if 'bed' in lamps:
         for x, y, z, r in lib.globes:
-            add('POINT', 'globe', (x, y, z), 13, GLOBE, shadow_soft_size=r)
+            add('POINT', 'globe', (x, y, z), 17, GLOBE, shadow_soft_size=r)
     if 'ceiling' in lamps:
         # Each spot is a tight beam inside a wide faint one, as the lens of a real one gives
         for at, d in lib.spots:
             d = Vector(d).normalized()
-            for deg, watts in ((44, 60), (110, 24)):
+            for deg, watts in ((44, 110), (110, 44)):
                 o = add('SPOT', 'spot', Vector(at) + d * .012, watts, SPOT, spot_size=math.radians(deg), spot_blend=1, shadow_soft_size=.018)
                 o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = d.to_track_quat('-Z', 'Y')
-        add('AREA', 'picLight', PIC, 8, SPOT, shape='RECTANGLE', size=.27, size_y=.012).rotation_euler = (math.radians(28), 0, 0)
+        add('AREA', 'picLight', PIC, 10, SPOT, shape='RECTANGLE', size=.27, size_y=.012).rotation_euler = (math.radians(28), 0, 0)
     if 'floor' in lamps:
-        add('POINT', 'floorLamp', getattr(lib, 'floorLamp', Vector((-2.23, -1.78, 1.43))), 30, BULB, shadow_soft_size=.032)
+        add('POINT', 'floorLamp', getattr(lib, 'floorLamp', Vector((-2.23, -1.78, 1.43))), 42, BULB, shadow_soft_size=.032)
     if 'strip' in lamps:
         for q in lib.strips:
             line('strip', *q, TAPE, LED)
     if 'halo' in lamps:
         for q in lib.halo:
-            line('halo', *q, HALO, LED)
+            line('halo', *q, HALO, GLOW_LED)
     # What glows is seen and mirrored; the light itself comes from the lamps above, which it must not block
-    for tag, k, w, c in (('globe', 'bed', 5, GLOBE), ('bulbPic', 'ceiling', 30, SPOT), ('spotGlow', 'ceiling', 30, SPOT), ('bulbFloor', 'floor', 30, BULB), ('ledStrip', 'strip', 12, LED), ('ledHalo', 'halo', 12, LED)):
+    for tag, k, w, c in (('globe', 'bed', 5, GLOBE), ('bulbPic', 'ceiling', 30, SPOT), ('spotGlow', 'ceiling', 30, SPOT), ('bulbFloor', 'floor', 30, BULB), ('ledStrip', 'strip', 12, LED), ('ledHalo', 'halo', 12, GLOW_LED)):
         swap(tag, emit('e' + tag, c, w * (k in lamps)))
     for o in bpy.data.objects:
         if o.get('live') in GLOW:
@@ -189,6 +190,18 @@ CAMS = {
     'loft': ((.02, -1.30, 1.42), (1.62, 1.40, .72), 54),
     'bedCorner': ((.42, -.62, .78), (1.22, .55, .30), 44),
     'readNook': ((-.35, -.35, 1.30), (-1.95, -1.25, .55), 54),
+    'surfWindow': ((-.55, -.25, 1.55), (-2.6, 1.15, 1.50), 56),
+    'surfFloor': ((1.6, -1.75, 1.60), (-.9, .55, .0), 54),
+    'surfHalo': ((-.55, -.10, 1.55), (.95, 2.1, 1.85), 46),
+    'surfBed': ((-1.35, -1.55, 1.62), (1.15, 1.15, 1.02), 52),
+    'surfRail': ((.55, -.55, 1.45), (2.3, .75, 2.10), 60),
+    'liveBed': ((-.98, -1.24, 1.38), (.92, 2.1, 1.38), 57),
+    'liveBedIn': ((-.98, -1.24, 1.38), (1.68, 1.02, .50), 32),
+    'hooksAll': ((-.35, -.75, 1.30), (-.60, -2.05, 1.22), 58),
+    'football': ((.95, -.95, .62), (.735, -1.575, .09), 26),
+    'throwNear': ((.55, -.62, 1.25), (1.45, .30, .52), 44),
+    'duvetNear': ((.72, .55, 1.25), (1.80, 1.10, .60), 50),
+    'shelfFloor': ((.10, -.62, .95), (-.40, -1.95, .35), 60),
 }
 
 
@@ -200,13 +213,16 @@ def film(a, exposure=None):
     import numpy as np
     lum = np.array([.2126, .7152, .0722])
     if exposure is None:
-        exposure = np.clip((.21 / 2 ** np.log2(np.maximum(a @ lum, 1e-4)).mean()) ** .62, .62, 3.2)
+        exposure = np.clip((.26 / 2 ** np.log2(np.maximum(a @ lum, 1e-4)).mean()) ** .62, .62, 2.9)
     m1 = np.array([[.842479062253094, .0784335999999992, .0792237451477643], [.0423282422610123, .878468636469772, .0791661274605434], [.0423756549057051, .0784336, .879142973793104]])
     m2 = np.array([[1.19687900512017, -.0980208811401368, -.0990297440797205], [-.0528968517574562, 1.15190312990417, -.0989611768448433], [-.0529716355144438, -.0980434501171241, 1.15107367264116]])
     x = np.clip((np.log2(np.maximum(a * np.array(WHITE) * exposure @ m1.T, 1e-10)) + 12.47393) / 16.5, 0, 1)
-    x = np.maximum(15.5 * x ** 6 - 40.14 * x ** 5 + 31.96 * x ** 4 - 6.868 * x ** 3 + .4298 * x ** 2 + .1191 * x - .00232, 0) ** 1.40
+    x = np.maximum(15.5 * x ** 6 - 40.14 * x ** 5 + 31.96 * x ** 4 - 6.868 * x ** 3 + .4298 * x ** 2 + .1191 * x - .00232, 0) ** 1.46
     m = (x @ lum)[..., None]
-    return np.clip((m + (x - m) * 1.26) @ m2.T, 0, 1)
+    o = np.clip((m + (x - m) * 1.27) @ m2.T, 0, 1); y = (o @ lum)[..., None]
+    h = np.maximum(a * np.array(WHITE), 0); h = (h / np.maximum(h.max(-1, keepdims=True), 1e-9)) ** (1 / 2.2); h *= y / np.maximum((h @ lum)[..., None], 1e-6)
+    h = y + (h - y) * np.clip((1 - y) / np.maximum(h.max(-1, keepdims=True) - y, 1e-6), 0, 1)
+    return o + (h - o) * .38
 
 
 def render(name, path, spp=48, w=960, h=540, exposure=None):

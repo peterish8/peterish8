@@ -2,8 +2,8 @@
  "note": "centre and facing are three.js axes in metres. rect is the picture's place in atlas.webp, in pixels: x, y, w, h. The model points at these places, so leave them alone when you swap a picture.",
  "atlas": {
   "file": "atlas.webp",
-  "size": [2048, 1944],
-  "made": "d64fba4ef70c65f5"
+  "size": [2048, 2048],
+  "made": "11bf1e75e968efd4"
  },
  "pieces": [
   {
@@ -356,6 +356,54 @@
    "link": null,
    "linkLabel": null,
    "rect": [1146, 1802, 136, 136]
+  },
+  {
+   "id": "steps",
+   "title": "Quarter Turn",
+   "kind": "poster",
+   "file": "steps.webp",
+   "frame": "black",
+   "size": [0.27, 0.2],
+   "centre": [2.445, 1.096, -1.33],
+   "facing": [-1, 0, 0],
+   "alt": "A small print of one square caught at three moments of a turn.",
+   "link": null,
+   "linkLabel": null,
+   "rect": [1712, 1800, 320, 236],
+   "lean": true,
+   "ledge": true
+  },
+  {
+   "id": "rooms",
+   "title": "Room in a Room",
+   "kind": "poster",
+   "file": "rooms.webp",
+   "frame": "walnut",
+   "size": [0.24, 0.24],
+   "centre": [2.445, 1.116, -0.4],
+   "facing": [-1, 0, 0],
+   "alt": "A small print of rounded squares set inside each other, each turned a little further.",
+   "link": null,
+   "linkLabel": null,
+   "rect": [1290, 1800, 236, 236],
+   "lean": true,
+   "ledge": true
+  },
+  {
+   "id": "lamp",
+   "title": "Late Light",
+   "kind": "poster",
+   "file": "lamp.webp",
+   "frame": "cream",
+   "size": [0.18, 0.25],
+   "centre": [2.445, 1.121, -0.145],
+   "facing": [-1, 0, 0],
+   "alt": "A small print of an arm lamp lighting two books at night, with a thin moon in the window.",
+   "link": null,
+   "linkLabel": null,
+   "rect": [1534, 1800, 170, 236],
+   "lean": true,
+   "ledge": true
   }
  ]
 }

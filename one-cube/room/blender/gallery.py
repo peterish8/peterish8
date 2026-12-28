@@ -1,4 +1,4 @@
-"""The poster wall: frames, boards, records and two shelves on the right wall, x = 2.5.
+"""The poster wall: frames, boards, records, two shelves and a picture ledge on the right wall, x = 2.5.
 What hangs where, and which part of the sheet each picture shows, is in room/gallery/gallery.json. The page draws the
 picture faces itself (bake 'N', live 'gallery'); everything here is what holds them."""
 import json, math, os, random, shutil
@@ -204,6 +204,21 @@ def build(solid):
             board(p, w, h, M, '#2a2829' if p['id'] == 'stadium' else '#e9dfcd')
         else:
             framed(p, w, h, M @ Matrix.Rotation(math.radians(r.uniform(.05, .30)), 4, 'X'), i)
+    # One long picture ledge under it all, over the length of the bed: three prints lean on it, with a cube and a few books between them
+    z0 = 1.0; ya, yb = 1.50, -.40; L = ya - yb; ym = (ya + yb) / 2; d = .112
+    bar('gLedge', (d, L, .020), (X - d / 2 - .001, ym, z0 - .010), 'walnut', .06, .0016, 2, bake='V', grain='y')
+    bar('gLedge', (.012, L, .034), (X - d - .0068, ym, z0 - .003), 'walnut', .06, .0014, 2, bake='V', grain='y')
+    for i, p in enumerate(q for q in J['pieces'] if q.get('ledge')):
+        # The back of its lower edge stands on the board, its upper edge touches the wall
+        w, h = p['size']; a = math.radians((9, 7.5, 8)[i])
+        framed(p, w, h, Matrix.Translation((X - .002 - h * math.sin(a), -p['centre'][2], z0 + .0004)) @ TURN @ Matrix.Rotation(math.radians((.8, -1.0, .6)[i]), 4, 'Z') @ Matrix.Rotation(-a, 4, 'X') @ Matrix.Translation((0, .003, h / 2)), 80 + i)
+    room.speedcube(X - .058, 1.105, z0 + .0287, .057, .38, [(i // 9 + 1) % 6 for i in range(54)], 'cubeLedge')
+    room.stack(X - .058, .80, z0 + .0002, 3, 12, math.pi / 2, 'V', .094, .172)
+    q = random.Random(9); y = -.075
+    for i, k in enumerate((7, 0, 6, 11)):
+        t = (.024, .031, .019, .027)[i]; tilt = 0 if i < 3 else -.13; y -= .012 * (i == 3)
+        room.book(t, (.192, .178, .205, .184)[i], .098, k, Matrix.Translation((X - .060 - q.uniform(0, .004), y - t / 2, z0 + .0004 + .5 * t * abs(math.sin(tilt)))) @ Matrix.Rotation(-math.pi / 2, 4, 'Z') @ Matrix.Rotation(tilt, 4, 'Y'), 'V'); y -= t + .0012
+    box('gBlock', (.048, .048, .048), (X - .060, -.292, z0 + .0242), 'walnut', .003, 2, (0, 0, .30), bake='V', tint='#c8b8a6'); box('gBlock', (.034, .034, .034), (X - .058, -.290, z0 + .0654), 'satin', .003, 2, (0, 0, -.25), bake='V', tint='#c8551f')
     # Black shelf, high: a print leaning, a cube beside it
     z1 = 2.425 - .319; y1 = 1.62 - 1.045 - .17
     shelf(y1, z1, .34, 'black', '#1d1c1c')

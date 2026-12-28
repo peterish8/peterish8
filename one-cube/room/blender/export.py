@@ -116,6 +116,11 @@ def tidy_(work, k, st, n, veil):
     L = np.load(f'{work}/lm_{k}_{st}.npy').astype(np.float32)
     pos, nrm, mask = np.load(f'{work}/pos_{k}{n}.npy'), np.load(f'{work}/nrm_{k}{n}.npy').astype(np.float32), np.load(f'{work}/mask_{k}{n}.npy')
     L[~np.isfinite(L)] = 0
+    # A single texel many times brighter than all but two of its neighbours is a stray path, not light: the denoiser would melt
+    # it into a glowing spot. Ordinary grain must stay as it is, or the denoiser takes what is left of it for a pattern. Thin lines of sun between the slats are real, so the blinds-down picture is left alone
+    if st != 'b':
+        y = L @ LUM; near = np.stack([np.where(shift(mask, dy, dx) & ((shift(nrm, dy, dx) * nrm).sum(-1) > .8), shift(y, dy, dx), 0) for dy, dx in AROUND]); near.partition(5, axis=0)
+        cap = near[5] * 10 + .03; L *= np.where(mask & (y > cap), cap / np.maximum(y, 1e-9), 1)[..., None]
     # The outermost texel of each face is sampled right on an edge, often from inside the neighbour. Take the next one in
     ring = np.zeros_like(mask)
     for dy, dx in AROUND:

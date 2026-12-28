@@ -15,11 +15,17 @@ X, Y, Z = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
 f = -.185                      # front of the monitor, in its own space
 
 
-def carved(name, bm, cuts, mat, M, seed=0, amount=1.0, bake='B', axis=(0, 1, 0), at=(0, 0, 0), depth=.01, tint=None, hide=None, **k):
+def carved(name, bm, cuts, mat, M, seed=0, amount=1.0, bake='B', axis=(0, 1, 0), at=(0, 0, 0), depth=.01, tint=None, hide=None, grid=0, **k):
     """hide(centre, normal) picks faces nobody can see, which would only waste light map."""
     body, inner = carve(bm, cuts)
     if hide:
         bmesh.ops.delete(body, geom=[q for q in body.faces if hide(q.calc_center_median(), q.normal)], context='FACES')
+    if grid:        # small enough to hold its light per corner: slivers of a big face with holes would smear it
+        for ax in (0, 2):
+            lo, hi = min(v.co[ax] for v in body.verts), max(v.co[ax] for v in body.verts); m = max(1, round((hi - lo) / grid)); n = Vector((ax == 0, 0, ax == 2))
+            for i in range(1, m):
+                bmesh.ops.bisect_plane(body, geom=body.verts[:] + body.edges[:] + body.faces[:], plane_co=n * (lo + (hi - lo) * i / m), plane_no=n, dist=1e-5)
+        body.normal_update()
     o = make(name, body, mat, parent=M, bake=bake, recalc=False, **k)
     if tint is None:
         tone(o, aged(seed, amount=amount))
@@ -59,7 +65,7 @@ def case(M):
     face = skin(along_y([(dy + .118, .1462, .0378, .0012, z, x), (dy + .0012, .1462, .0378, .0012, z, x), (dy, .1440, .0356, .0010, z, x)], 2))
     sx, sz = x - .004, z + .0050
     carved('driveA', face, [front(sx, dy, sz, .0956, .0052, 0, .108, .0008), front(sx, dy, sz - .0010, .0300, .0118, .0035, .0038, .0014, 3), front(sx + .0330, dy, sz - .0135, .0195, .0082, .001, .006, .0006), front(sx - .0370, dy, sz - .0135, .0066, .0030, 0, .002, .0003)],
-           'abs', M, 5, .5, 'B', at=(0, dy, 0), depth=.012, hide=lambda c, n: c.y > dy + .004, smooth=30)
+           'abs', M, 5, .5, 'V', grid=.012, at=(0, dy, 0), depth=.012, hide=lambda c, n: c.y > dy + .004, smooth=30)
     make('driveButton', cube(.0176, .0080, .0064, .0010, 2, (sx + .0330, dy + .0020, sz - .0135)), 'absGrey', parent=M, bake='V', tint='#e8e0d0')
     make('driveLed', cube(.0058, .0020, .0024, .0005, 1, (sx - .0370, dy + .0012, sz - .0135)), 'gloss', parent=M, bake='V', tint='#c8872c')
     disk(M @ Matrix.Translation((sx, dy + .0020, sz)), '#e0a33a', 'disk0', live='mvDisk')
@@ -69,7 +75,7 @@ def case(M):
     x, z = bay[1]
     face = skin(along_y([(dy + .030, .1462, .0378, .0012, z, x), (dy + .0012, .1462, .0378, .0012, z, x), (dy, .1440, .0356, .0010, z, x)], 2))
     carved('driveB', face, [front(x, dy, z + .0030, .1340, .0040, 0, .020, .0012), front(x, dy, z + .0030, .0330, .0150, .004, .006, .0014, 3), front(x - .0610, dy, z - .0120, .0070, .0030, 0, .002, .0003)] + [slab((.040, .0012, .0008), (x + .046, dy, z - .0095 - i * .0022)) for i in range(4)],
-           'absDark', M, tint='#ffffff', at=(0, dy, 0), depth=.012, hide=lambda c, n: c.y > dy + .004, smooth=30)
+           'absDark', M, bake='V', grid=.012, tint='#ffffff', at=(0, dy, 0), depth=.012, hide=lambda c, n: c.y > dy + .004, smooth=30)
     make('driveBLed', cube(.0060, .0020, .0024, .0005, 1, (x - .0610, dy + .0012, z - .0120)), 'gloss', parent=M, bake='V', tint='#8d1f16')
     make('driveLever', skin([[Vector((x - .004 + p[0], dy - .0045 - .0016 * (abs(p[1]) > .5e-2), z + .0030 + p[1])) for p in rrect(.0125 - 2 * g, .0215 - 2 * g, .0022, 3)] for g in (0,)] + [[Vector((x - .004 + p[0], dy + .004, z + .0030 + p[1])) for p in rrect(.0125, .0215, .0022, 3)]]), 'absGrey', parent=M, bake='V', tint='#6f6a62', smooth=30)
     # Mains switch on the right cheek, seen from the chair's right

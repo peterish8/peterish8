@@ -1,12 +1,15 @@
 """Bedding, simulated once and stored in bedding.npz, which room.py reads. Run again only when the bed changes size.
 
-  python bed_sim.py [panels|pillows|cream|dark|lip|front|cushions|throw|seat ...]     redo some pieces, or all of them
+  python bed_sim.py [panels|pillows|cream|dark|front|cushions|throw|seat ...]     redo some pieces, or all of them
 
-Every piece is real cloth: the headboard's panels, the pillows, the duvets and the floor cushion are sewn from two layers
-(or held at their seams) and blown up from inside, so seams pucker and folds find their own place.
+Every piece is real cloth, let go by the solver in drape.c: the pillows, the duvets and the floor cushion are sewn from two
+layers and filled, and the headboard's panels are held at their seams, so seams pucker and folds find their own place.
 """
 import bpy, bmesh, numpy as np, math, os, sys, time, random
 from mathutils import Vector, Matrix, Euler, noise
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from drape import drape, box
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.environ.get('BED_OUT', HERE + '/bedding.npz')
@@ -14,8 +17,216 @@ X0, X1, YF, YH = .98, 2.42, .0, 2.04            # the platform: sides, foot, bac
 ZD, Z = .295, .50                               # top of the platform's deck, top of the mattress
 MX0, MX1, MY0, MY1 = 1.075, 2.365, .105, 1.900  # the mattress
 YB, ZB = 1.975, 1.10                            # the headboard's backing board: its front face, its top
-CX = (MX0 + MX1) / 2
 
+
+def bag(nx, ny, place, stitched=lambda i, j: False, edge=True):
+    """Two layers of cloth sewn together round the edge and wherever `stitched` says. Returns verts, quads, side, uv index."""
+    idx, V, S, G = {}, [], [], []
+    for s in (0, 1):
+        for j in range(ny + 1):
+            for i in range(nx + 1):
+                sewn = i in (0, nx) or j in (0, ny) or stitched(i, j)
+                if s and sewn:
+                    idx[s, i, j] = idx[0, i, j]; continue
+                idx[s, i, j] = len(V); V.append(place(i / nx, j / ny, 0 if sewn else (1 if s == 0 else -1))); G.append((i, j)); S.append(s)
+    F, FS, FU = [], [], []
+    for s in (0, 1):
+        for j in range(ny):
+            for i in range(nx):
+                c = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+                if s:
+                    c = c[::-1]
+                F.append([idx[s, a, b] for a, b in c]); FS.append(s); FU.append(c)
+    G = np.array([(s_, *g) for s_, g in zip(S, G)])
+    return np.array(V, float), np.array(F), np.array(FS), np.array(FU, float), G
+
+
+def sheet(nx, ny, place):
+    V = np.array([place(i / nx, j / ny) for j in range(ny + 1) for i in range(nx + 1)])
+    F = np.array([(j * (nx + 1) + i, j * (nx + 1) + i + 1, (j + 1) * (nx + 1) + i + 1, (j + 1) * (nx + 1) + i) for j in range(ny) for i in range(nx)])
+    U = np.array([((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)) for j in range(ny) for i in range(nx)], float)
+    return V, F, U
+
+
+def settle(v, F, rounds=14, limit=.0042):
+    """Let go of knots: where the solver has crushed cloth into creases sharper than cloth can hold, relax it. The rest stays."""
+    e = np.unique(np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 3]], F[:, [3, 0]]]), 1), axis=0); n = np.bincount(e.ravel(), minlength=len(v))[:, None]
+    def mean(a):
+        q = np.zeros_like(a); np.add.at(q, e[:, 0], a[e[:, 1]]); np.add.at(q, e[:, 1], a[e[:, 0]]); return q / np.maximum(n, 1)
+    v = v.copy()
+    for _ in range(rounds):
+        d = mean(v) - v; k = np.linalg.norm(d, axis=1, keepdims=True); w = mean(mean(np.clip((k - limit) / limit, 0, 1))); w[n[:, 0] < 4] *= .25; v += d * w * .8
+    return v
+
+
+def keep(D, name, v, F, U, S=None):
+    D[name + '_v'], D[name + '_f'], D[name + '_u'] = v, F, U
+    if S is not None:
+        D[name + '_s'] = S
+    print(name, len(F), v.min(0).round(3), v.max(0).round(3), flush=True)
+
+
+# ---------------------------------------------------------------- the headboard
+
+COLS, ROWS = 3, ((.300, .690), (.690, ZB))
+PANEL = [(30, 16), (40, 36)]                    # cells across and up, lower and upper row
+
+
+def panels(D):
+    """Upholstery held at its seams, with more cloth than the frame needs: it bellies out and puckers where it is sewn."""
+    w = (X1 - X0) / COLS
+    for r, (z0, z1) in enumerate(ROWS):
+        nx, ny = PANEL[r]
+        for c in range(COLS):
+            x0 = X0 + c * w; q = random.Random(c * 7 + r); ph = [q.uniform(0, 6.28) for _ in range(6)]
+            def place(u, v):
+                e = min(u * w, (1 - u) * w, v * (z1 - z0), (1 - v) * (z1 - z0))
+                y = YB - .006 - .062 * min(1, e / .075) ** .55 - (.004 * math.sin(u * 17 + 5 * v + ph[0]) + .003 * math.sin(v * 23 - 7 * u + ph[1])) * min(1, e * 30)
+                return Vector((x0 + u * w, y, z0 + v * (z1 - z0)))
+            V, F, U = sheet(nx, ny, place); V = np.array([list(p) for p in V]); k = np.array([w / nx, (z1 - z0) / ny]); j, i = np.divmod(np.arange(len(V)), nx + 1); uv = np.stack([i, j], 1) * k
+            still = (i == 0) | (i == nx) | (j == 0) | (j == ny); n = np.cross(V[F[0, 2]] - V[F[0, 0]], V[F[0, 3]] - V[F[0, 1]])
+            v = drape(V, F, lambda a, b: np.hypot(*(uv[a] - uv[b]).T) * 1.085, [box(X0 - .2, X1 + .2, YB, YB + .2, 0, 1.4, 0)], still=still, press=26, gravity=9.8, thick=.002, bend=6e-6, stretch=4e-7, seconds=1.2, calm=.6, quads=F if n[1] < 0 else F[:, ::-1])
+            keep(D, f'panel{r}{c}', v, F, U * k)
+
+
+# ---------------------------------------------------------------- pillows and cushions
+
+PIL = (44, 34)
+
+
+def pillow(D, name, at, size, rot, seed, on=(), fat=.17, n=PIL, wedge=None, **k):
+    """One stuffed bag, let go where it is told."""
+    M = Matrix.Translation(at) @ Euler(rot, 'XYZ').to_matrix().to_4x4(); w, h = size; r = random.Random(seed); ph = [r.uniform(0, 6.28) for _ in range(4)]
+    B = bag(*n, lambda u, v, s: M @ Vector(((u - .5) * w * .97, (v - .5) * h * .97, s * .024 + .004 * math.sin(u * 13 + ph[0]) * math.sin(v * 11 + ph[1]) + .003 * math.sin(u * 7 - v * 16 + ph[2]))))
+    T = onto(D, on); T = [] if T is None else [T]
+    if wedge:      # a slope stands in for the filling that lets a pillow hold itself up: foot (y, z), depth, height
+        y, z, d, g = wedge; q = Matrix.Translation((at[0], y, 0)) @ Matrix.Rotation(rot[2], 4, 'Z'); a, b, c, d = (list(q @ Vector(p)) for p in ((-w * .55, 0, z), (w * .55, 0, z), (w * .55, d, z + g), (-w * .55, d, z + g))); T.append(np.array([(a, b, c), (a, c, d)], float))
+    a = dict(press=34, tight=1.015, rub=1.5, bend=6e-6, stretch=4e-7, seconds=1.6, calm=.6, thick=.004, own=.012); a.update(k)
+    full = lambda u, v: fat * (1 + .10 * math.sin(u * 5 + ph[0]) * math.sin(v * 4 + ph[1]))
+    stuffed(D, name, *B, size, n, full, on=np.concatenate(T) if T else None, soft=min(size) * .42, **a)
+
+
+def pillows(D):
+    k = dict(wedge=(YB - .33, Z, .27, .34), tight=1.03, gravity=5, air=14, rub=5, seconds=1.1)
+    pillow(D, 'pillowA', (MX0 + .325, YB - .245, Z + .24), (.66, .45), (.95, 0, .05), 1, fat=.19, **k)
+    pillow(D, 'pillowB', (MX1 - .315, YB - .235, Z + .24), (.66, .45), (1.0, .03, -.04), 5, fat=.19, **k)
+
+
+def pillow_c(D):
+    """The cream one has slid down in front, over the folded cover."""
+    pillow(D, 'pillowC', (MX1 - .37, 1.36, Z + .30), (.62, .42), (.78, .03, -.10), 8, ('dark',), fat=.17, rub=3, wedge=(1.36, Z + .06, .24, .22))
+
+
+def cushions(D):
+    k = dict(n=(32, 32), rub=5, gravity=5, air=16, seconds=.9)       # stopped as they come to lean, before they can slide
+    pillow(D, 'cushion', (MX0 + .44, 1.37, Z + .285), (.44, .44), (1.08, .06, .14), 3, ('dark',), fat=.17, wedge=(1.37, Z + .055, .20, .40), **k)
+    pillow(D, 'patch', (MX1 - .60, 1.14, Z + .28), (.40, .40), (1.02, -.10, -.20), 6, ('dark',), fat=.16, wedge=(1.14, Z + .06, .20, .36), **k)
+
+
+# ---------------------------------------------------------------- the two duvets
+
+# Both are stuffed bags. The cloth is a little longer than the filling, so it lies in soft folds between plump places
+CREAM_, DARK_ = (1.89, 1.36), (2.04, 1.64)      # width across the bed, length along it
+NC, ND = (105, 76), (118, 95)
+
+
+BED = [box(MX0, MX1, MY0, MY1, Z - .24, Z, .045), box(X0, X1, YF - .012, YH, 0, .301, .008), box(X0 - .01, X1 + .01, YB - .055, YH, 0, ZB, .03), box(2.49, 3, -2, 3, -1, 3, 0), box(-3, 3, -3, 3, -1, 0, 0)]
+
+
+def onto(D, names, cell=.012):
+    """Triangles of finished pieces for the next one to lie on: only what can be seen from above, so nothing is caught between layers."""
+    r = []
+    for q in names:
+        v, f = D[q + '_v'], D[q + '_f']; r += [v[f[:, [0, 1, 2]]], v[f[:, [0, 2, 3]]]]
+    if not r:
+        return None
+    T = np.concatenate(r).astype(float); c = T.mean(1); g = np.floor(c[:, :2] / cell).astype(int); g -= g.min(0) - 1; top = np.full(g.max(0) + 2, -9.)
+    np.maximum.at(top, tuple(g.T), c[:, 2]); q = top.copy()
+    for i in (-1, 0, 1):
+        for j in (-1, 0, 1):
+            q = np.maximum(q, np.roll(top, (i, j), (0, 1)))
+    n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); n /= np.maximum(np.linalg.norm(n, axis=1), 1e-12)[:, None]
+    return T[(c[:, 2] > q[tuple(g.T)] - .010 - .02 * (1 - n[:, 2])) & (n[:, 2] > -.1)]
+
+
+def stuffed(D, name, V, F, S, U, G, size, n, fill, on=None, boxes=BED, soft=.10, press=14, tight=1.0, **k):
+    """Let a stuffed bag go. fill(u, v): how far apart its two sides may stand."""
+    nx, ny = n; w, h = size; c = np.array([w / nx, h / ny]); f = F[S == 0]; q = F[S == 1]
+    if ((V[f].mean((0, 1)) - V[q].mean((0, 1))) * np.cross(V[f[:, 2]] - V[f[:, 0]], V[f[:, 3]] - V[f[:, 1]]).sum(0)).sum() < 0:     # faces look outwards
+        F, U = F[:, ::-1], U[:, ::-1]
+    uv = G[:, 1:] * c; i, j = G[:, 1], G[:, 2]
+    e = np.minimum(np.minimum(i, nx - i) * c[0], np.minimum(j, ny - j) * c[1]); pat = np.stack([uv[:, 0], uv[:, 1], G[:, 0], e], 1)
+    rest = lambda a, b: np.hypot(*(uv[a] - uv[b]).T) * tight
+    top = {(a, b): q for q, (s, a, b) in enumerate(G) if not s}; pr = np.array([(top[a, b], q) for q, (s, a, b) in enumerate(G) if s]); q = pr[:, 0]
+    t = np.array([fill(a, b) for a, b in G[q, 1:] / np.array([nx, ny])]) * np.minimum(1, (e[q] / soft) * (2 - np.minimum(1, e[q] / soft))) ** .5
+    v = drape(V, F, rest, boxes, on, pairs=(pr, t * .0, np.maximum(t, .004)), pattern=pat, press=press, **k)
+    keep(D, name, settle(v, F), F, U * c, S)
+
+
+def folds(x, y, seed, runs):
+    """How far slept-under cloth stands off flat: long soft folds, sharper on top than below. runs: (angle, wavelength, height)."""
+    z = 0
+    for i, (a, l, h) in enumerate(runs):
+        t = (x * math.cos(a) + y * math.sin(a)) / l * math.pi + 1.5 * noise.noise(Vector((x * 1.9, y * 1.9, seed + i * 3))); z += h * (1 - 2 * abs(math.sin(t)) ** .8) * (.55 + .9 * noise.noise(Vector((x * 1.6 + 5, y * 1.6, seed + i * 5 + 1))))
+    return z
+
+
+def duvet(D, name, size, n, line, on=(), fill=.05, seed=1, runs=(), quilt=None, squeeze=.90, **k):
+    """A stuffed cover laid along a line (y, z) from its first edge to its last, a little crowded, and let go."""
+    w, h = size; nx, ny = n; L = np.array(line, float); d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(L, axis=0), axis=1))]
+    at = lambda t: np.array([np.interp(t * d[-1], d, L[:, 0]), np.interp(t * d[-1], d, L[:, 1])]); ph = seed * 1.7
+    def place(u, v, s):
+        p = at(v); t = at(min(1, v + .02)) - at(max(0, v - .02)); t /= np.linalg.norm(t); x = MX1 + .055 - u * w * squeeze
+        q = s * .012 + folds(x, v * d[-1], seed, runs)
+        return Vector((x + .025 * math.sin(6 * v + ph) * u, p[0] - t[1] * q + .05 * (u - .5) * (1 - v), p[1] + t[0] * q))
+    def f(u, v):
+        t = fill * (1 + .45 * noise.noise(Vector((u * 4.5, v * 4.5, seed + 3))))
+        if quilt:       # sewn through in a grid, so the down stands in soft boxes
+            e = min(abs((u * quilt[0] + .5) % 1 - .5) * w / quilt[0], abs((v * quilt[1] + .5) % 1 - .5) * h / quilt[1]); t = min(t, .002 + t * min(1, e / .13) ** .8)
+        return t
+    stuffed(D, name, *bag(nx, ny, place), size, n, f, onto(D, on), **k)
+
+
+def cream(D):
+    """The cream one is bunched over the lower half and bulges past the end of the mattress."""
+    z = Z + .11; duvet(D, 'cream', CREAM_, NC, [(YF + .005, z - .09), (.13, z), (1.02, z)], fill=.10, seed=2, runs=((1.05, .26, .055), (.45, .15, .020)), squeeze=.82, rub=2, press=8, bend=4e-6, seconds=1.8, calm=.6)
+
+
+def dark(D):
+    """The charcoal one has been thrown back: it lies across the bed and its head end is folded over, reverse side up."""
+    z = float(np.percentile(D['cream_v'][:, 2], 99)) + .06; r = .045; y1 = 1.36
+    fold = [(y1 + r * math.sin(a), z + r - r * math.cos(a)) for a in np.linspace(0, math.pi, 9)]
+    duvet(D, 'dark', DARK_, ND, [(.40, z)] + fold + [(y1 - .32, z + 2 * r + .01)], ('cream',), fill=.095, seed=5, runs=((1.15, .25, .066), (.15, .19, .034), (2.0, .11, .012)), quilt=(5, 4), squeeze=.80, rub=2.2, press=11, bend=3e-6, seconds=1.8, calm=.6)
+
+
+THROW, NT = (.88, 1.46), (60, 100)
+
+
+def throw(D):
+    """Heavy knit, thrown over the foot corner. It was gathered in the hand, so it lies in deep pleats and hangs past the deck."""
+    nx, ny = NT; w, h = THROW; tri = onto(D, ('cream', 'dark')); top = tri[..., 2].max(); M = Matrix.Translation((1.355, .36, top + .06)) @ Matrix.Rotation(-.86, 4, 'Z')
+    def place(u, v):
+        a = 5 * math.pi * u + .9 * math.sin(3.1 * v + .4) + 1.2 * noise.noise(Vector((u * 2, v * 2.4, 3))); q = .56 + .24 * v
+        return M @ Vector(((u - .5) * w * q + .02 * math.sin(2 * a), (v - .5) * h * .97, .060 * math.sin(a) * (1.1 - .4 * v) + .015 * math.sin(v * 15 - 4 * u)))
+    V, F, U = sheet(nx, ny, place); V = np.array([list(p) for p in V]); c = np.array([w / nx, h / ny]); j, i = np.divmod(np.arange(len(V)), nx + 1); uv = np.stack([i, j], 1) * c
+    v = drape(V, F, lambda a, b: np.hypot(*(uv[a] - uv[b]).T), BED, tri, pattern=np.concatenate([uv, np.zeros((len(uv), 1)), np.full((len(uv), 1), 9.)], 1), rub=1.3, own=.0145, ownrub=.6, thick=.008, bend=2.5e-6, shear=2e-5, seconds=1.8, calm=.6, air=3)
+    keep(D, 'throw', v, F, U * c)
+
+
+# ---------------------------------------------------------------- the cushion on the floor
+
+NS = 54; TUFT = (18, 36)
+
+
+def seat(D):
+    """A big tufted floor cushion: the two sides are tied together at four points."""
+    w = .78; ties = {(a, b) for a in TUFT for b in TUFT}; tie = lambda u, v: min(math.hypot(u * NS - a, v * NS - b) for a, b in ties)
+    def place(u, v, s):
+        e = min(u, 1 - u, v, 1 - v); return Vector(((u - .5) * w, (v - .5) * w, .10 + s * .055 * min(1, e / .12) ** .7 * min(1, .1 + tie(u, v) / 7) + .004 * noise.noise(Vector((u * 9, v * 9, 1)))))
+    stuffed(D, 'seat', *bag(NS, NS, place, lambda i, j: (i, j) in ties), (w, w), (NS, NS), lambda u, v: .17 * min(1, .1 + tie(u, v) / 9), boxes=BED[-1:], press=26, tight=1.03, bend=6e-6, own=.012, rub=1.2, seconds=1.4, calm=.6)
+
+
+# ---------------------------------------------------------------- for curtain_sim.py: Blender's own solver
 
 def mesh(name, v, f):
     me = bpy.data.meshes.new(name); me.from_pydata([tuple(map(float, p)) for p in v], [], [tuple(map(int, q)) for q in f]); me.update()
@@ -40,18 +251,7 @@ def solid(o, thick=.004, friction=20, inner=.05):
     return o
 
 
-def reset(head=True):
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    s = bpy.context.scene; s.frame_start = 1; s.frame_end = 400; s.render.fps = 25
-    if head:
-        solid(block('mattress', MX0, MX1, MY0, MY1, Z - .24, Z, .045, 5), .003)
-        solid(block('deck', X0, X1, YF, YH, .10, ZD, .008, 2), .003)
-        solid(block('head', X0 - .01, X1 + .01, YB - .055, YH, .0, ZB, .03, 3), .003)
-        solid(block('wall', 2.492, 2.6, -1, 2.2, 0, 2, 0), .002)
-    solid(block('floor', -3, 3, -3, 3, -.1, .002, 0), .003)
-
-
-def drop(o, frames, mass=.15, tension=15, shear=5, bend=.5, pressure=0, quality=8, self_=.004, damp=5, air=1, shrink=0, gravity=1, on=None, structural=True, pins=None, fric=8, dist=.004, after=None):
+def drop(o, frames, mass=.15, tension=15, shear=5, bend=.5, pressure=0, quality=8, self_=.004, damp=5, air=1, shrink=0, gravity=1, on=None, pins=None, fric=8, dist=.004):
     m = o.modifiers.new('cloth', 'CLOTH'); s = m.settings; c = m.collision_settings
     s.quality = quality; s.mass = mass; s.air_damping = air
     s.tension_stiffness = s.compression_stiffness = tension; s.shear_stiffness = shear; s.bending_stiffness = bend; s.bending_model = 'ANGULAR'
@@ -83,213 +283,9 @@ def drop(o, frames, mass=.15, tension=15, shear=5, bend=.5, pressure=0, quality=
     return v
 
 
-def bag(nx, ny, place, stitched=lambda i, j: False, edge=True):
-    """Two layers of cloth sewn together round the edge and wherever `stitched` says. Returns verts, quads, side, uv index."""
-    idx, V, S, G = {}, [], [], []
-    for s in (0, 1):
-        for j in range(ny + 1):
-            for i in range(nx + 1):
-                sewn = i in (0, nx) or j in (0, ny) or stitched(i, j)
-                if s and sewn:
-                    idx[s, i, j] = idx[0, i, j]; continue
-                idx[s, i, j] = len(V); V.append(place(i / nx, j / ny, 0 if sewn else (1 if s == 0 else -1))); G.append((i, j)); S.append(s)
-    F, FS, FU = [], [], []
-    for s in (0, 1):
-        for j in range(ny):
-            for i in range(nx):
-                c = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
-                if s:
-                    c = c[::-1]
-                F.append([idx[s, a, b] for a, b in c]); FS.append(s); FU.append(c)
-    return np.array(V), np.array(F), np.array(FS), np.array(FU, float)
-
-
-def put(D, name, thick=.004, near=None, grip=25):
-    """A finished piece, standing still for the next one to lie on. Of a bag only its outer layer matters."""
-    f = D[name + '_f']
-    if near is not None:
-        f = f[near(D[name + '_v'][f].mean(1))]
-    return solid(mesh(name, D[name + '_v'], f), thick, grip)
-
-
-def sheet(nx, ny, place):
-    V = np.array([place(i / nx, j / ny) for j in range(ny + 1) for i in range(nx + 1)])
-    F = np.array([(j * (nx + 1) + i, j * (nx + 1) + i + 1, (j + 1) * (nx + 1) + i + 1, (j + 1) * (nx + 1) + i) for j in range(ny) for i in range(nx)])
-    U = np.array([((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)) for j in range(ny) for i in range(nx)], float)
-    return V, F, U
-
-
-def settle(v, F, rounds=14, limit=.0042):
-    """Let go of knots: where the solver has crushed cloth into creases sharper than cloth can hold, relax it. The rest stays."""
-    e = np.unique(np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 3]], F[:, [3, 0]]]), 1), axis=0); n = np.bincount(e.ravel(), minlength=len(v))[:, None]
-    def mean(a):
-        q = np.zeros_like(a); np.add.at(q, e[:, 0], a[e[:, 1]]); np.add.at(q, e[:, 1], a[e[:, 0]]); return q / np.maximum(n, 1)
-    v = v.copy()
-    for _ in range(rounds):
-        d = mean(v) - v; k = np.linalg.norm(d, axis=1, keepdims=True); w = mean(mean(np.clip((k - limit) / limit, 0, 1))); w[n[:, 0] < 4] *= .25; v += d * w * .8
-    return v
-
-
-def keep(D, name, v, F, U, S=None):
-    if not name.startswith(('panel', 'throw', 'seat')):
-        v = settle(v, F)
-    D[name + '_v'], D[name + '_f'], D[name + '_u'] = v, F, U
-    if S is not None:
-        D[name + '_s'] = S
-    print(name, len(F), v.min(0).round(3), v.max(0).round(3), flush=True)
-
-
-# ---------------------------------------------------------------- the headboard
-
-COLS, ROWS = 3, ((.300, .690), (.690, ZB))
-PANEL = [(30, 14), (42, 34)]                    # cells across and up, lower and upper row
-
-
-def panels(D):
-    """Upholstery held at its seams, with more cloth than the frame needs: it bellies out and puckers where it is sewn."""
-    w = (X1 - X0) / COLS
-    for r, (z0, z1) in enumerate(ROWS):
-        nx, ny = PANEL[r]
-        for c in range(COLS):
-            reset(False); solid(block('board', X0 - .2, X1 + .2, YB, YB + .1, 0, 1.4, 0), .002)
-            x0 = X0 + c * w; q = random.Random(c * 7 + r); ph = [q.uniform(0, 6.28) for _ in range(6)]
-            def place(u, v):
-                e = min(u, 1 - u, v, 1 - v)
-                y = YB - .006 - .050 * min(1, e / .16) ** .6 - .004 * math.sin(u * 17 + 5 * v + ph[0]) * min(1, e * 8) - .003 * math.sin(v * 23 - 7 * u + ph[1]) * min(1, e * 8)
-                return Vector((x0 + u * w, y, z0 + v * (z1 - z0)))
-            V, F, U = sheet(nx, ny, place)
-            pins = [1 if i % (nx + 1) in (0, nx) or i // (nx + 1) in (0, ny) else 0 for i in range(len(V))]
-            o = mesh('panel', V, F)
-            # Filling that has slid down a little: more weight, and more give in the lower half
-            v = drop(o, 70, mass=.09, tension=28, shear=14, bend=.35, pressure=30, quality=9, self_=0, pins=pins, damp=8, air=2, shrink=-.105, gravity=1)
-            keep(D, f'panel{r}{c}', v, F, U * np.array([w / nx, (z1 - z0) / ny]))
-
-
-# ---------------------------------------------------------------- pillows and cushions
-
-PIL = (44, 34)
-
-
-def pillow(D, name, at, size, rot, seed, seen=(), frames=120, pressure=7, dent=None, n=PIL, wedge=True, shrink=-.035, mass=.022, bend=.22):
-    """One stuffed bag, dropped where it is told."""
-    reset()
-    for q in seen:
-        put(D, q, .005)
-    if wedge:      # a slope stands in for the filling that lets a pillow hold itself up
-        x0, x1 = at[0] - size[0] * .40, at[0] + size[0] * .40; y = YB - .06
-        v = [(x, a, b) for x in (x0, x1) for a, b in ((y, Z - .05), (y - wedge[0], Z - .05), (y - wedge[0], Z + .004), (y, Z + wedge[1]))]
-        solid(mesh('wedge', v, [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]), .004, 60)
-    M = Matrix.Translation(at) @ Euler(rot, 'XYZ').to_matrix().to_4x4(); w, h = size; nx, ny = n; r = random.Random(seed); ph = [r.uniform(0, 6.28) for _ in range(4)]
-    V, F, S, U = bag(nx, ny, lambda u, v, s: M @ Vector(((u - .5) * w, (v - .5) * h, s * .024 + .004 * math.sin(u * 13 + ph[0]) * math.sin(v * 11 + ph[1]) + .003 * math.sin(u * 7 - v * 16 + ph[2]))))
-    o = mesh(name, V, F); ball = None
-    if dent:
-        # Slept on: a ball presses a hollow into it and goes away
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=.13); ball = bpy.context.object; solid(ball, .004)
-        c = M @ Vector((dent[0], dent[1], 0)); u = (M.to_3x3() @ Vector((0, 0, 1))).normalized()
-        for f, q in ((1, .55), (40, .55), (75, dent[2]), (90, dent[2]), (105, .55), (150, .55)):
-            ball.location = c + u * q; ball.keyframe_insert('location', frame=f)
-    v = drop(o, frames, mass=mass, tension=26, shear=14, bend=bend, pressure=pressure, quality=7, shrink=shrink, self_=0, fric=8, damp=6)
-    keep(D, name, v, F, U * np.array([w / nx, h / ny]), S)
-
-
-def pillows(D):
-    k = dict(wedge=(.30, .27))
-    pillow(D, 'pillowA', (MX0 + .325, YB - .235, Z + .24), (.64, .43), (.92, 0, .05), 1, **k)
-    pillow(D, 'pillowB', (MX1 - .315, YB - .225, Z + .24), (.64, .43), (.98, .03, -.04), 5, **k)
-
-def pillow_c(D):
-    """The cream one has slid down in front, over the folded cover."""
-    pillow(D, 'pillowC', (MX1 - .37, YB - .72, Z + .33), (.62, .42), (.48, .03, -.16), 8, ('pillowA', 'pillowB', 'dark', 'lip'), wedge=None, pressure=6)
-
-
-def cushions(D):
-    s = ('pillowA', 'pillowB', 'pillowC', 'dark', 'lip'); n = (30, 30)
-    pillow(D, 'cushion', (MX0 + .40, YB - .66, Z + .27), (.43, .43), (1.02, .03, .20), 3, s, wedge=None, n=n, pressure=9, shrink=-.02, bend=.35, frames=110)
-    pillow(D, 'patch', (MX1 - .60, YB - .86, Z + .36), (.38, .38), (.88, -.05, -.20), 6, s + ('cushion',), wedge=None, n=n, pressure=9, shrink=-.02, bend=.35, frames=110)
-
-
-# ---------------------------------------------------------------- the two duvets
-
-NC, ND = (96, 78), (90, 50)
-
-
-def rumple(co, seed, scale=1.0):
-    """How far cloth that has been slept under stands off flat: long soft folds that lean one way, and shorter ones across them."""
-    x, y = co; a = noise.noise(Vector((x * 1.7, y * 1.7, seed))) * 2.4; b = noise.noise(Vector((x * 2.6 + 9, y * 2.6, seed + 4)))
-    f = lambda t: 1 - 2 * abs(math.sin(t)) ** .8           # sharper on top than below, as folds are
-    return scale * (.050 * f(7.5 * (y + .45 * x) + a * 1.6) * (.60 + .8 * b) + .016 * f(14 * (x - .30 * y) + a * 2.2 + 1) * (.6 - b) + .008 * noise.noise(Vector((x * 6, y * 6, seed + 2))))
-
-
-def cream(D):
-    """The cream one covers the lower half, hangs over the open side and spills on to the deck at the foot."""
-    reset(); w, h = 1.80, 1.40; nx, ny = NC
-    def place(u, v):
-        x, y = MX1 + .070 - u * 1.44 - .05 * u * (1 - v) * math.sin(v * 5), YF + .000 + v * h * .88 + .10 * (u - .5) * (v - .2)
-        return Vector((x, y, Z + .110 + rumple((x, y), 2.0)))
-    V, F, U = sheet(nx, ny, place)
-    v = drop(mesh('cream', V, F), 100, mass=.05, tension=18, shear=5, bend=3.5, quality=6, shrink=-.09, self_=0, dist=.010, fric=5, damp=5, air=1.2)
-    keep(D, 'cream', v, F, U * np.array([w / nx, h / ny]))
-
-
-def dark(D):
-    """The charcoal one has been thrown back and lies in long folds across the bed, one corner down the open side."""
-    reset(); put(D, 'cream', .008, grip=70)
-    w, h = 1.80, .90; nx, ny = ND; top = np.percentile(D['cream_v'][:, 2], 99.5)
-    def place(u, v):
-        x = MX1 + .070 - u * (1.39 + .15 * v * v); y = .30 + v * h * .90 + .17 * (1 - u) + .03 * math.sin(u * 6 + 1)
-        q = noise.noise(Vector((x * 1.5, y * 1.5, 7)))
-        return Vector((x, y, top + .100 + (.036 + .022 * math.sin(3 * x + 1)) * math.sin(14 * (y + .30 * x) + 2.2 * q) + .012 * math.sin(11 * (x - .5 * y) + 3 * q) + .012 * noise.noise(Vector((x * 4, y * 4, 3)))))
-    V, F, U = sheet(nx, ny, place)
-    v = drop(mesh('dark', V, F), 90, mass=.05, tension=18, shear=6, bend=4.5, quality=6, shrink=-.13, self_=0, dist=.010, fric=5, damp=5, air=1.2)
-    keep(D, 'dark', v, F, U * np.array([w / nx, h / ny]))
-
-
-def lip(D):
-    """Its head end is folded back over it, reverse side up. The fold is the edge both pieces share."""
-    reset(); put(D, 'cream', .006); put(D, 'dark', .010)
-    nx, ny = ND[0], 22; h = .36; E = D['dark_v'].reshape(ND[1] + 1, nx + 1, 3); q = E.reshape(-1, 3); edge = E[-1]
-    def place(u, v):
-        i = round(u * nx); p = edge[i]; t = v * h; r = .024
-        if t < math.pi * r:
-            a = t / r; y, z = p[1] + math.sin(a) * r, p[2] + (1 - math.cos(a)) * r
-        else:
-            y, z = p[1] - (t - math.pi * r), p[2] + 2 * r
-        near = q[np.abs(q[:, 0] - p[0]) + np.abs(q[:, 1] - y) < .05]; z = max(z, (near[:, 2].max() if len(near) else 0) + .018) if t > .05 else z
-        return Vector((p[0] + .03 * v * math.sin(u * 5), y, z + .010 * math.sin(u * 23 + v * 4) * v))
-    V, F, U = sheet(nx, ny, place)
-    v = drop(mesh('lip', V, F), 60, mass=.06, tension=18, shear=6, bend=3, quality=6, shrink=-.01, self_=0, dist=.010, fric=8, damp=6, air=1.2, pins=[1 if i <= nx else 0 for i in range(len(V))])
-    keep(D, 'lip', v, F, U * np.array([1.80 / nx, h / ny]))
-
-
-def throw(D):
-    """Heavy wool over the foot corner, hanging past the deck."""
-    reset(); put(D, 'cream', .006); put(D, 'dark', .006); put(D, 'lip', .006)
-    nx, ny, w, h = 36, 44, .78, .98; top = max(np.percentile(D['cream_v'][:, 2], 99.5), .6)
-    M = Matrix.Translation((1.31, .27, top + .07)) @ Matrix.Rotation(.80, 4, 'Z')
-    V, F, U = sheet(nx, ny, lambda u, v: M @ Vector(((u - .5) * w * .96, (v - .5) * h, .045 * math.sin(u * 13 + 4 * v) + .020 * math.sin(v * 12 - 5 * u))))
-    v = drop(mesh('throw', V, F), 90, mass=.07, tension=16, shear=3, bend=1.6, quality=6, self_=0, dist=.008, air=2, damp=6)
-    keep(D, 'throw', v, F, U * np.array([w / nx, h / ny]))
-
-
-# ---------------------------------------------------------------- the cushion on the floor
-
-NS = 54; TUFT = (18, 36)
-
-
-def seat(D):
-    """A big tufted floor cushion: the two sides are tied together at four points."""
-    reset(False); w = .78; ties = {(a, b) for a in TUFT for b in TUFT}
-    def place(u, v, s):
-        e = min(u, 1 - u, v, 1 - v); d = min(math.hypot(u * NS - a, v * NS - b) for a, b in ties)
-        return Vector(((u - .5) * w, (v - .5) * w, .10 + s * .055 * min(1, e / .12) ** .7 * min(1, .1 + d / 7) + .004 * noise.noise(Vector((u * 9, v * 9, 1)))))
-    V, F, S, U = bag(NS, NS, place, lambda i, j: (i, j) in ties)
-    v = drop(mesh('seat', V, F), 90, mass=.05, tension=26, shear=12, bend=.45, pressure=22, quality=8, shrink=-.045, self_=0, fric=10, damp=7)
-    keep(D, 'seat', v, F, U * w / NS, S)
-
-
-PIECES = dict(panels=panels, pillows=pillows, cream=cream, dark=dark, lip=lip, front=pillow_c, cushions=cushions, throw=throw, seat=seat)
+PIECES = dict(panels=panels, pillows=pillows, cream=cream, dark=dark, front=pillow_c, cushions=cushions, throw=throw, seat=seat)
 if __name__ == '__main__':
     D = {a: b for a, b in np.load(OUT).items()} if os.path.exists(OUT) else {}
     for k in sys.argv[1:] or PIECES:
         PIECES[k](D)
-        np.savez_compressed(OUT, **{a: (b.astype(np.float32) if b.dtype.kind == 'f' else b.astype(np.int32)) for a, b in D.items()})
+        np.savez_compressed(OUT, **{a: (np.round(b, 4).astype(np.float32) if b.dtype.kind == 'f' else b.astype(np.int32)) for a, b in D.items()})

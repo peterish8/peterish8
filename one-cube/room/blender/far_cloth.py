@@ -11,7 +11,7 @@ from mathutils import Vector
 from mathutils.geometry import delaunay_2d_cdt
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = HERE + '/far_cloth.npz'
+OUT = HERE + '/far_cloth.npz'; sys.path.insert(0, HERE)
 
 
 def fill(outline, step, seed=1):
@@ -92,7 +92,10 @@ def settle(V, F, pins, frames, stiff=None, mass=.3, bend=1.2, tension=30, own=.0
 J = dict(neck=.082, sh=(.232, .672), cuff=((.560, .235), (.452, .150)), pit=(.278, .430), hem=(.290, 0), top=.720, drop=.10, bdrop=.020, lap=.022)
 
 
-def jacket(step=.0135):
+BEND = 1.2e-6
+
+
+def jacket(step=.0118):
     reset()
     j = J; side = [(j['hem'][0], 0), j['pit'], j['cuff'][1], j['cuff'][0], j['sh'], (j['neck'], j['top'])]
     arc = lambda x0, z0, x1, z1, n: [(x1 + (x0 - x1) * math.cos(a), z0 + (z1 - z0) * math.sin(a)) for a in [math.pi / 2 * i / n for i in range(1, n)]]
@@ -137,16 +140,33 @@ def jacket(step=.0135):
     hang = [i for i in bk if abs(UV[i][0]) < .046]
     zc = j['top'] - j['bdrop']
     V = [(x, y, z - zc) for x, y, z in V]
-    pins = {}
-    solid(0, -.02, -.3, 1.6, .04, 1.6, 0); solid(0, .010, .012, .7, .02, .085)
-    # Bring the loop's ends together under the peg: they start apart on the pattern
-    P = np.array(V); P[:, 1] += .004
-    # The shoulders and the neck are doubled cloth; two buttons are done up
-    stiff = {i: max(0, 1 - abs(UV[i][1] - .68) / .10) for i in range(len(V)) if UV[i][1] > .58 and abs(UV[i][0]) < .25}
+    # Bring the loop's ends together under the peg, let the arms fall forward a little, and do up two buttons
+    from drape import drape, box
+    P, uv, pc = np.array(V), np.array(UV, float), np.array(piece); P[:, 1] += .004; T = np.array(tris(F)['tri'])
     near = lambda idx, x, z: min(idx, key=lambda i: math.dist(UV[i], (x, z)))
-    sew = [(near(L, x, z + e), near(R, x, z + e)) for z in (.30, .42) for x in (-.012, .012) for e in (-.012, .012)]
-    print('jacket', len(P), 'points', len(F), 'faces', 'loop', hang, flush=True)
-    r = settle(P, F, hang, 100, stiff, mass=.34, bend=3.0, tension=45, own=.0045, damp=3.0, sew=sew, stiffer=6)
+    sew = np.array([(near(L, x, z + e), near(R, x, z + e)) for z in (.30, .42) for x in (-.012, .012) for e in (-.012, .012)])
+    seg = [tuple(np.array(q, float) for q in s) for s in ((side[0], side[1]), (side[1], side[2]), (side[3], side[4]), (side[4], side[5]))]; q = np.abs(uv * [1, 0]) + uv * [0, 1]
+    edge = np.min([np.linalg.norm(q - (a + (b - a) * np.clip((q - a) @ (b - a) / ((b - a) @ (b - a)), 0, 1)[:, None]), axis=1) for a, b in seg], 0)
+    rng = np.random.default_rng(3); P[:, 1] += .004 * np.sin(P[:, 0] * 21 + P[:, 2] * 9 + 1) * (edge > .01)
+    print('jacket', len(P), 'points', len(T), 'triangles', 'loop', hang, flush=True)
+    # The yoke is two layers of canvas quilted together: it keeps the shoulders of the coat
+    yoke = np.flatnonzero((uv[:, 1] > .56) & (np.abs(uv[:, 0]) < .235)); a, b = rng.choice(yoke, (2, 9000)); ok = (pc[a] == pc[b]) & (np.linalg.norm(uv[a] - uv[b], axis=1) > .05); held = np.stack([a[ok], b[ok]], 1); far = np.linalg.norm(uv[a[ok]] - uv[b[ok]], axis=1) * .90
+    # Canvas does not crease finer than a thumb: threads that run on a few centimetres hold it out
+    long = []
+    for i in range(len(P)):
+        d = np.linalg.norm(uv - uv[i], axis=1); c = np.flatnonzero((pc == pc[i]) & (d > .036) & (d < .056)); long += [(i, j) for j in c[rng.permutation(len(c))[:7]]]
+    long = np.array(long); more = (np.concatenate([sew, held, long]), np.r_[np.full(len(sew), .004), far, np.linalg.norm(uv[long[:, 0]] - uv[long[:, 1]], axis=1)], np.r_[np.full(len(sew), 1e-7), np.full(len(held), 6e-4), np.full(len(long), 5e-4)])
+    wall = [box(-1, 1, -.3, 0, -2, 1, 0), box(-.35, .35, -.1, .020, -.030, .055, .004)]
+    r = drape(P, T, lambda a, b: np.linalg.norm(uv[a] - uv[b], axis=1), wall, still=hang, pattern=np.column_stack([uv, pc, edge]), more=more,
+              seconds=2.6, own=.0095, ownrub=.4, thick=.003, rub=.5, air=2.5, stretch=1.5e-7, bend=BEND, calm=.6)
+    E = np.unique(np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1), axis=0); m = np.bincount(E.ravel(), minlength=len(r))[:, None]; r = r.copy()
+    for k in (.5, -.52) * 5:        # press out what is left of the solver's own grain, keeping the size of the folds
+        t = np.zeros_like(r); np.add.at(t, E[:, 0], r[E[:, 1]]); np.add.at(t, E[:, 1], r[E[:, 0]]); r += k * (t / m - r)
+    # Seams and borders run smoothly: they are three layers thick
+    K, n_ = np.unique(np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1), axis=0, return_counts=True); K = K[(n_ == 1) | ((edge[K] < 1e-4).all(1))]; m = np.bincount(K.ravel(), minlength=len(r))[:, None]
+    for _ in range(5):
+        t = np.zeros_like(r); np.add.at(t, K[:, 0], r[K[:, 1]]); np.add.at(t, K[:, 1], r[K[:, 0]]); r = np.where(m == 2, .5 * r + .5 * t / np.maximum(m, 1), r)
+    r = r.astype(np.float32)
     return dict(co=r, uv=np.array(UV, np.float32), piece=np.array(piece, np.int8), **tris(F), hang=np.array(hang), neck=np.array(ring))
 
 

@@ -8,7 +8,7 @@ import sys, math
 import numpy as np
 
 SUN_EL, SUN_AZ = math.radians(18.5), math.radians(17)
-ROOM = .67
+ROOM = .628
 TO_SUN = np.array([-math.cos(SUN_EL) * math.cos(SUN_AZ), -math.cos(SUN_EL) * math.sin(SUN_AZ), math.sin(SUN_EL)])
 
 
@@ -29,12 +29,12 @@ def clear(d):
     az = np.clip((flat * TO_SUN[:2] / np.linalg.norm(TO_SUN[:2])).sum(-1), -1, 1) * .5 + .5
     e = np.clip(h, 0, 1)
     # Four bands, as a long path through dusty air sorts them: apricot, cream, pale blue-green, blue
-    zen = np.array([.095, .215, .44]); high = mixc([.17, .33, .56], [.27, .41, .59], az ** 2)
-    mid = mixc([.33, .43, .57], [.72, .70, .67], az ** 2.4)
-    hor = mixc([.60, .46, .46], [1.92, .98, .47], az ** 2.6)
+    zen = np.array([.085, .190, .41]); high = mixc([.17, .29, .50], [.31, .40, .55], az ** 2)
+    mid = mixc([.60, .48, .49], [1.15, .76, .47], az ** 2.2)
+    hor = mixc([1.30, .60, .27], [2.45, .98, .27], az ** 2.4)
     col = mixc(high, zen, ss(.30, .95, e))
-    col = mixc(mid, col, 1 - np.exp(-(e / .25) ** 1.35))
-    col = mixc(hor, col, 1 - np.exp(-(e / .088) ** 1.15))
+    col = mixc(mid, col, 1 - np.exp(-(e / .27) ** 1.35))
+    col = mixc(hor, col, 1 - np.exp(-(e / .115) ** 1.15))
     # Glare round the sun: a tight core inside a wide veil of forward scattering
     ang = np.arccos(c)
     col = col + np.array([9.0, 5.2, 2.2]) * np.exp(-(ang / .045) ** 1.3)[..., None]
@@ -77,10 +77,10 @@ def shade(col, d, tau, deep, ang):
     c = np.cos(ang)
     T = np.exp(-tau)[..., None]
     # Light that comes straight through thin edges, plus light that has bounced about inside
-    warm = np.array([1.40, .74, .37])
+    warm = np.array([1.60, .74, .31])
     beam = (.16 * hg(c, .80) + .30 * hg(c, .25)) * np.exp(-.55 * deep)
     soft = .20 * np.exp(-.10 * deep)
-    amb = mixc([.24, .26, .37], [.56, .43, .42], np.exp(-ang / .7))
+    amb = mixc([.32, .26, .35], [.64, .42, .36], np.exp(-ang / .7))
     src = warm * np.minimum(beam + soft, 3.4)[..., None] + amb * (.55 + .45 * np.exp(-.35 * deep))[..., None]
     return col * T + src * (1 - T)
 

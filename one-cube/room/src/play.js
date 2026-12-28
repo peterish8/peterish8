@@ -68,6 +68,8 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
   function toy(name, tags, o) {
     if (!has(...tags)) return
     const b = o.box || join(...tags), k = o.grow ?? .012, t = { name, title: o.title, group: o.group || 'Play', label: o.label, state: o.state, min: b.min.map(x => x - k), max: b.max.map(x => x + k), carry: o.carry }
+    // Where it is once it has come out: a closer look has to hold both
+    if (o.out) t.span = { min: t.min.map((x, i) => x + Math.min(0, o.out[i])), max: t.max.map((x, i) => x + Math.max(0, o.out[i])) }
     t.ignore = [...solids.filter(s => near(t, s)).map(s => s.name), ...(o.ignore || [])]
     things.push(t); act[name] = o.use; reads[name] = o.read; if (o.step) steps.push(o.step); if (o.home) homes.push(o.home); if (o.busy) busy.push(o.busy); return t
   }
@@ -103,7 +105,7 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
   }
 
   // ---- On the desk
-  if (has('mvDeskDrawer')) { const { o, deep } = slide('mvDeskDrawer'), l = Math.min(.24, .62 * deep); const d = swing('deskDrawer', ['mvDeskDrawer'], { title: 'Desk drawer', group: 'Desk', hz: 1.3, label: () => d.to ? 'Close' : 'Open', on: { fx: 'drawer', say: 'Desk drawer open' }, off: { fx: 'drawer', say: 'Desk drawer closed' }, pose: x => place('mvDeskDrawer', { d: mul(o, l * x) }) }) }
+  if (has('mvDeskDrawer')) { const { o, deep } = slide('mvDeskDrawer'), l = Math.min(.24, .62 * deep); const d = swing('deskDrawer', ['mvDeskDrawer'], { title: 'Desk drawer', group: 'Desk', hz: 1.3, out: mul(o, l), label: () => d.to ? 'Close' : 'Open', on: { fx: 'drawer', say: 'Desk drawer open' }, off: { fx: 'drawer', say: 'Desk drawer closed' }, pose: x => place('mvDeskDrawer', { d: mul(o, l * x) }) }) }
   if (has('mvFanBlade')) {
     const ax = axle(part('mvFanBlade').pts), spin = new Spring(0, .35); let on = false, a = 0, t = 0
     toy('fan', ['mvFanBlade'], { box: join('mvFan', 'mvFanBlade'), title: 'Desk fan', group: 'Desk', label: () => on ? 'Switch off' : 'Switch on', state: () => on, read: () => on, home: () => { on = false; spin.to = spin.x = spin.v = a = t = 0; place('mvFan'); place('mvFanBlade') }, busy: () => on || !spin.still,
@@ -154,10 +156,11 @@ export function makePlay({ room, live, liveMat, meta, S, T }) {
   }
   soft('teddy', 'mvTeddy', { title: 'Teddy bear', group: 'Room', label: 'Squeeze', fx: 'squeak', say: 'Squeak', hz: 3.2, kick: 5, nod: .12 })
   rabbit(); wand()
-  if (has('mvBin')) { const { o, deep } = slide('mvBin'), l = Math.min(.26, .72 * deep); const b = swing('bin', ['mvBin'], { title: 'Storage bin', group: 'Room', hz: 1.1, label: () => b.to ? 'Push back' : 'Slide out', on: { fx: 'bin', say: 'The bin slides out' }, off: { fx: 'bin', say: 'Bin back under the shelf' }, pose: x => place('mvBin', { d: mul(o, l * x) }) }) }
+  if (has('mvBin')) { const { o, deep } = slide('mvBin'), l = Math.min(.26, .72 * deep); const b = swing('bin', ['mvBin'], { title: 'Storage bin', group: 'Room', hz: 1.1, out: mul(o, l), label: () => b.to ? 'Push back' : 'Slide out', on: { fx: 'bin', say: 'The bin slides out' }, off: { fx: 'bin', say: 'Bin back under the shelf' }, pose: x => place('mvBin', { d: mul(o, l * x) }) }) }
+  // The record stands among others under the counter, so it comes straight out into the room
   if (has('mvLp')) {
-    const p = part('mvLp'), n = p.spread.thin, up = unit(add(Y, n, -n[1])), h = fit(p.pts, frame(up, n)).h[0]
-    const r = swing('lp', ['mvLp'], { title: 'Other record', group: 'Play', hz: 1.2, label: () => r.to ? 'Slide back' : 'Play this one', on: { fx: 'sleeve', say: 'A second record. The music changes to it.', side: 1 }, off: { fx: 'sleeve', say: 'Back to the first record', side: 0 }, pose: x => place('mvLp', { d: mul(up, 1.05 * h * x) }) })
+    const { o, deep } = slide('mvLp'), l = .62 * deep
+    const r = swing('lp', ['mvLp'], { title: 'Other record', group: 'Play', hz: 1.2, out: mul(o, l), label: () => r.to ? 'Slide back' : 'Play this one', on: { fx: 'sleeve', say: 'A second record. The music changes to it.', side: 1 }, off: { fx: 'sleeve', say: 'Back to the first record', side: 0 }, pose: x => place('mvLp', { d: mul(o, l * x) }) })
   }
   // The ring on the camera's lens: turned in, photos come out closer
   if (has('mvLens')) { const ax = axle(part('mvLens').pts); const r = swing('lens', ['mvLens'], { title: 'Camera lens ring', group: 'Room', grow: .004, hz: 1.6, label: () => r.to ? 'Zoom out' : 'Zoom in', on: { fx: 'knob', say: 'Zoomed in. The next photo comes out closer.' }, off: { fx: 'knob', say: 'Zoomed out again' }, pose: x => { api_.zoom = 1 + .8 * x; place('mvLens', { q: qaxis(ax, 1.35 * x) }) } }) }

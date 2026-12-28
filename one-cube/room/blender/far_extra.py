@@ -241,37 +241,39 @@ class Garment:
 
 
 def jacket(x, zpeg):
-    from room import P
-    G = Garment('jacket', (x, FRONT, zpeg - .056)); C, DK, CORD = '#8f4222', '#7d381c', '#2b2320'
+    G = Garment('jacket', (x, FRONT, zpeg - .056)); C, DK, CORD = '#8c6b45', '#7b5c39', '#2b2320'
     # Sun has taken the shoulders a shade paler, hands have darkened the pockets and the front edge
     o = G.mesh('jacket', (0, 1, 2), 'cloth', weave=3.4, tint=C)
     n_ = lambda p, s: noise.noise(V3((p.x, p.y, p.z)) * s)
     recolour(o, lambda p, n: .90 + .10 * max(0, n.z) + .07 * n_(p, 9) + .05 * n_(p, 34))
     collar(G, CORD)
     # The back seen through the open front
-    G.lining(lambda k, a, b: b > .22 and abs(a) < (.17 if k == 0 else .085), 'cloth', weave=3.4, tint='#5a2a17')
-    ST, TH = P['stitch'], '#a9643c'
+    G.lining(lambda k, a, b: b > .22 and abs(a) < (.17 if k == 0 else .085), 'cloth', weave=3.4, tint='#4d3a27')
+    from bed_extra import seam as thread
+    def sew(k, path, off):
+        q = [np.array(p, float) for p in path]; r = [a + (b - a) * t for a, b in zip(q, q[1:]) for t in np.arange(0, 1, .010 / max(np.linalg.norm(b - a), .010))] + [q[-1]]; at = [G.at(k, p, off) for p in r]
+        thread('jacketStitch', [p for p, n in at], [n for p, n in at], '#c8a878', every=.0068, long=.0046, wide=.0011, up=.0004)
     for s, k in ((1, 1), (-1, 2)):
         m = lambda q: [(s * a, b) for a, b in q]
         G.hem(k, m([(-.0215, .002), (-.0215, .612)]), (s * .024, 0), .0016, 'cloth', tint=DK)
         G.hem(k, m([(-.0215, .001), (.288, .001)]), (0, .022), .0013, 'cloth', tint=DK)
         G.hem(k, m([(.558, .233), (.4535, .152)]), (-s * .0235, .0305), .0014, 'cloth', tint=DK)
         for q in ([(.232, .670), (.250, .600), (.264, .520), (.277, .434)], [(.225, .600), (.10, .600), (.016, .600)]):
-            G.seam(k, m(q), .0085, .0021, uv=ST, tint=TH)
-        G.seam(k, m([(-.004, .010), (-.004, .605)]), .0075, .0024, uv=ST, tint=TH)
+            sew(k, m(q), .0021)
+        sew(k, m([(-.004, .010), (-.004, .605)]), .0024)
         # Hand pocket with its flap, and a pen pocket on one side only
         for (x0, z0, pw, ph) in ((.052, .062, .165, .185),) + (((.070, .420, .115, .125),) if k == 2 else ()):
             G.patch('pocket', k, (s * x0, z0), (s * pw, 0), (0, ph), 12 if pw > .15 else 8, 12 if ph > .15 else 9, .0036, 'cloth', lambda a, b: (a, b), tint=C)
             i = .006
-            G.seam(k, m([(x0 + i, z0 + ph - .02), (x0 + i, z0 + i), (x0 + pw - i, z0 + i), (x0 + pw - i, z0 + ph - .02)]), .0075, .0044, uv=ST, tint=TH)
+            sew(k, m([(x0 + i, z0 + ph - .02), (x0 + i, z0 + i), (x0 + pw - i, z0 + i), (x0 + pw - i, z0 + ph - .02)]), .0044)
             fh = .062 if pw > .15 else .046
             G.patch('flap', k, (s * (x0 - .003), z0 + ph - fh + .012), (s * (pw + .006), 0), (0, fh), 12 if pw > .15 else 8, 4, .0072, 'cloth', lambda a, b: (a, b - (1 - b) * .20 * (1 - abs(2 * a - 1))), tint=DK)
-            G.seam(k, m([(x0 + i, z0 + ph + .004), (x0 + pw - i, z0 + ph + .004)]), .0075, .0082, uv=ST, tint=TH)
+            sew(k, m([(x0 + i, z0 + ph + .004), (x0 + pw - i, z0 + ph + .004)]), .0082)
             if k == 2: button(*G.at(k, (s * (x0 + pw / 2), z0 + ph - fh + .016), .0074), .0072)
     for z in (.06, .18, .30, .42, .54):
         button(*G.at(2, (0, z), .0020), .0095)
         q, n = G.at(1, (.002, z), .0022)
-        if z not in (.30, .42): block('buttonhole', (.020, .0025, .0006), (0, 0, 0), 'cloth', 1, 0, parent=along(n, at=q), tint='#5a2814')
+        if z not in (.30, .42): block('buttonhole', (.020, .0025, .0006), (0, 0, 0), 'cloth', 1, 0, parent=along(n, at=q), tint='#4d3a27')
     h = cloth('jacket', 'hang'); a, b = V3(G.co[h[0]]), V3(G.co[h[-1]])
     if a.x > b.x: a, b = b, a
     top = V3((x, FRONT + .046, zpeg + .0010))

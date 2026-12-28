@@ -3,7 +3,6 @@
 import * as THREE from 'three'
 import { WINDOW, SUN } from './layout.js'
 
-export const SPOTS = 8, LINES = 28 // at most so many spots, and lines of LED of which the last four are the halo's
 export const LIGHT = /* glsl */`
 uniform float uK, uRange; uniform vec2 uFaint; // faint light is stored brighter: lamps and screens .x, blinds down .y
 vec3 dec(vec3 v){ return (exp2(v * log2(1. + uRange * uK)) - 1.) / uK; }
@@ -96,9 +95,10 @@ uniform vec3 cameraPosition;
 uniform sampler2D tC, tN, tD; uniform samplerCube tEnv;
 uniform vec3 uTint, uProbe, uBoxLo, uBoxHi, uRef, uGlow, uOnP, uOnQ, uTube, uArc;
 uniform vec4 uMat; // rough, coat, relief, metal
+uniform float uBias; // pictures are read a little sharper than the pixel grid asks for
 uniform vec3 uMix; // blind closed, lamps, screen
 uniform float uDetail, uEnvLod;
-uniform vec4 uDesk, uFloorL, uGlobe[3], uSpot[${SPOTS}]; uniform vec3 uAim[${SPOTS}], uLampI[4], uLineA[${LINES}], uLineB[${LINES}]; uniform vec2 uLines; // where the lamps are and how large; strength as baked of desk, bed, ceiling, floor
+uniform vec4 uDesk, uFloorL, uGlobe[3], uSpot[NSPOT]; uniform vec3 uAim[NSPOT], uLampI[4], uLineA[NLINE + NHALO], uLineB[NLINE + NHALO]; // where the lamps are and how large; strength as baked of desk, bed, ceiling, floor
 uniform vec2 uGloss; // roughness of the coat, sheen of cloth
 uniform vec3 uPickLo, uPickHi, uPick; uniform float uMine; // the thing being looked at
 uniform vec3 uSunE, uSky; // the sun square on; one half of the window
@@ -120,7 +120,7 @@ vec3 env(vec3 R, vec3 N, float r){
 }
 vec4 toward(vec3 p){ vec3 l = p - vP; float d2 = dot(l, l); return vec4(l * inversesqrt(d2), d2); }
 // How much of a spot goes this way: a tight beam inside a wide faint one, as blender/light.py makes them
-float cone(vec3 L, vec3 aim){ float c = -dot(L, aim); return (60. * smoothstep(.9272, 1., c) + 24. * smoothstep(.5736, 1., c)) / 84.; }
+float cone(vec3 L, vec3 aim){ float c = -dot(L, aim); return (110. * smoothstep(.9272, 1., c) + 44. * smoothstep(.5736, 1., c)) / 154.; }
 vec3 line(int from, int n){
   vec3 best = vec3(0.); float near = 1e9;
   for (int i = from; i < from + n; i++) { vec3 a = uLineA[i] - vP, b = uLineB[i] - uLineA[i]; vec3 l = a + b * clamp(-dot(a, b) / dot(b, b), 0., 1.); float d = dot(l, l); if (d < near) { near = d; best = l; } }
@@ -155,7 +155,7 @@ void main(){
   vec3 V = normalize(cameraPosition - vP), Ng = normalize(vN);
   if (!gl_FrontFacing) Ng = -Ng;
   vec2 st = vec2(vUv.x, 1. - vUv.y);
-  vec4 tc = texture(tC, st); float cover = 1.;
+  vec4 tc = texture(tC, st, uBias); float cover = 1.;
 #ifdef CUTOUT
   cover = clamp((tc.a - .5) / max(fwidth(tc.a), 1e-3) + .5, 0., 1.);
   if (cover < .02) discard;
@@ -178,13 +178,13 @@ void main(){
 #else
   float rough = uMat.x; vec3 nt = vec3(0., 0., 1.);
 #ifdef DETAIL
-  vec2 du = st * uDetail; vec4 dn = texture(tN, du); vec3 dc = texture(tD, du).rgb;
+  vec2 du = st * uDetail; vec4 dn = texture(tN, du, uBias); vec3 dc = texture(tD, du, uBias).rgb;
   alb *= dc; nt = vec3((dn.xy * 2. - 1.) * uMat.z, 1.); rough *= dn.z;
   vec2 duv = vUv * uDetail;
 #else
   vec2 duv = vUv;
   #ifdef RELIEF
-  vec4 dn = texture(tN, st); nt = vec3((dn.xy * 2. - 1.) * uMat.z, 1.); rough *= dn.z;
+  vec4 dn = texture(tN, st, uBias); nt = vec3((dn.xy * 2. - 1.) * uMat.z, 1.); rough *= dn.z;
   #endif
 #endif
   vec3 N = Ng;
@@ -209,8 +209,8 @@ void main(){
   vec3 pl = P * uOnP, ql = Q * uOnQ, down = vec3(0., 1e-3, 0.), Ls = toward(uDesk.xyz).xyz * pl.x + toward(uGlobe[0].xyz).xyz * pl.y + toward(uFloorL.xyz).xyz * ql.x;
   if (pl.z > 0.) { for (int i = 0; i < NSPOT; i++) { vec4 l = toward(uSpot[i].xyz); down += l.xyz * cone(l.xyz, uAim[i]) / l.w; } Ls += normalize(down) * pl.z; }
   // LED lines light a surface from the nearest point of the nearest line; only worth finding close to one
-  if (ql.y > .2 * (pl.x + pl.y + pl.z + ql.x)) Ls += line(0, int(uLines.x)) * ql.y;
-  if (ql.z > .2 * (pl.x + pl.y + pl.z + ql.x)) Ls += line(${LINES - 4}, int(uLines.y)) * ql.z;
+  if (ql.y > .2 * (pl.x + pl.y + pl.z + ql.x)) Ls += line(0, NLINE) * ql.y;
+  if (ql.z > .2 * (pl.x + pl.y + pl.z + ql.x)) Ls += line(NLINE, NHALO) * ql.z;
   vec3 Ll = normalize(Ls + Ng * 1e-3);
   #define REL(L) ((.42 + max(dot(N, L), 0.)) / (.42 + max(dot(Ng, L), 0.)))
   day *= clamp(REL(Ld), .3, 1.9); lamp *= clamp(REL(Ll), .3, 1.9);
@@ -222,22 +222,32 @@ void main(){
   float beam = sunAt(vP, .03, uMix.x); E = mix(E, now * vSelf + uSunE * .3183 * max(dot(N, -SUNDIR), 0.) * beam, uAway); sunny = mix(sunny, beam, uAway);
 #endif
   float nv = clamp(dot(N, V), .001, 1.), le = lum(E);
-  // Corners that get little light also see little to reflect
-  float occ = pow(clamp(le / max(lum(uRef), .001), .001, 1.), .35);
-  vec3 R = reflect(-V, N);
+  // Corners that get little light also see little to reflect. The window's own frame stands in its opening, where the
+  // panorama taken in the middle of the room would put the whole bright sky on every ledge
+  float occ = pow(clamp(le / max(lum(uRef), .001), .001, 1.), .35) * mix(.16, 1., smoothstep(-2.56, -2.34, vP.x));
+  // A surface this dull mirrors over a wide angle, and its relief is already part of that: following each stroke of it
+  // would draw the edge of the window along every one
+  vec3 Nr = normalize(mix(N, Ng, .92 * smoothstep(.42, .80, rough)));
+  vec3 R = reflect(-V, Nr);
   R = normalize(R + Ng * max(0., -dot(R, Ng)) * 1.2);
   vec3 F0 = mix(vec3(.04), alb, uMat.w); vec2 f = ab(rough, nv);
-  vec3 seen = env(R, N, rough) * occ;
+  vec3 seen = env(R, Nr, rough) * occ;
 #ifdef COAT
-  vec3 Nc = normalize(mix(Ng, N, .25)); float ncv = clamp(dot(Nc, V), .001, 1.);
-  float fc = (.04 + .96 * pow(1. - ncv, 5.)) * uMat.y;
+  #ifdef FLOOR
+  vec3 Nc = normalize(mix(Ng, N, .05)); // honed flat: its veins are colour, not relief
+  #else
+  vec3 Nc = normalize(mix(Ng, N, .25));
+  #endif
+  float ncv = clamp(dot(Nc, V), .001, 1.);
+  float fc = min((.04 + .96 * pow(1. - ncv, 5.)) * uMat.y, 1.);
   vec3 Rc = reflect(-V, Nc); Rc = normalize(Rc + Ng * max(0., -dot(Rc, Ng)) * 1.2);
   vec3 top = env(Rc, Nc, uGloss.x) * occ;
 #endif
 #ifdef FLOOR
-  seen = mirror(V, N, rough * rough, 8, seen);
+  // The stone itself is dull: what it adds under the sealed surface needs few samples
+  seen = mirror(V, Nr, rough * rough, 4, seen);
   #ifdef COAT
-  top = mirror(V, Nc, uGloss.x * uGloss.x, 4, top);
+  top = mirror(V, Nc, uGloss.x * uGloss.x, 6, top);
   #endif
 #endif
   // Highlights of the lights themselves. The bake says which of them this spot can see
@@ -248,7 +258,7 @@ void main(){
   float broad = smoothstep(.40, .85, rough) * (1. - uMix.x);
   if (broad > 0.) for (int i = -1; i < 2; i += 2) {
     vec3 l = vec3(-2.5, 1.62, -.65 + float(i) * .42) - vP; float d2 = dot(l, l) + .25; l *= inversesqrt(dot(l, l));
-    hot += uSky * max(-l.x, 0.) / d2 * glint(N, V, l, rough, .10, nv, vh) * (F0 + (1. - F0) * pow(1. - vh, 5.)) * broad * occ * occ;
+    hot += uSky * max(-l.x, 0.) / d2 * glint(Nr, V, l, rough, .10, nv, vh) * (F0 + (1. - F0) * pow(1. - vh, 5.)) * broad * occ * occ;
   }
 #endif
   {
@@ -269,7 +279,7 @@ void main(){
     vis = mix(vis, 1., uAway);
     #endif
     I *= on * vis / to.w; float size = l.w / sqrt(to.w) * .5;
-    hot += I * glint(N, V, to.xyz, rough, size, nv, vh) * (F0 + (1. - F0) * pow(1. - vh, 5.));
+    hot += I * glint(Nr, V, to.xyz, rough, size, nv, vh) * (F0 + (1. - F0) * pow(1. - vh, 5.));
     #ifdef COAT
     hotc += I * glint(Nc, V, to.xyz, uGloss.x, size, ncv, vh) * (.04 + .96 * pow(1. - vh, 5.));
     #endif

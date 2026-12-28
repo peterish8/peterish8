@@ -98,7 +98,7 @@ def tube(F, mat, s, n, t0, t1, r0, r1, col, k=14, cap=True, dirt=0):
     quads(F, mat, V, col, dirt, uv)
 
 
-WARM = [(1, .60, .26), (1, .68, .36), (1, .54, .20), (1, .78, .52), (1, .64, .30), (.95, .86, .70)]
+WARM = [(1, .60, .26), (1, .68, .36), (1, .54, .20), (1, .78, .52), (1, .64, .30), (1, .84, .60)]
 
 
 def room_box(F, r, w, h, t0, lit, full=True, lim=(-9, 9, 9, 9)):
@@ -107,7 +107,7 @@ def room_box(F, r, w, h, t0, lit, full=True, lim=(-9, 9, 9, 9)):
     D_, H = min(D_, lim[2]), min(H, lim[3]); s0 = -W_ / 2 + r.uniform(-.4, .4); s1 = min(s0 + W_, lim[1]); s0 = max(s0, lim[0]); W_ = s1 - s0; b0 = t0 - (r.uniform(.75, .9) if H > 2 else .05); n1 = -.16; n0 = n1 - D_
     wall = jit(r.choice(['#d9cdb4', '#c7b79b', '#9fb0a6', '#c98f6b', '#b7b9bd', '#d8b98a', '#8d9f9a', '#e3dccb']), r)
     lamp = np.array([r.uniform(s0 + .3, s1 - .3), n1 - r.uniform(.4, .8) * D_, b0 + min(H - .3, r.choice([2.05, 2.2, 1.35, 1.5]))])
-    tint = np.array(r.choice(WARM)); power = r.uniform(1.3, 3.0) if lit else 0
+    tint = np.array(r.choice(WARM)); power = r.uniform(1.8, 3.5) if lit else 0
     def lum(P, N, alb):
         d = lamp - P; q = (d ** 2).sum(-1)
         e = power * np.maximum((d * N).sum(-1), 0) / np.maximum(q, .05) ** 1.5 * .9 + power * .085
@@ -454,6 +454,13 @@ def hang(a, b, sag, r, col, k=8):
     return p
 
 
+def festoon(a, b, sag, step=.55, size=.026):
+    """Bulbs on a slack wire."""
+    a, b = np.array(a, float), np.array(b, float); hang(a, b, sag, .007, (.03, .03, .03), 10); k = max(2, int(np.linalg.norm(b - a) / step))
+    for q in range(1, k):
+        t = q / k; o = a + (b - a) * t - UP * (sag * 4 * t * (1 - t) + .06); ribbon(o - UP * size * 1.5, o + UP * size * 1.5, size, (7.5, 3.9, 1.35))
+
+
 # ---------------------------------------------------------------- buildings
 
 BRICK = ['#8f4a34', '#7a3f2e', '#a35c3f', '#6d3a2c', '#9a6a4c', '#b0805c', '#5f3a30']
@@ -464,7 +471,7 @@ buildings = []
 
 def style(r, mat=None):
     m = mat or r.choice(['brick', 'brick', 'stucco', 'stucco', 'stucco'])
-    st = dict(mat=m, col=r.choice(BRICK if m == 'brick' else STUCCO), trim=r.choice(['#cdbfa6', '#b9aa92', '#d9d0bf', '#a99a86']), frame=r.choice(['#e2dccd', '#d5cfc0', '#3a4642', '#6b3a2c', '#ccc6b6', '#4a4038']), w=r.uniform(.95, 1.25), h=r.uniform(1.55, 1.95), bay=r.uniform(2.3, 3.1), reveal=r.uniform(.12, .22), head=r.choice(['stone', 'arch', 'hood'] if m == 'brick' else ['none', 'hood', 'stone', 'none']), sash='sash' if m == 'brick' else r.choice(['case', 'case', 'sash']), lites=r.choice([0, 2, 2, 3]), lit=r.uniform(.22, .42), roof='flat')
+    st = dict(mat=m, col=r.choice(BRICK if m == 'brick' else STUCCO), trim=r.choice(['#cdbfa6', '#b9aa92', '#d9d0bf', '#a99a86']), frame=r.choice(['#e2dccd', '#d5cfc0', '#3a4642', '#6b3a2c', '#ccc6b6', '#4a4038']), w=r.uniform(.95, 1.25), h=r.uniform(1.55, 1.95), bay=r.uniform(2.3, 3.1), reveal=r.uniform(.12, .22), head=r.choice(['stone', 'arch', 'hood'] if m == 'brick' else ['none', 'hood', 'stone', 'none']), sash='sash' if m == 'brick' else r.choice(['case', 'case', 'sash']), lites=r.choice([0, 2, 2, 3]), lit=r.uniform(.36, .62), roof='flat')
     st['surround'] = m == 'stucco' and r.random() < .6
     if m == 'stucco' and r.random() < .4:
         st['shutters'] = r.choice(['#4f6a5c', '#5c4433', '#6f8288', '#7a6a50'])
@@ -603,21 +610,28 @@ def detail(B):
     roof_skin(B, r)
 
 
+def letters(text, h, face='/usr/share/fonts/opentype/inter/Inter-Black.otf', n=44):
+    """Signwriter's capitals h high, as rectangles (x0, x1, z0, z1) from the left foot of the first letter."""
+    from PIL import Image, ImageDraw, ImageFont
+    f = ImageFont.truetype(face, int(n / .727)); w = int(f.getlength(text)) + 8; im = Image.new('L', (w, n + 8), 0); ImageDraw.Draw(im).text((2, n + 2), text, font=f, fill=255, anchor='ls'); a = np.asarray(im) > 127
+    out, open_ = [], {}
+    for y in range(a.shape[0] + 1):
+        row = np.diff(np.concatenate([[0], a[y].astype(int), [0]])) if y < a.shape[0] else np.zeros(w + 1, int); runs = set(zip(np.nonzero(row == 1)[0], np.nonzero(row == -1)[0]))
+        for k in [k for k in open_ if k not in runs]:
+            out.append((k[0], k[1], n + 2 - y, n + 2 - open_.pop(k)))
+        for k in runs: open_.setdefault(k, y)
+    return np.array(out, float) * h / n, w * h / n
+
+
 def mural(F, r, L, H, top):
-    """An old painted advertisement, worn past reading."""
-    s0, s1, t0, t1 = L * .14, L * .62, top - 5.9, top - .9
-    quads(F.at(0, .004, 0), 'ghost', [[(s0, 0, t0), (s1, 0, t0), (s1, 0, t1), (s0, 0, t1)]], lin('#c9b48a'))
-    g = Frame(F.o, F.M[0], F.M[1])
-    for i, (a, b, c) in enumerate(((.62, .82, '#7d2f22'), (.36, .54, '#2c4a50'), (.12, .24, '#4a3324'))):
-        x, h = s0 + .5, (t1 - t0)
-        while x < s1 - .9:
-            w = h * (b - a) * r.uniform(.5, .8); e = h * (b - a) * .18; z0, z1 = t0 + h * a, t0 + h * b; V = []
-            V.append([(x, .006, z0), (x + e, .006, z0), (x + e, .006, z1), (x, .006, z1)])
-            for q in r.sample([0, .42, .82], 2):
-                z = z0 + (z1 - z0) * q; V.append([(x, .006, z), (x + w, .006, z), (x + w, .006, z + e), (x, .006, z + e)])
-            if r.random() < .5:
-                V.append([(x + w - e, .006, z0), (x + w, .006, z0), (x + w, .006, z1), (x + w - e, .006, z1)])
-            quads(g, 'ghost', V, lin(c)); x += w + e * 1.4
+    """A sign painted straight on the bricks, long out of business: a pale field, a rule round it, two lines of capitals. Faded, but it reads."""
+    s0, s1, t0, t1 = L * .085, L * .675, top - 3.30, top - .60; W = s1 - s0
+    def field(a, b, c, d, n, col): quads(F, 'ghost', [[(a, n, c), (b, n, c), (b, n, d), (a, n, d)]], lin(col))
+    field(s0, s1, t0, t1, .004, '#e9dab8')
+    for a, b, c, d in ((s0 + .10, s1 - .10, t1 - .17, t1 - .10), (s0 + .10, s1 - .10, t0 + .10, t0 + .17), (s0 + .10, s0 + .17, t0 + .10, t1 - .10), (s1 - .17, s1 - .10, t0 + .10, t1 - .10)): field(a, b, c, d, .006, '#8c3a22')
+    for text, z, h, col in (('TURN & SONS', t0 + 1.27, 1.02, '#14303f'), ('LOCKS  CLOCKS  KEYS', t0 + .44, .47, '#8c3a22')):
+        q, w = letters(text, h); k = min(1, (W - .62) / w); x = (s0 + s1) / 2 - w * k / 2
+        quads(F, 'ghost', [[(x + a * k, .007, z + c), (x + b * k, .007, z + c), (x + b * k, .007, z + d), (x + a * k, .007, z + d)] for a, b, c, d in q], lin(col))
 
 
 def far_wall(F, r, L, B, st, nb, bw):
@@ -629,13 +643,13 @@ def far_wall(F, r, L, B, st, nb, bw):
         for i in range(nb):
             c = (i + .5) * bw; w, h = (bw * .92, B['fh'] * .62) if band else (min(st['w'], bw * .6), st['h'] * .95)
             V = [(c - w / 2, .01, t), (c + w / 2, .01, t), (c + w / 2, .01, t + h), (c - w / 2, .01, t + h)]
-            (L_ if r.random() < st['lit'] * .75 else G).append(V)
+            (L_ if r.random() < st['lit'] * .85 else G).append(V)
             if not band:
                 T.append([(c - w / 2 - .1, .03, t - .14), (c + w / 2 + .1, .03, t - .14), (c + w / 2 + .1, .03, t), (c - w / 2 - .1, .03, t)])
     if G:
         quads(F, 'pane', G, [np.ones(3) * r.uniform(.5, 1.3) for _ in G])
     if L_:
-        quads(F, 'glow', L_, [np.array(r.choice(WARM)) * r.uniform(.35, 1.5) for _ in L_])
+        quads(F, 'glow', L_, [np.array(r.choice(WARM)) * r.uniform(.5, 2.6) for _ in L_])
     if T:
         quads(F, 'paint', T, lin(st['trim']))
 
@@ -791,9 +805,7 @@ def terrace(B, r, s0, s1, n0, n1):
     for x, y in P:
         ribbon(f.pts((x, y, 0)), f.pts((x, y, 2.75)), .025, (.09, .06, .04))
     for i, j in ((0, 1), (1, 2), (3, 0), (1, 3)):
-        a, b = f.pts((*P[i], 2.7)), f.pts((*P[j], 2.7)); hang(a, b, .32, .006, (.03, .03, .03), 8); L = np.linalg.norm(b - a); k = int(L / .55)
-        for q in range(1, k):
-            t = q / k; o = a + (b - a) * t - UP * (.32 * 4 * t * (1 - t) + .06); ribbon(o - UP * .032, o + UP * .032, .020, (4.2, 2.4, .95))
+        festoon(f.pts((*P[i], 2.7)), f.pts((*P[j], 2.7)), .32)
 
 
 def bush(F, r, a, b, t0, h, n=420, col=None):
@@ -1045,10 +1057,10 @@ def layout():
     r = R
     # Blocks opposite, either side of a street that runs away from us, a little off the sun
     def B_(y0, y1, fl, x0=-33.5, x1=-21, **k):
-        st = style(r, k.get('mat')); st.update(lit=.36); st.update(k); return building(x0, x1, y0, y1, fl, st, 0, r.randrange(9999), True, name=k.get('name', ''))
+        st = style(r, k.get('mat')); st.update(lit=.58); st.update(k); return building(x0, x1, y0, y1, fl, st, 0, r.randrange(9999), True, name=k.get('name', ''))
     corner = dict(street=['+x', '-y'], eaves=['+x', '-y'])
     R1 = B_(5, 15.5, 4, name='R1', mat='stucco', col='#cdb48a', trim='#dcd2bd', frame='#37504c', shutters='#4c6a62', surround=True, head='hood', w=1.05, h=1.85, bay=2.62, sash='case', lites=2, balc=3, cornice='bracket', quoins=True, awning=True, **corner)
-    R2 = B_(15.5, 27, 6, name='R2', mat='brick', col='#8a4732', trim='#c8b99e', frame='#d9d2c2', head='stone', w=1.12, h=1.80, bay=2.85, sash='sash', lites=2, escape=1, cornice='bracket', corn='#4a5a50', mural='-y', ac=.14)
+    R2 = B_(15.5, 27, 5, name='R2', mat='brick', col='#8a4732', trim='#c8b99e', frame='#d9d2c2', head='stone', w=1.12, h=1.80, bay=2.85, sash='sash', lites=2, escape=1, cornice='bracket', corn='#4a5a50', mural='-y', ac=.14)
     R3 = B_(27, 36, 5, mat='stucco', col='#c98f5e', trim='#e0d4bc', head='none', surround=True, shutters='#5b7276', w=1.0, h=1.9, bay=2.25, sash='case', balc=2, cornice='plain')
     R4 = B_(36, 43, 4, mat='brick', col='#a5775a', roof='mansard', cornice='none', eaves=[])
     L1 = B_(-19, -7, 5, name='L1', mat='brick', col='#6f3b2d', trim='#c3b294', frame='#24302e', head='hood', w=1.15, h=1.9, bay=2.4, sash='sash', lites=3, cornice='bracket', corn='#b9a888', street=['+x', '+y'], eaves=['+x', '+y'])
@@ -1061,7 +1073,7 @@ def layout():
     for B in (R2, R3, L1, L3):
         clutter(B, random.Random(B['seed'] + 1), 1.0)
     # Roof garden opposite the window
-    q = random.Random(4); terrace(R1, q, -.6, 5.6, -4.4, 1.6); stair_head(R1, q, -3.6, 3.0); chimney(R1, q, 2.4, 4.4, 1.7, 1.3); chimney(R1, q, -4.9, -4.3, 1.5); ac(R1, q, -3.3, -1.2); ac(R1, q, -3.3, -2.8, .9); vent(R1, q, -1.5, 4.2); vent(R1, q, -5.0, .6); skylight(R1, q, .6, 3.2); washing(R1, q, -1.5, -4.2, .8, 2.0); aerial(R1, q, -4.6, 4.5, 3.4); dish(R1, q, 5.3, 4.6)
+    q = random.Random(4); terrace(R1, q, -.6, 5.6, -4.4, 1.6); stair_head(R1, q, -4.6, -2.6); chimney(R1, q, 4.4, 4.5, 1.7, 1.3); chimney(R1, q, -4.9, -4.3, 1.5); ac(R1, q, -3.3, -1.2); ac(R1, q, -3.3, -2.8, .9); vent(R1, q, -1.5, 4.2); vent(R1, q, -5.0, .6); skylight(R1, q, .6, 3.2); washing(R1, q, -1.5, -4.2, .8, 2.0); aerial(R1, q, -4.6, 4.5, 3.4); dish(R1, q, 5.3, 4.6)
     tank(R2, q, -1.2, -2.2, 1.0)
     for y, a in ((-2.9, 1.9), (-2.45, .4), (-2.0, 2.6), (2.6, -.5), (4.4, 1.2)):
         pigeon(R1['F'].pts((R1['a'] + .22, y, R1['H'] + R1['p'])), a, q)
@@ -1147,11 +1159,11 @@ def layout():
             ribbon((x, y, GROUND + 5.92), (x, y, GROUND + 6.75), .006, IRON)
     for y in range(-40, 56, 16):
         hang((-20.9, y, GROUND + 7.6), (-2.7, y, GROUND + 7.6), .85, .008, IRON, 6)
-    # Telephone wires over the side street, and bunting left up from some feast
+    # Telephone wires over the side street
     hang((-22.5, 5, -3.4), (-23.2, -7, -1.2), .7, .010, IRON, 10); hang((-24.2, 5, -4.3), (-23.4, -7, -1.4), .8, .008, IRON, 10); hang((-38, 5, -4), (-38.5, -7, -5), .6, .010, IRON, 8)
-    p = hang((-29, 5, -7.2), (-29.6, -7, -7.6), .8, .007, IRON, 24)
-    for i in range(24):
-        a, b = p[i], p[i + 1]; c = lin(('#c8452e', '#e2b13c', '#2f8f8c', '#e6dcc6')[i % 4]) * .55; swatches.setdefault(('b', i % 4), dict(col=c, p=a, quads=[]))['quads'].append(np.array([a, b, (a + b) / 2 - UP * .34, (a + b) / 2 - UP * .34]))
+    # Bulbs zigzag down the side street, over the café tables
+    for (x0, y0, z0), (x1, y1, z1) in zip(((-23.5, 5, -7.4), (-27.5, -7, -7.0), (-32, 5, -7.6), (-37, -7, -7.2), (-42.5, 5, -7.8)), ((-27.5, -7, -7.0), (-32, 5, -7.6), (-37, -7, -7.2), (-42.5, 5, -7.8), (-49, -7, -7.4))):
+        festoon((x0, y0, z0), (x1, y1, z1), .7, .72, .034)
     # Our own side of the street: it catches the full sun and throws it back across
     st = style(r, 'stucco'); st.update(col='#9aa0a4', lit=.1, roof='flat', cornice='none', shutters=None)
     F = Frame((-2.62, 58, GROUND), (0, -1, 0), (-1, 0, 0)); H = 25.5; L = 116; holes = []; rr = random.Random(3)
@@ -1186,13 +1198,13 @@ def skyline(r):
                 continue
             placed.append((cx, cy, rad)); k += 1; turn = .24 * math.sin(az * 2.3 + 1) + .02 * r.gauss(0, 1)
             away = abs(az - sun); lim = 1.6 + D * math.tan(math.radians(r.uniform(.6, 2.6) + (1.4 if .25 < az < .75 else 0)))
-            tower = away > .20 and r.random() < (.16 if .15 < az < .95 or az < -.55 else .06)
-            top = 1.6 + D * math.tan(math.radians(r.uniform(4.2, 8.2))) if tower else lim
+            tower = away > .20 and r.random() < (.40 if .15 < az < 1.15 else .22 if az < -.55 else .08)
+            top = 1.6 + D * math.tan(math.radians(r.uniform(4.0, 9.5) * (1 - .18 * (d0 > 400)))) if tower else lim
             if tower:
                 w = min(w, r.uniform(16, 24) * s ** .5); d = min(d, w * 1.1)
             st = style(r); st.update(roof='flat' if tower or r.random() < .6 else 'gable', cornice='none', q=.9)
             if tower:
-                st.update(col=r.choice(['#8a9296', '#a39c92', '#9a8878', '#77828a', '#b3a898']), band=r.random() < .55, bay=r.uniform(3, 4.2), lit=.30, trim='#a9a49a')
+                st.update(col=r.choice(['#8a9296', '#a39c92', '#9a8878', '#77828a', '#b3a898']), band=r.random() < .55, bay=r.uniform(2.3, 3.2), lit=.52, trim='#a9a49a')
             put(az, D, w, d, top - GROUND, st, turn)
             if tower or r.random() < .35:
                 b = buildings[-1]; f = b['F'].at(0, 0, b['H'], 'relief'); a_, b_, h = b['a'] * r.uniform(.25, .5), b['b'] * r.uniform(.25, .5), r.uniform(2.5, 5.5); box(f, 'paint', -a_, a_, -b_, b_, 0, h, lin(st['col']) * .8, '-t'); stand(f, -a_, a_, -b_, b_, 0, h, 'relief', 1, 1, '-t')
@@ -1412,7 +1424,7 @@ def ray_maps(group):
 
 # ---------------------------------------------------------------- materials
 
-HAZE_L = 430.0
+HAZE_L = 340.0
 
 
 def materials(out):
@@ -1501,7 +1513,7 @@ def materials(out):
     c = g.scale(g.col, g.ramp(g.noise(2.6, 6, rough=.7), .25, .75, .84, 1.12)); c = g.grime(c, .55)
     bare = g.ramp(g.math('ADD', g.noise(.42, 7, rough=.62), g.math('MULTIPLY', g.dirt, .10)), .705, .715); c = g.mixc(bare, c, br); g.done(g.pbr(c, .92, .15, (g.noise(9, 4), .25, .01)))
     g = G('paint'); g.done(g.pbr(g.grime(g.scale(g.col, g.ramp(g.noise(6, 4), .3, .7, .88, 1.08)), .5), .6, .3))
-    g = G('ghost'); w = g.ramp(g.noise(1.7, 8, rough=.72), .40, .62, .72, .12); c = g.pbr(g.grime(g.col, .4), .92, .1); g.done(g.n('MixShader', v=(w, g.n('BsdfTransparent'), g.fog(c))), False)
+    g = G('ghost'); w = g.ramp(g.noise(2.3, 8, rough=.72), .42, .68, .30, .02); c = g.pbr(g.grime(g.col, .4), .92, .1); g.done(g.n('MixShader', v=(w, g.n('BsdfTransparent'), g.fog(c))), False)
     g = G('mark'); w = g.ramp(g.noise(2.2, 8, rough=.75), .38, .60, .75, .05); g.done(g.n('MixShader', v=(w, g.n('BsdfTransparent'), g.fog(g.pbr(g.col, .8, .2)))), False)
     g = G('metal'); g.done(g.pbr(g.scale(g.col, g.ramp(g.noise(5, 4), .3, .7, .75, 1.2)), .5, .45))
     g = G('steel'); g.done(g.pbr(g.col, .22, .5, metal=.9))
@@ -1611,7 +1623,7 @@ def trace(out, spp, group):
     d = np.stack([-np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.clip(np.sin(e), .025, .16)], -1); d /= np.linalg.norm(d, axis=-1, keepdims=True); SKY.save_hdr(out + '/haze.hdr', np.roll(SKY.clear(d) * .88, 512, 1))
     materials(out); flush(out + '/scene.npz'); step('built')
     sc = bpy.context.scene; w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; n, l = w.node_tree.nodes, w.node_tree.links; t = n.new('ShaderNodeTexEnvironment'); t.image = bpy.data.images.load(out + '/sky4k.hdr'); l.new(t.outputs[0], n['Background'].inputs[0])
-    s = light.add('SUN', 'sun', (0, 0, 5), 17.0, (1, .66, .36), angle=math.radians(1.1)); s.rotation_mode = 'QUATERNION'; s.rotation_quaternion = light.SUN_DIR.to_track_quat('-Z', 'Y')
+    s = light.add('SUN', 'sun', (0, 0, 5), 19.0, (1, .56, .25), angle=math.radians(1.1)); s.rotation_mode = 'QUATERNION'; s.rotation_quaternion = light.SUN_DIR.to_track_quat('-Z', 'Y')
     c = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(c); sc.camera = c; c.data.type = 'CUSTOM'; c.data.custom_mode = 'INTERNAL'
     r = sc.render; r.engine = 'CYCLES'; r.resolution_x = r.resolution_y = S; cy = sc.cycles; cy.shading_system = True; cy.samples = spp; cy.max_bounces = 5; cy.diffuse_bounces = 3; cy.glossy_bounces = 3; cy.transparent_max_bounces = 24; cy.sample_clamp_indirect = 3; cy.use_denoising = True; cy.denoising_input_passes = 'RGB_ALBEDO_NORMAL'; cy.denoising_prefilter = 'ACCURATE'; cy.use_adaptive_sampling = True; cy.adaptive_threshold = .02; cy.use_auto_tile = True; cy.tile_size = 1024; cy.filter_width = 1.1
     from cycles import osl

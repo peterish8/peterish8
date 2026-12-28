@@ -1,6 +1,7 @@
 import { cameraFor, HOME, VIEWS } from './views.js'
 import * as THREE from 'three'
 import { makeEngine, unpack, TIERS } from './engine.js'
+import { makePace } from './pace.js'
 import { Cube, FACES, KEYS, COLOR_NAMES, axisOf, angleOf, inverse } from './cube.js'
 import { FRONT_ON, REST } from './screen.js'
 import { makeWeb } from './web.js'
@@ -11,6 +12,8 @@ import { ROOM, SPAWN } from './layout.js'
 import { Sound } from './sound.js'
 import { showcase } from './showcase.js'
 import { pieces, frames, square } from './places.js'
+import { makeAlbum } from './still.js'
+import { makeTube } from './tube.js'
 import PROJECTS from '../projects/projects.json'
 import GALLERY from 'gallery'
 
@@ -18,7 +21,8 @@ const $ = s => document.getElementById(s), body = document.body, canvas = $('vie
 const cube = new Cube(), input = new Input(), sound = new Sound(), query = new URLSearchParams(location.search)
 const wish = matchMedia('(prefers-reduced-motion:reduce)'), coarse = matchMedia('(pointer:coarse)')
 let eng, walker, view = 'room', calm = wish.matches, selected = 2, turning = null, dirty = 4, lost = false
-let desk = null // the computer's browser, once the room is there
+let desk = null, album = null, tv = null // the computer's browser; and without 3D, the pictures and the flat screen that stand in for the room
+const tube = () => eng ? eng.screen : tv, ground = () => album ? album.root : canvas, here = () => eng ? eng.things : album?.list || []
 if (coarse.matches) body.classList.add('touch')
 const me = $('me').querySelector('img'); me.onerror = () => { me.onerror = null; me.src = me.dataset.copy }
 if (me.complete && !me.naturalWidth) me.onerror() // It may have failed before this ran
@@ -35,27 +39,31 @@ function sync(note) {
   $('note').textContent = note || (cube.solved ? 'Solved. Scramble it to start again.' : cube.preview ? 'This turn is a preview. Look at any side, then keep it or undo it.' : 'Pick a side, then turn it. Drag the cube on the screen to look around it.')
   drawScreen()
 }
-function caption() { const s = eng.screen; return turning ? 'Turning ' + pretty(turning.m) : cube.preview ? `Preview ${pretty(cube.preview)}` : s.flat ? 'All six sides' : 'Drag to look around' }
-function drawScreen() { if (!eng) return; eng.stick(cube); eng.screen.draw(cube, turning && { axis: axisOf(turning.m), angle: turning.angle }); eng.screen.text(cube, caption(), `${cube.turns.length} turns`); touch() }
+function caption() { const s = tube(); return turning ? 'Turning ' + pretty(turning.m) : cube.preview ? `Preview ${pretty(cube.preview)}` : s.flat ? 'All six sides' : 'Drag to look around' }
+function drawScreen() { const s = tube(); if (!s) return; eng?.stick(cube); s.draw(cube, turning && { axis: axisOf(turning.m), angle: turning.angle }); s.text(cube, caption(), `${cube.turns.length} turns`); touch() }
 function choose(f) { selected = f; flat(false); aimCube(...FRONT_ON[f]); sync() }
 const ease = t => t * t * (3 - 2 * t), tweens = new Map()
-function tween(key, ms, step, done) { if (calm || !eng) { tweens.delete(key); step(1); done?.(); touch(); return } tweens.set(key, { t: 0, ms, step, done }) }
-function aimCube(y, p) { if (!eng) return; const s = eng.screen, y0 = s.yaw, p0 = s.pitch, dy = Math.atan2(Math.sin(y - y0), Math.cos(y - y0)); tween('aim', 380, k => { s.yaw = y0 + dy * ease(k); s.pitch = p0 + (p - p0) * ease(k); drawScreen() }) }
-function flat(v) { $('flat').setAttribute('aria-pressed', v); if (eng && eng.screen.flat !== v) { eng.screen.flat = v; drawScreen() } }
+function tween(key, ms, step, done) { if (calm || !tube()) { tweens.delete(key); step(1); done?.(); touch(); return } tweens.set(key, { t: 0, ms, step, done }); if (!eng) idle() }
+function run(dt) { for (const [k, t] of [...tweens]) { t.t = Math.min(1, t.t + dt * 1000 / t.ms); if (t.t >= 1) tweens.delete(k); t.step(t.t); if (t.t >= 1) t.done?.(); touch() } }
+// Without the room there is no frame loop, so this one runs only while something on the flat screen moves
+let idling = false
+function idle() { if (idling) return; idling = true; let t0 = 0; const loop = t => { const dt = t0 ? Math.min(.1, (t - t0) / 1000) : 0; t0 = t; run(dt); if (view !== 'cube' || modal()) desk?.pause(); if (!modal() && !document.hidden) tv.tick(dt); if (tweens.size || desk?.on && view === 'cube') requestAnimationFrame(loop); else idling = false }; requestAnimationFrame(loop) }
+function aimCube(y, p) { const s = tube(); if (!s) return; const y0 = s.yaw, p0 = s.pitch, dy = Math.atan2(Math.sin(y - y0), Math.cos(y - y0)); tween('aim', 380, k => { s.yaw = y0 + dy * ease(k); s.pitch = p0 + (p - p0) * ease(k); drawScreen() }) }
+function flat(v) { $('flat').setAttribute('aria-pressed', v); const s = tube(); if (s && s.flat !== v) { s.flat = v; drawScreen() } }
 // Show a turn happening, then settle the state
 function spin(m, after) {
   flat(false); turning = { m, angle: 0 }
-  tween('turn', 480, k => { turning.angle = angleOf(m) * ease(k); eng && (eng.screen.beat = Math.sin(Math.PI * k), drawScreen()) }, () => { turning = null; after(); sync() })
+  tween('turn', 480, k => { turning.angle = angleOf(m) * ease(k); tube() && (tube().beat = Math.sin(Math.PI * k), drawScreen()) }, () => { turning = null; after(); sync() })
 }
 function turn(rev) {
   if (turning) return
   const m = KEYS[selected] + (rev ? "'" : '')
   if (cube.preview === m) { $('note').textContent = 'That turn is already previewed. Keep it to turn again.'; return }
-  if (eng && !facing()) aimCube(...FRONT_ON[selected].map((a, i) => a + [-.5, .42][i] * (selected === 1 || selected === 4 ? .6 : 1)))
+  if (tube() && !facing()) aimCube(...FRONT_ON[selected].map((a, i) => a + [-.5, .42][i] * (selected === 1 || selected === 4 ? .6 : 1)))
   if (cube.preview) { const was = cube.preview; spin(inverse(was), () => { cube.discard(); queueMicrotask(() => turn(rev)) }); return }
   spin(m, () => cube.tryMove(m))
 }
-function facing() { const s = eng.screen, a = axisOf(KEYS[selected]), c = Math.cos(s.yaw), n = Math.sin(s.yaw), z = -n * a[0] + c * a[2]; return Math.sin(s.pitch) * a[1] + Math.cos(s.pitch) * z > .15 }
+function facing() { const s = tube(), a = axisOf(KEYS[selected]), c = Math.cos(s.yaw), n = Math.sin(s.yaw), z = -n * a[0] + c * a[2]; return Math.sin(s.pitch) * a[1] + Math.cos(s.pitch) * z > .15 }
 function back(fromPreview) {
   if (turning || !cube.turns.length) return
   const m = cube.turns.at(-1).m, focus = document.activeElement === $('drop')
@@ -74,12 +82,12 @@ function openDialog(d, from) { opener = from || document.activeElement; stopWalk
 for (const d of all('dialog')) {
   d.querySelector('[data-close]').onclick = () => d.close()
   d.onclick = e => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close() } }
-  d.onclose = () => { if (d.id === 'photo') filed(); (opener?.isConnected && opener !== body ? opener : canvas).focus({ preventScroll: true }); touch(); if (view === 'walk') askToLook() }
+  d.onclose = () => { if (d.id === 'photo') filed(); (opener?.isConnected && opener !== body ? opener : ground()).focus({ preventScroll: true }); touch(); if (view === 'walk') askToLook() }
 }
 const modal = () => !!document.querySelector('dialog[open]')
 let work = null // the projects dialog's own controls
 $('projects').onclick = e => openDialog($('showcase'), e.currentTarget)
-function openProject(id) { openDialog($('showcase'), canvas); work?.card(id) }
+function openProject(id) { openDialog($('showcase'), ground()); work?.card(id) }
 $('propose').onclick = e => {
   if (!cube.preview || turning) return
   const p = cube.proposal(); $('propName').textContent = p.title; $('json').textContent = p.json; $('issue').href = p.issue; $('pr').href = p.pr; $('copy').textContent = 'Copy the move'; openDialog($('proposal'), e.currentTarget)
@@ -115,24 +123,12 @@ $('reset').onclick = () => { letGo(true); if (seat) stand(); if (view === 'walk'
 // Where the pointer meets the glass, in the tube's own units
 const lit = () => $('power').getAttribute('aria-pressed') === 'true'
 function glass(e) { if (!lit()) return null; ndc.set(e.clientX / size.w * 2 - 1, 1 - e.clientY / size.h * 2); ray.setFromCamera(ndc, eng.cam); return eng.screen.at(ray.ray, eng.live.crt.geometry, eng.room.shared.uLo.value, eng.room.shared.uHi.value) }
-function startDesk(web, url, screen, changed) {
+function startDesk(web, url) {
+  const screen = () => ground().focus({ preventScroll: true }), changed = p => { tube().run(p); zoom = 1; if (album) { album.near(p === 'web'); idle() } else if (view === 'cube') depart(650); drawScreen() }
   web.calm = calm; web.touch = body.classList.contains('touch'); canvas.setAttribute('aria-describedby', 'help webHelp')
   $('reset').addEventListener('click', () => { if (view === 'cube' && desk.on) desk.home() }); for (const ev of ['blur', 'pagehide']) addEventListener(ev, () => desk.pause()); document.addEventListener('visibilitychange', () => desk.pause())
   body.classList.add('desk'); desk = makePane({ $, web, say, screen, changed, hear: n => sound.fx(n), isTouch: () => web.touch, picture: async i => { const im = new Image(); im.src = url(`p/site-${i}.webp`); await im.decode(); return im } }); if (eng) eng.desk = desk
 }
-// Without 3D the browser gets a small flat screen of its own in the panel
-function flatDesk(url) {
-  const cv = Object.assign(document.createElement('canvas'), { id: 'tube', width: 1024, height: 772, tabIndex: 0 }), c = cv.getContext('2d'); if (!c) return
-  cv.setAttribute('role', 'application'); cv.setAttribute('aria-label', 'Browser screen'); cv.setAttribute('aria-describedby', 'webHelp'); c.scale(2, 2); $('webPane').prepend(cv)
-  const web = makeWeb({ canvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), seed: Date.now() }), at = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * 512, y: (e.clientY - r.top) / r.height * 386 } }
-  let t0 = 0, y0 = null, far = false; const loop = t => { if (!desk.on) { t0 = 0; return } requestAnimationFrame(loop); const dt = t0 ? Math.min(.1, (t - t0) / 1000) : 0; t0 = t; if (!modal() && !document.hidden && web.update(dt)) web.paint(c) }
-  startDesk(web, url, () => cv.focus({ preventScroll: true }), p => { if (p === 'web') requestAnimationFrame(loop) })
-  cv.onpointerdown = e => { if (e.button > 0) return; cv.setPointerCapture(e.pointerId); web.touch = e.pointerType !== 'mouse'; y0 = e.clientY; far = false; desk.press(at(e), e.clientY) }
-  cv.onpointermove = e => { if (y0 === null) { cv.style.cursor = desk.hover(at(e)) ? 'pointer' : ''; return } far ||= Math.abs(e.clientY - y0) > 6; desk.drag(at(e), e.clientY, far) }
-  cv.onpointerup = e => { y0 = null; desk.lift(at(e), far, false) }; cv.onpointercancel = () => { y0 = null; desk.lift(null, far, true) }
-  cv.addEventListener('wheel', e => { if (desk.wheel(e)) e.preventDefault() }, { passive: false }); cv.onkeydown = e => { if (e.ctrlKey || e.metaKey || e.altKey) return; const r = desk.key(e); if (r && r !== 'type') e.preventDefault() }
-}
-
 // ---------- Cameras ----------
 // Moves start and stop without a jolt, and take longer the farther they go
 const glide = t => t * t * t * (10 - 15 * t + 6 * t * t)
@@ -143,15 +139,16 @@ const wanted = o => cameraFor(view, { ...size, panel: view === 'cube' ? $('panel
 function aimView() { touch() }
 function depart(ms = 950) { from.p.copy(pose.p); from.q.copy(pose.q); from.fov = pose.fov; from.ox = pose.ox; from.oy = pose.oy; moving = calm ? 0 : 1; wanted(to); const far = from.p.distanceTo(to.p), turn = 2 * Math.acos(Math.min(1, Math.abs(from.q.dot(to.q)))); tween('view', ms * Math.max(.75, Math.min(1.5, .5 + far * .22 + turn * .28)), k => { moving = 1 - k }) }
 // The places to stand in Room view, by button, swipe, Page Up and Page Down
-function setSpot(i, ms = 1150) { spot = (i + VIEWS.length) % VIEWS.length; orbit = { ...HOME }; for (const b of all('#spots div button')) b.dataset.spot === VIEWS[spot].id ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'); if (eng && view === 'room') { cue(null); depart(ms); say(VIEWS[spot].name) } }
-VIEWS.forEach((v, i) => { const b = document.createElement('button'); b.textContent = v.name; b.dataset.spot = v.id; b.onclick = e => { setSpot(i); if (e.detail) canvas.focus({ preventScroll: true }) }; $('spots').children[1].append(b) }); setSpot(0)
+function setSpot(i, ms = 1150) { const way = i < spot ? -1 : 1; i = (i + VIEWS.length) % VIEWS.length; if (album) for (let k = 0; k < 4 && !album.has(VIEWS[i].id); k++) i = (i + way + VIEWS.length) % VIEWS.length; spot = i; orbit = { ...HOME }; for (const b of all('#spots div button')) b.dataset.spot === VIEWS[spot].id ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'); if (view !== 'room') return; if (eng) { cue(null); depart(ms) } else if (album) album.show(VIEWS[spot].id); else return; say(VIEWS[spot].name) }
+VIEWS.forEach((v, i) => { const b = document.createElement('button'); b.textContent = v.name; b.dataset.spot = v.id; b.onclick = e => { setSpot(i); if (e.detail) ground().focus({ preventScroll: true }) }; $('spots').children[1].append(b) }); setSpot(0)
 for (const b of all('[data-step]')) b.onclick = () => setSpot(spot + +b.dataset.step)
 // Sitting down, or leaning in to look at something. Moving, Esc or Step back gets you up again
 let seat = null, seatName = '', glance = { yaw: 0, pitch: 0 }, heading = null, cameFrom = ''
-const isTouch = () => body.classList.contains('touch'), byName = n => eng.things.find(t => t.name === n)
+const isTouch = () => body.classList.contains('touch'), byName = n => here().find(t => t.name === n)
 // What E does while you look closely at something: the thing itself goes on working
 const subject = () => seat && !seat.free && seatName !== 'arcade' && eng.things.find(t => t.near === seatName || t.place === seatName) || null
 function settleAt(name) {
+  if (album) return hang(name)
   if (seatName === name || !eng.toys.places[name]) return
   const was = seat ? cameFrom : view, free = eng.toys.places[name].free
   if (view !== 'walk') go('walk')
@@ -162,24 +159,26 @@ function settleAt(name) {
   seat.c ? eng.post.focus?.(reach()) : eng.post.focus?.(0, 0)
   if (name === 'arcade') { eng.toys.act.arcade(true); hint(isTouch() ? 'Drag anywhere to steer. Fence off the dark and keep clear of the sparks.' : '[W] [A] [S] [D] or arrows steer|Fence off the dark and keep clear of the sparks') }
   else if (seat.free) hint(isTouch() ? '' : 'Drag to look around|Move to get up')
-  else if (p) hint(isTouch() || eng.things.filter(t => t.kind).length < 2 ? '' : '[←] [→] along the wall')
+  else if (p) hint(isTouch() || here().filter(t => t.kind).length < 2 ? '' : '[←] [→] along the wall')
   else hint(isTouch() ? t ? `Tap it: ${text(t).toLowerCase()}` : '' : t ? `[E] ${text(t).toLowerCase()}` : '')
 }
 // How far away the thing you lean in to will be
 const reach = () => { const o = wanted({ p: new THREE.Vector3(), q: new THREE.Quaternion() }); return Math.hypot(...seat.c.map((x, i) => x - o.p.getComponent(i))) }
 function stand() {
+  if (album && seatName) { seatName = ''; body.classList.remove('seated'); $('plate').hidden = true; album.hang(null); hint(''); ground().focus({ preventScroll: true }); return }
   if (!seat) return
-  if (seatName === 'arcade') eng.toys.act.arcade(false); seat = null; seatName = eng.toys.s.seat = ''; body.classList.remove('seated'); $('plate').hidden = true; eng.post.focus?.(0, 0); stopWalking(); hint(''); touch(); if (document.activeElement === $('leave') || document.activeElement === body || $('plate').contains(document.activeElement)) canvas.focus({ preventScroll: true })
+  if (seatName === 'arcade') eng.toys.act.arcade(false); seat = null; seatName = eng.toys.s.seat = ''; body.classList.remove('seated'); $('plate').hidden = true; eng.post.focus?.(0, 0); stopWalking(); hint(''); touch(); if (document.activeElement === $('leave') || document.activeElement === body || $('plate').contains(document.activeElement)) ground().focus({ preventScroll: true })
   if (cameFrom === 'room') go('room'); else depart(650)
 }
 $('leave').onclick = () => { if (holding()) letGo(true); else stand() }
 // The paper label beside a picture
-function label(p) { const f = $('plate'), a = f.querySelector('a'); f.querySelector('strong').textContent = p.title; f.querySelector('p').textContent = p.about; f.querySelector('small').textContent = p.where; a.hidden = !p.link; if (p.link) { a.href = p.link; a.textContent = p.linkLabel; a.setAttribute('aria-label', `${p.linkLabel}: ${p.where}`) } else a.removeAttribute('href'); f.querySelector('.turn').hidden = eng.things.filter(t => t.kind).length < 2; say(`${p.title}. ${p.about}`) }
+function label(p) { const f = $('plate'), a = f.querySelector('a'); f.querySelector('strong').textContent = p.title; f.querySelector('p').textContent = p.about; f.querySelector('small').textContent = p.where; a.hidden = !p.link; if (p.link) { a.href = p.link; a.textContent = p.linkLabel; a.setAttribute('aria-label', `${p.linkLabel}: ${p.where}`) } else a.removeAttribute('href'); f.querySelector('.turn').hidden = here().filter(t => t.kind).length < 2; say(`${p.title}. ${p.about}`) }
 // The next picture along the wall
-function along(d) { const l = eng.things.filter(t => t.kind).sort((a, b) => a.spot.n[0] - b.spot.n[0] || (a.spot.c[2] - b.spot.c[2]) * -Math.sign(a.spot.n[0] || 1) || b.spot.c[1] - a.spot.c[1]), i = l.findIndex(t => t.name === seatName); if (i >= 0) settleAt(l[(i + d + l.length) % l.length].name) }
+function along(d) { const l = here().filter(t => t.kind).sort((a, b) => a.spot.n[0] - b.spot.n[0] || (a.spot.c[2] - b.spot.c[2]) * -Math.sign(a.spot.n[0] || 1) || b.spot.c[1] - a.spot.c[1]), i = l.findIndex(t => t.name === seatName); hang.way = d; if (i >= 0) settleAt(l[(i + d + l.length) % l.length].name) }
 for (const b of all('[data-by]')) b.onclick = () => along(+b.dataset.by)
 function lookBy(dx, dy) { if (!seat) walker.look(dx, dy); else if (seat.free) { glance.yaw = Math.max(-1.5, Math.min(1.5, glance.yaw - dx)); glance.pitch = Math.max(-.9, Math.min(.8, glance.pitch - dy)) } }
 function go(v) {
+  if (album) return leaf(v)
   if (v === view && v !== 'walk') return
   cameFrom = ''; pinned = null
   if (v !== 'walk') letGo(true)
@@ -189,7 +188,7 @@ function go(v) {
   view = v; body.dataset.view = v; for (const b of all('[data-go]')) b.setAttribute('aria-pressed', b.dataset.go === v)
   if (!seat) depart(); cue(null); eng.hover.value = 0
   say({ cube: 'Cube view', room: 'Room view', walk: 'Walk view' }[v]); hint(v === 'room' ? isTouch() ? 'Drag to look. Tap anything that looks useful.' : 'Drag to look around|Click anything that looks useful' : '')
-  if (v === 'walk') { canvas.focus({ preventScroll: true }); askToLook() }
+  if (v === 'walk') { ground().focus({ preventScroll: true }); askToLook() }
 }
 for (const b of all('[data-go]')) b.onclick = () => { if (b.dataset.go === 'cube') desk?.run('cube'); go(b.dataset.go); if (b.dataset.go === 'walk' && !coarse.matches) lock() }
 
@@ -233,7 +232,7 @@ function cue(t, at) {
   if (!t) return
   const had = [...tag.querySelectorAll('button, a')].indexOf(document.activeElement)
   tag.firstElementChild.textContent = t.title
-  tag.lastElementChild.replaceChildren(...list.map(o => { const b = document.createElement(o.href ? 'a' : 'button'), k = document.createElement('kbd'); if (o.href) { Object.assign(b, { href: o.href, target: '_blank', rel: 'noopener', className: 'button' }) } else b.onclick = () => { pinned = null; o.run(); if (view === 'room' && isTouch()) cue(null); if (!modal()) canvas.focus({ preventScroll: true }) }; k.textContent = o.key; b.append(k, o.text); return b }))
+  tag.lastElementChild.replaceChildren(...list.map(o => { const b = document.createElement(o.href ? 'a' : 'button'), k = document.createElement('kbd'); if (o.href) { Object.assign(b, { href: o.href, target: '_blank', rel: 'noopener', className: 'button' }) } else b.onclick = () => { pinned = null; o.run(); if (view === 'room' && isTouch()) cue(null); if (!modal()) ground().focus({ preventScroll: true }) }; k.textContent = o.key; b.append(k, o.text); return b }))
   if (had >= 0) tag.querySelectorAll('button, a')[had]?.focus({ preventScroll: true })
   // Below the crosshair, or just below where the pointer first met the thing, so it can be reached
   if (fresh) { const x = at?.x ?? size.w / 2, y = at?.y ?? size.h / 2, half = (tag.offsetWidth || 240) / 2 + 10, cx = Math.max(half, Math.min(size.w - half, x)); tag.style.left = cx + 'px'; tag.style.top = y + 'px'; tag.classList.toggle('up', y > size.h - 210); tag.classList.toggle('side', Math.abs(cx - x) > 2) }
@@ -277,7 +276,7 @@ function use(t) {
   if (t.carry && view !== 'walk') go('walk')
   if (t.carry && seat) stand()
   const n = t.name, acts = eng.toys.act
-  if (n === 'frame') openDialog($('showcase'), canvas)
+  if (n === 'frame') openDialog($('showcase'), ground())
   else if (t.project) openProject(t.project)
   else if (t.kind) settleAt(n)
   else if (n === 'screen') { if ($('power').getAttribute('aria-pressed') !== 'true') toggle('power'); go('cube') }
@@ -302,7 +301,7 @@ function listThings() {
     const s = document.createElement('section'), h = document.createElement('h3'), d = document.createElement('div'); h.textContent = g; s.append(h, d)
     for (const t of items.filter(t => t.group === g)) {
       const b = document.createElement('button'); b.dataset.name = t.name; b.append(Object.assign(document.createElement('span'), { textContent: t.title }), Object.assign(document.createElement('small'), { textContent: text(t) })); if (t.state) b.setAttribute('aria-pressed', !!t.state())
-      b.onclick = () => { if (t.place || t.carry || t.kind || t.project || ['frame', 'screen', 'cube', 'camera'].includes(t.name)) { $('things').close(); canvas.focus({ preventScroll: true }); use(t) } else { t.name === 'power' ? toggle('power') : use(t); stir = performance.now() + 5000; listThings() } }
+      b.onclick = () => { if (t.place || t.carry || t.kind || t.project || ['frame', 'screen', 'cube', 'camera'].includes(t.name)) { $('things').close(); ground().focus({ preventScroll: true }); use(t) } else { t.name === 'power' ? toggle('power') : use(t); stir = performance.now() + 5000; listThings() } }
       d.append(b)
     }
     return s
@@ -339,7 +338,7 @@ function filed() { if (eng) eng.toys.s.photo = false; $('flash').classList.remov
 let held = null, pinch = null; const fingers = new Map()
 canvas.addEventListener('pointerdown', e => {
   if (!eng || (e.button > 0)) { if (eng && e.button === 2 && view === 'walk' && locked) second(); return }
-  canvas.focus({ preventScroll: true }); const t = e.timeStamp
+  ground().focus({ preventScroll: true }); const t = e.timeStamp
   if (e.pointerType === 'touch') body.classList.add('touch')
   if (view === 'walk') {
     if (e.pointerType === 'touch') { canvas.setPointerCapture(e.pointerId); const p = input.touchStart(e.pointerId, e.clientX, e.clientY, byName(seatName)?.kind ? 0 : size.w, size.h, t, seatName === 'arcade'); if (p.steer) stick(e.clientX, e.clientY, 0, 0) }
@@ -371,7 +370,7 @@ canvas.addEventListener('pointermove', e => {
   if (e.pointerType === 'mouse') {
     par.tx = e.clientX / size.w * 2 - 1; par.ty = e.clientY / size.h * 2 - 1
     if (view === 'cube') canvas.classList.toggle('point', !!desk?.hover(glass(e)))
-    else { const t = moving > .05 ? null : under(e.clientX, e.clientY); hoverOn(t, { x: e.clientX, y: e.clientY }); canvas.classList.toggle('point', !!t) }
+    else { const t = moving > .05 && !arriving ? null : under(e.clientX, e.clientY); hoverOn(t, { x: e.clientX, y: e.clientY }); canvas.classList.toggle('point', !!t) }
     touch()
   }
 })
@@ -430,7 +429,7 @@ canvas.addEventListener('keydown', e => {
 addEventListener('keyup', e => { desk?.keyup(e); if (input.key(e.code, false)) touch() })
 
 // ---------- Frame loop ----------
-let stir = 0, renderer, tier, scale, last = 0, clock = 0, slow = 0, acc = 0, count = 0
+let stir = 0, renderer, tier, scale, last = 0, clock = 0, acc = 0, count = 0; const pace = makePace()
 const stats = { frames: 0, ms: 0, worst: 0, load: 0, tier: '', scale: 0 }; if (query.has('stats')) { const p = document.createElement('pre'); p.id = 'stats'; p.style.cssText = 'position:fixed;left:12px;top:62px;z-index:9;margin:0;pointer-events:none;max-height:none;font-size:12px'; body.append(p); stats.el = p }
 function resize() { size.w = innerWidth; size.h = innerHeight; if (!eng) return; const d = Math.min(devicePixelRatio || 1, tier.dpr) * scale; renderer.setPixelRatio(1); renderer.setSize(Math.max(2, Math.round(size.w * d)), Math.max(2, Math.round(size.h * d)), false); eng.size(renderer.domElement.width, renderer.domElement.height); touch() }
 function frame(now) {
@@ -440,7 +439,7 @@ function frame(now) {
   if (desk.web.calm !== calm) { desk.web.calm = calm; desk.web.dirty = true }
   if (modal() || view !== 'cube') desk.pause()
   if (modal()) { if (dirty <= 0) return }
-  for (const [k, t] of [...tweens]) { t.t = Math.min(1, t.t + dt * 1000 / t.ms); if (t.t >= 1) tweens.delete(k); t.step(t.t); if (t.t >= 1) t.done?.(); touch() }
+  run(dt)
   if (view === 'walk' && !modal()) {
     const s = input.state(); if (pinned && (s.x || s.z || s.turn || now > pinned.till)) pinned = null; if (seat && seatName !== 'arcade' && moving < .2 && (s.x || s.z || s.jump)) stand()
     if (s.turn && !(seat && !seat.free)) { lookBy(-s.turn * 1.9 * dt, 0); touch() }
@@ -466,17 +465,66 @@ function frame(now) {
   else if (view === 'room' && aimed && !modal()) cue(aimed)
   // Give up resolution, then light shafts, before giving up smoothness
   if (raw < .25) { acc += raw; count++; stats.worst = Math.max(stats.worst, raw * 1000) }
-  if (count >= 45) { const ms = acc / count * 1000; stats.ms = ms; if (stats.el) stats.el.textContent = `${ms.toFixed(1)} ms  worst ${stats.worst.toFixed(0)} ms\n${renderer.domElement.width} x ${renderer.domElement.height}  scale ${scale.toFixed(2)}  ${tier.name}\n${info.calls} draws  ${(info.tris / 1000).toFixed(0)}k triangles\nloaded in ${(stats.load / 1000).toFixed(1)} s`; stats.worst = acc = count = 0
-    if (!query.has('scale')) { if (ms > 24 && scale > .5) { scale = Math.max(.5, scale * (ms > 45 ? .7 : .85)); slow++; resize() } else if (ms < 11 && scale < 1 && slow < 3) { scale = Math.min(1, scale * 1.12); resize() } } }
+  if (count >= 45) { const ms = acc / count * 1000; stats.ms = ms; if (stats.el) stats.el.textContent = `${ms.toFixed(1)} ms  worst ${stats.worst.toFixed(0)} ms\n${renderer.domElement.width} x ${renderer.domElement.height}  scale ${scale.toFixed(2)}  ${tier.name}\n${info.calls} draws  ${(info.tris / 1000).toFixed(0)}k triangles\nloaded in ${(stats.load / 1000).toFixed(1)} s`; stats.worst = acc = count = 0 }
+  if (raw < .25 && !query.has('scale')) { const s = pace.frame(raw * 1000); if (s) { scale = s.scale; eng.ease(s.level); resize() } }
 }
 addEventListener('resize', resize)
 
 // ---------- Start ----------
 function trouble(t) { $('trouble').hidden = false; $('trouble').firstElementChild.textContent = t }
 $('again').onclick = () => location.reload()
-function plain(why) { body.classList.remove('loading'); body.classList.add('flat'); if (!work) work = showcase(PROJECTS, () => ''); view = 'cube'; body.dataset.view = 'cube'; eng = null; sync(); trouble(why); $('note').textContent = 'Pick a side, then turn it. The six pictures above show every side.' }
-canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; stopWalking(); trouble('The graphics stopped. Your cube is still here. Reload to bring the room back.') })
-canvas.addEventListener('webglcontextrestored', () => location.reload())
+// ---------- Without 3D: the same room in pictures, with the same places, projects, posters and computer ----------
+let still = null // what tools/stills.mjs and the build wrote down about the pictures
+const shots = () => { const l = $('stills'), h = l?.getAttribute('href'); return !l ? Promise.resolve(null) : (h ? fetch(h).then(r => { if (!r.ok) throw new Error('pictures: ' + r.status); return r.json() }) : Promise.resolve().then(() => JSON.parse(l.textContent))).catch(e => { console.warn(String(e)); return null }) }
+async function pictures(why, url = () => '', retry = false) {
+  if (album) return; still = await shots(); if (album) return
+  const from = k => still?.files?.[k] || url(k), views = still?.views || {}, poster = $('poster'), src = n => views[n] && (views[n].src || (n === 'bed' ? poster.getAttribute('src') : n === 'bed-tall' ? $('posterTall')?.getAttribute('srcset') : '')) || ''
+  if (document.pointerLockElement) document.exitPointerLock(); for (const d of all('dialog[open]')) d.close(); stopWalking(); body.classList.remove('seated', 'holding', 'wear-cap', 'wear-glasses', 'wear-phones'); $('plate').hidden = true; sound.stop?.(); tweens.clear(); turning = null
+  const cv = Object.assign(document.createElement('canvas'), { id: 'tube', width: 1024, height: 772 }), c = cv.getContext('2d'); c?.scale(2, 2); const old = eng?.screen, make = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h })
+  if (c) tv = makeTube(c, { canvas: make, seed: Date.now(), yaw: old?.yaw ?? REST[0], pitch: old?.pitch ?? REST[1], ...(old ? { web: old.web } : {}) })
+  const list = [{ name: 'frame', title: 'Selected work', text: 'Open', main: 1 }, { name: 'screen', title: 'Computer', text: 'Use it', main: 1 }, ...pieces(GALLERY, []).map(t => ({ ...t, text: 'Look closer' })), ...PROJECTS.map(p => ({ name: 'project:' + p.id, title: p.name, text: 'See the project', project: p.id }))]
+  album = makeAlbum({ list: views, src, things: Object.fromEntries(list.map(t => [t.name, t])), use: n => { const t = byName(n); t.kind ? hang(n) : t.project ? openProject(t.project) : n === 'screen' ? leaf('cube') : openDialog($('showcase'), ground()) }, tube: cv, panel: () => $('panel').getBoundingClientRect(), tag: $('tag'), calm: () => calm })
+  Object.assign(album, { list, from }); eng = null; seat = null; seatName = ''; canvas.hidden = true; canvas.after(album.root); if (!work) work = showcase(PROJECTS, from); if (!desk) startDesk(tv?.web || makeWeb({ canvas: make }), from); else tv?.run(desk.on ? 'web' : 'cube')
+  const seen = VIEWS.filter(v => album.has(v.id)); body.classList.add('still'); body.classList.toggle('bare', !seen.length); for (const b of all('#spots div button')) b.hidden = !album.has(b.dataset.spot); $('spots').classList.toggle('one', seen.length < 2); $('spots').style.setProperty('--n', seen.length)
+  if (!album.has('cube')) $('panel').prepend(cv); $('panel').inert = false; $('panel').style.opacity = ''
+  touchTube(cv); addEventListener('resize', () => album.resize()); sync(); setSpot(spot); leaf(!seen.length || location.hash === '#cube' ? 'cube' : 'room'); body.classList.remove('loading'); trouble(why); $('again').textContent = retry ? 'Try again' : 'Close'; $('again').onclick = () => { if (retry) location.reload(); else { $('trouble').hidden = true; ground().focus({ preventScroll: true }) } }
+}
+// Turning over to another picture
+function leaf(v) {
+  if (v === 'walk') v = 'room'; if (seatName) stand(); view = v; body.dataset.view = v; for (const b of all('[data-go]')) b.setAttribute('aria-pressed', b.dataset.go === v); $('tag').classList.remove('on')
+  album.show(v === 'cube' && album.has('cube') ? 'cube' : VIEWS[spot].id); if (v === 'cube') { drawScreen(); if (desk?.on) idle() }
+  say(v === 'cube' ? 'Cube view' : VIEWS[spot].name + '. A still picture'); hint(v === 'cube' ? '' : isTouch() ? 'Swipe to look around. Tap a frame to open it.' : '[←] [→] look around|Click a frame to open it')
+}
+// A picture off the wall, with its label. On a website each is a file; the single page cuts it out of the sheet it carries
+async function hang(name) {
+  const t = byName(name); if (!t || seatName === name) return; const side = seatName ? hang.way || 0 : 0; seatName = name; body.classList.add('seated'); $('plate').hidden = false; label(t); hint(isTouch() ? '' : '[←] [→] along the wall')
+  const id = name.slice(6), cut = hang.cut ||= {}; let a = still?.art?.[id] || cut[id] || ''
+  if (!a && album.from('printsGallery.webp')) try { const r = GALLERY.find(p => p.id === id).rect, im = hang.sheet ||= new Image(); if (!im.src) im.src = album.from('printsGallery.webp'); await im.decode(); const c = Object.assign(document.createElement('canvas'), { width: r[2], height: r[3] }); c.getContext('2d').drawImage(im, ...r, 0, 0, r[2], r[3]); const b = await new Promise(f => c.toBlob(f, 'image/png')); if (b) a = cut[id] = URL.createObjectURL(b) } catch { }
+  if (seatName === name) a ? album.hang(t, a, side) : album.hang(null)
+}
+// Drags on the flat screen turn the cube or scroll the page, as on the real one; elsewhere a swipe goes to the next place
+function touchTube(cv) {
+  const at = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * 512, y: (e.clientY - r.top) / r.height * 386 } }; let h = null, swipe = null
+  cv.onpointerdown = e => { if (e.button > 0) return; e.stopPropagation(); cv.setPointerCapture(e.pointerId); if (e.pointerType !== 'mouse') desk.web.touch = true; h = { x: e.clientX, y: e.clientY, y0: e.clientY, far: false, desk: desk.press(at(e), e.clientY) }; if (!h.desk) tweens.delete('aim') }
+  cv.onpointermove = e => { if (!h) { cv.style.cursor = desk.hover(at(e)) ? 'pointer' : ''; return } const dx = e.clientX - h.x, dy = e.clientY - h.y; h.x = e.clientX; h.y = e.clientY; h.far ||= Math.abs(e.clientY - h.y0) > 6; if (h.desk) desk.drag(at(e), e.clientY, h.far); else if (!tv.flat && !turning) { tv.yaw += dx / 105; tv.pitch = Math.max(-1.57, Math.min(1.57, tv.pitch + dy / 105)); drawScreen() } }
+  cv.onpointerup = e => { if (h?.desk) desk.lift(at(e), h.far, false); h = null }; cv.onpointercancel = () => { if (h?.desk) desk.lift(null, true, true); h = null }
+  const root = album.root; root.addEventListener('wheel', e => { if (view === 'cube' && desk.wheel(e)) e.preventDefault() }, { passive: false })
+  root.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') { body.classList.add('touch'); swipe = { x: e.clientX, y: e.clientY } } }); addEventListener('pointercancel', () => { swipe = null })
+  addEventListener('pointerup', e => { if (!swipe) return; const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y; swipe = null; if (Math.abs(dx) < 44 || Math.abs(dx) < 1.5 * Math.abs(dy) || modal() || view === 'cube') return; const d = dx < 0 ? 1 : -1; seatName ? along(d) : setSpot(spot + d) })
+  document.addEventListener('keydown', e => {
+    if (modal() || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA)$/.test(e.target.tagName) || e.target.closest?.('[role=tablist]')) return; const k = e.code, d = { ArrowLeft: -1, ArrowRight: 1, PageUp: -1, PageDown: 1, BracketLeft: -1, BracketRight: 1 }[k], own = e.target === root || e.target === body; let did = true
+    if (view === 'cube' && own) { const r = desk.key(e); if (r) { if (r !== 'type') e.preventDefault(); return } }
+    if (k === 'Escape') { if (seatName) stand(); else if (view === 'cube' && album.has(VIEWS[spot].id)) leaf('room'); else did = false }
+    else if (seatName && d) along(d)
+    else if (view === 'room' && d) setSpot(spot + d)
+    else if (view === 'cube' && own && /^Arrow/.test(k)) { tweens.delete('aim'); tv.yaw += (k === 'ArrowRight') * .2 - (k === 'ArrowLeft') * .2; tv.pitch = Math.max(-1.57, Math.min(1.57, tv.pitch + (k === 'ArrowDown') * .2 - (k === 'ArrowUp') * .2)); drawScreen() }
+    else did = false
+    if (did) e.preventDefault()
+  })
+}
+let gone = 0, address = () => ''
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; stopWalking(); trouble('The 3D picture stopped. Your cube is still here.'); $('again').textContent = 'Reload'; clearTimeout(gone); gone = setTimeout(() => pictures('3D stopped here, so these are still pictures of the room. Your cube is as you left it.', address, true), 3500) })
+canvas.addEventListener('webglcontextrestored', () => { clearTimeout(gone); if (!album) location.reload() })
 // The opening screen: one side of a cube, and what is going on behind it
 const STEPS = ['Finding the door', 'Unpacking the shelves', 'Making the bed, roughly', 'Hanging the posters straight', 'Plugging in the computer', 'Warming up the lamps', 'Waiting for the sun to drop', 'Putting the needle back', 'Nearly there', 'Come in']; let done = 0
 function opened(k) { const n = Math.min(9, Math.floor(k * 9 + .001)); if (n <= done && done) return; done = n; const l = $('load'); l.setAttribute('aria-valuenow', n); l.setAttribute('aria-valuetext', STEPS[n]); l.querySelector('span').textContent = STEPS[n]; [...l.querySelectorAll('i')].forEach((e, i) => e.classList.toggle('on', i < n)) }
@@ -493,24 +541,32 @@ async function load(progress) {
 }
 async function start() {
   sync(); size.w = innerWidth; size.h = innerHeight; opened(0)
-  const t0 = performance.now(), web = $('pack').hasAttribute('href'), from0 = web ? .62 : .12; await new Promise(r => setTimeout(r, 30))
-  const pack = await unpack(await load(k => opened(k * from0))), urls = {}, url = k => { try { return urls[k] ||= URL.createObjectURL(new Blob([pack.file(k)], { type: 'image/webp' })) } catch { return '' } }
+  const t0 = performance.now(), web = !$('pack') || $('pack').hasAttribute('href'), from0 = web ? .62 : .12, asked = query.has('still') || query.has('flat') || !$('pack'); let why = asked ? 'You asked for the still pictures of the room.' : ''; await new Promise(r => setTimeout(r, 30))
+  // Whether 3D works here is known before the room is fetched, so a browser without it never waits for it
+  if (!asked) try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' }) } catch { why = '3D could not start in this browser, so these are still pictures of the room.' }
+  if (why && web) return pictures(why)
+  const pack = await unpack(await load(k => opened(k * from0))), urls = {}, url = address = k => { try { return urls[k] ||= URL.createObjectURL(new Blob([pack.file(k)], { type: 'image/webp' })) } catch { return '' } }
+  if (why) return pictures(why, url)
   opened(from0); work = showcase(PROJECTS, url)
-  if (query.has('flat')) { flatDesk(url); return plain('This is the simple version, without the room.') }
   const mem = navigator.deviceMemory || 8, name = query.get('quality') || (coarse.matches || mem <= 4 ? 'medium' : 'high'); tier = { ...(TIERS[name] || TIERS.high), name }; scale = +query.get('scale') || 1
-  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' }) } catch { flatDesk(url); return plain('This browser can\'t draw the 3D room. The cube and the projects still work.') }
   const logos = {}; await Promise.all([document.fonts.load('500 40px ibm-plex-sans').catch(() => { }), ...PROJECTS.filter(p => p.logo !== false).map(async p => { const i = new Image(); i.src = url(`p/${p.id}-logo.webp`); try { await i.decode(); logos[p.id] = i } catch { } })])
   const built = await makeEngine({ renderer, bytes: pack, tier, projects: PROJECTS, logos, canvas: (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), progress: k => opened(from0 + (.98 - from0) * k),
     decode: async (b, max) => { const im = await createImageBitmap(new Blob([b], { type: 'image/webp' }), { ...(max ? { resizeWidth: max, resizeHeight: max, resizeQuality: 'high' } : {}), colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); return new THREE.Texture(im) } })
   eng = built; walker = new Walker(ROOM, eng.solids, SPAWN)
-  furnish(); startDesk(eng.screen.web, url, () => canvas.focus({ preventScroll: true }), p => { eng.screen.run(p); zoom = 1; if (view === 'cube') depart(650); drawScreen() })
+  furnish(); startDesk(eng.screen.web, url)
   setCalm(calm); resize(); sync(); const first = location.hash.slice(1); if (first === 'cube' || first === 'walk') { go(first); tweens.delete('view'); moving = 0 } else hint(isTouch() ? 'Drag to look. Tap anything that looks useful.' : 'Drag to look around|Click anything that looks useful')
-  // One slow step into the room, starting from the very picture that was there while it loaded
-  wanted(pose); if (view === 'room' && !calm) { from.p.copy(pose.p).add(new THREE.Vector3(0, 0, .14).applyQuaternion(pose.q)); from.q.copy(pose.q); from.fov = pose.fov; from.ox = pose.ox; from.oy = pose.oy; moving = 1; tween('view', 3200, k => { moving = 1 - k }) }
+  if (view === 'room' && !calm) arrive()
   // Draw once behind the loading picture so the first visible frame is complete
   eng.frame(0); stats.load = performance.now() - t0; opened(1); body.classList.remove('loading'); if (!calm) { eng.T.uOn.value = 0; tween('power', 1300, k => { eng.T.uOn.value = k }) }
   window.oneCube = { stats, cube, eng, walker, sound, go, use, stand, letGo, options, setSpot, settleAt, get spot() { return VIEWS[spot].id }, get holding() { return holding() }, get aimed() { return aimed?.name || null }, get seat() { return seatName }, get view() { return view } }
   requestAnimationFrame(frame)
+}
+// One slow step in from the door. It is already under way when the picture clears, and any press, key or wheel ends it at once
+let arriving = false
+function arrive() {
+  wanted(pose); from.p.copy(pose.p).add(new THREE.Vector3(-.12, .05, .26).applyQuaternion(pose.q)); from.q.copy(pose.q).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), .055)); from.fov = pose.fov; from.ox = pose.ox; from.oy = pose.oy
+  arriving = true; moving = .7; tween('view', 4200, k => { moving = .7 * (1 - k) }, () => { arriving = false })
+  const stop = () => { if (arriving && tweens.has('view') && view === 'room') depart(420); arriving = false }; for (const e of ['pointerdown', 'keydown', 'wheel']) addEventListener(e, stop, { once: true, capture: true, passive: true })
 }
 // What the page itself adds to the room's own list: words that fit the label, the pictures on the wall and the project frames
 function furnish() {
@@ -519,4 +575,4 @@ function furnish() {
   set('blinds', { label: () => eng.S.closed > .5 ? 'Raise' : 'Lower' }); set('frame', { title: 'Selected work', label: 'Open', group: 'Projects', near: P.frame && 'frame' })
   for (const t of [...pieces(GALLERY, eng.solids), ...frames(eng.live.logos, eng.room.shared.uLo.value.toArray(), eng.room.shared.uHi.value.toArray(), PROJECTS, eng.solids)]) { T.push(t); if (t.spot) P[t.name] = t.spot }
 }
-start().catch(e => { console.error(e); plain('The room didn\'t load. The cube and the projects still work.') })
+start().catch(e => { console.error(e); pictures('The 3D room did not load, so these are still pictures of it.', address, true).catch(e => { console.error(e); body.classList.remove('loading'); trouble('The room did not load.') }) })

@@ -16,7 +16,7 @@ test('places on the sheet stay inside it and leave room between them', () => {
 })
 test('nothing on the wall overlaps, and gaps are even', () => {
   const box = p => [p.centre[2] - p.size[0] / 2, p.centre[1] - p.size[1] / 2, p.centre[2] + p.size[0] / 2, p.centre[1] + p.size[1] / 2]
-  for (const p of P) { const b = box(p); assert.ok(b[0] >= -1.95 && b[2] <= 1.10 && b[1] >= 1.18 && b[3] <= 2.44, p.id) }
+  for (const p of P) { const b = box(p); assert.ok(b[0] >= -1.95 && b[2] <= 1.10 && b[1] >= (p.ledge ? .99 : 1.18) && b[3] <= 2.44, p.id) }
   for (const a of P) for (const b of P) if (a.id < b.id) { const [q, r] = [box(a), box(b)], gap = Math.max(r[0] - q[2], q[0] - r[2], r[1] - q[3], q[1] - r[3]); assert.ok(gap > .029, `${a.id} ${b.id} ${gap}`) }
 })
 test('favourites link to https pages with a label, nothing else links anywhere', () => {

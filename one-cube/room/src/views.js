@@ -6,10 +6,11 @@ const V = new Vector3(), K = new Vector3()
 // Four places to stand in Room view: eye, what it looks at, how wide, and how far the picture slides down as in a
 // shift lens, so that upright things stay upright. `tall` is for upright phones, where less fits side by side
 export const VIEWS = [
-  { id: 'bed', name: 'Bed', p: [-.98, 1.38, 1.24], t: [.92, 0, -2.1], fov: 57, slide: .10, tall: { p: [.02, 1.38, 1.24], t: [1.50, 0, -2.1], slide: .08 } },
-  { id: 'desk', name: 'Desk', p: [.05, 1.42, .72], t: [-1.62, 0, -2.0], fov: 54, slide: .08, tall: { p: [-.62, 1.42, .95], t: [-1.40, 0, -2.1], slide: .04 } },
-  { id: 'shelves', name: 'Shelves', p: [.42, 1.42, -.98], t: [1.12, 0, 2.1], fov: 52, slide: .03, tall: { p: [.74, 1.42, -1.1], t: [1.46, 0, 2.1], slide: .02 } },
-  { id: 'gallery', name: 'Posters', p: [-.25, 1.52, .42], t: [2.5, 0, -.46], fov: 52, slide: -.02, tall: { p: [-1.1, 1.52, .30], t: [2.5, 0, -.48], slide: -.03 } }
+  { id: 'bed', name: 'Bed', p: [-1.34, 1.36, 1.80], t: [.36, 0, -2.1], fov: 56, slide: .085, tall: { p: [-.56, 1.40, 1.74], t: [.98, 0, -2.1], fov: 56, slide: .085 } },
+  { id: 'desk', name: 'Desk', p: [.05, 1.42, .72], t: [-1.62, 0, -2.0], fov: 54, slide: .08, tall: { p: [-.62, 1.42, .95], t: [-1.40, 0, -2.1], fov: 54, slide: .06 } },
+  { id: 'shelves', name: 'Shelves', p: [.38, 1.45, -1.5], t: [1.13, 0, 2.1], fov: 47, slide: .095, tall: { p: [.98, 1.42, -1.5], t: [1.42, 0, 2.1], fov: 52, slide: .05 } },
+  // Square to the wall and from well back, so the pictures keep their shape
+  { id: 'gallery', name: 'Posters', p: [-.75, 1.64, -.18], t: [2.5, 0, -.42], fov: 34, slide: -.065, tall: { p: [-1.35, 1.56, -.05], t: [2.5, 0, -.47], fov: 43, slide: -.05 } }
 ]
 export function cameraFor(view, { w, h, panel, box, par = { x: 0, y: 0 }, zoom = 1, orbit = HOME, walker, calm, seat, turn, near, spot }, o) {
   const a = w / h
@@ -31,11 +32,11 @@ export function cameraFor(view, { w, h, panel, box, par = { x: 0, y: 0 }, zoom =
     euler.x = clamp(euler.x + orbit.pitch, -1.2, 1.1); euler.y += orbit.yaw; o.q.setFromEuler(euler)
     if (!calm) o.p.add(K.set(par.x * .05, -par.y * .025, 0).applyQuaternion(o.q))
     // Wide windows keep the height of the picture, narrow ones keep as much of its width as looks natural
-    const tan = Math.tan(v.fov * rad / 2) * Math.max(1, Math.min(1.6 / a, 1.36)) * (a > 1.9 ? .92 : 1); o.fov = Math.min(84, 2 * Math.atan(tan) / rad * orbit.fov)
+    const tan = Math.tan((v.fov + (T.fov - v.fov) * k) * rad / 2) * Math.max(1, Math.min(1.6 / a, 1.36)) * (a > 1.9 ? .92 : 1); o.fov = Math.min(84, 2 * Math.atan(tan) / rad * orbit.fov)
   } else if (seat) {
-    settle(seat, a, turn, o)
-    // A picture with a wall label moves aside for it
-    if (seat.label) { if (a < 1) o.oy = h * .09; else o.ox = -w * (h <= 520 ? .17 : .05) }
+    // A picture with a wall label moves aside for it. Upright, the label and the bar under it take the lower 330 points
+    const low = seat.label && a < 1; settle(seat, a, turn, o, low ? Math.max(.3, (h - 380) / h) * .94 : .78)
+    if (seat.label) { if (low) o.oy = 140; else o.ox = -w * (h <= 520 ? .17 : .05) }
   }
   else {
     const e = walker.eye(calm); o.p.set(e.x, e.y, e.z); euler.set(walker.pitch, walker.yaw, 0); o.q.setFromEuler(euler); o.fov = a < 1 ? 76 : 66
@@ -44,11 +45,11 @@ export function cameraFor(view, { w, h, panel, box, par = { x: 0, y: 0 }, zoom =
 }
 
 // Seats and close-ups. A close-up stands back just far enough for the whole thing to fit the window
-export function settle(s, a, turn, o) {
+export function settle(s, a, turn, o, fit = .78) {
   let yaw = s.yaw, pitch = s.pitch
   if (s.eye) { o.p.set(...s.eye); o.fov = a < 1 ? Math.min(82, s.fov * 1.22) : s.fov }
   else {
-    o.fov = a < 1 ? 58 : 46; const t = Math.tan(o.fov * rad / 2), d = Math.min(s.keep, Math.max(s.h / 2 / t / .78, s.w / 2 / t / a / .86)), n = new Vector3(...s.n).normalize()
+    o.fov = a < 1 ? 58 : 46; const t = Math.tan(o.fov * rad / 2), d = Math.min(s.keep, Math.max(s.h / 2 / t / fit, s.w / 2 / t / a / .86)), n = new Vector3(...s.n).normalize()
     o.p.set(...s.c).addScaledVector(n, d); o.p.set(clamp(o.p.x, -2.42, 2.42), clamp(o.p.y, .3, 2.5), clamp(o.p.z, -2, 2)); yaw = Math.atan2(n.x, n.z); pitch = -Math.asin(n.y)
     if (n.y > .9) yaw = 0
   }

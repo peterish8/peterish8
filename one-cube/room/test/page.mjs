@@ -6,7 +6,7 @@ const html = new URL('../../preview.html', import.meta.url)
 export const ready = process.env.NODE_GL && existsSync(html), wait = ms => new Promise(r => setTimeout(r, ms))
 
 let before = null // The last page: closed, and its graphics memory freed, before the next one opens
-export async function open({ gl = true, calm = false, touch = false, hash = '', file = html, W = 320, H = 200, code: script = null, fetch = null, seen: early = null } = {}) {
+export async function open({ gl = true, calm = false, touch = false, hash = '', file = html, W = 320, H = 200, code: script = null, fetch = null, seen: early = null, max = 480 } = {}) {
   before?.(); before = null; const need = createRequire(process.env.NODE_GL + '/x.js'), { JSDOM, VirtualConsole } = need('jsdom'), sharp = need('sharp'), { createCanvas, loadImage } = need('@napi-rs/canvas'), createGL = need('gl')
   const { shim } = await import('../tools/shot.mjs')
   const vc = new VirtualConsole(), errors = []; vc.on('jsdomError', e => errors.push(e.detail || e)); vc.on('error', (...a) => errors.push(a.join(' '))); vc.on('warn', (...a) => errors.push(a.join(' ')))
@@ -21,7 +21,7 @@ export async function open({ gl = true, calm = false, touch = false, hash = '', 
   d.fonts = { load: async () => [] }
   const P = w.HTMLCanvasElement.prototype, big = new Map()
   P.getContext = function (t) {
-    if (this.id === 'view') { if (!gl) return null; if (!this.gl) { this.gl = createGL(Math.min(W, 480), Math.min(H, 480), { preserveDrawingBuffer: true }, { contextType: 'webgl2' }); shim(this.gl) } return t === 'webgl2' ? this.gl : null }
+    if (this.id === 'view') { if (!gl) return null; if (!this.gl) { this.gl = createGL(Math.min(W, max), Math.min(H, max), { preserveDrawingBuffer: true }, { contextType: 'webgl2' }); shim(this.gl) } return t === 'webgl2' ? this.gl : null }
     if (!big.has(this)) { const c = createCanvas(this.width, this.height), x = c.getContext('2d'), di = x.drawImage.bind(x); x.drawImage = (i, ...a) => di(i.real || (i.gl ? seen(i.gl) : big.get(i)?.canvas) || i, ...a); big.set(this, x) } return big.get(this)
   }
   // The 3D canvas as a picture, for the instant camera
@@ -38,11 +38,13 @@ export async function open({ gl = true, calm = false, touch = false, hash = '', 
   early?.({ d, $: id => d.getElementById(id), errors })
   w.eval('(async()=>{' + code + '\n})()')
   for (let i = 0; i < 600 && d.body.classList.contains('loading'); i++) await wait(50)
+  const $ = id => d.getElementById(id)
   // The first frame is drawn for real. After that only the camera is kept up to date, or each test second takes minutes
-  if (w.oneCube) { const e = w.oneCube.eng; e.frame = () => { e.cam.updateProjectionMatrix(); e.cam.updateMatrixWorld(); return { calls: 0, tris: 0 } } }
-  const $ = id => d.getElementById(id), view = $('view')
+  let draw = null // draws what the page would show now, and gives it as pixels
+  if (w.oneCube) { const e = w.oneCube.eng, real = e.frame.bind(e); draw = () => { real(now / 1000); const g = $('view').gl, c = e.cam.aspect ? [$('view').width, $('view').height] : [W, H], px = new Uint8Array(c[0] * c[1] * 4); g.bindFramebuffer(g.FRAMEBUFFER, null); g.readPixels(0, 0, ...c, g.RGBA, g.UNSIGNED_BYTE, px); return sharp(Buffer.from(px), { raw: { width: c[0], height: c[1], channels: 4 } }).flip().removeAlpha() }; e.frame = () => { e.cam.updateProjectionMatrix(); e.cam.updateMatrixWorld(); return { calls: 0, tris: 0 } } }
+  const view = $('view')
   const key = (c, up) => { const e = new w.KeyboardEvent(up ? 'keyup' : 'keydown', { code: c, key: c, bubbles: true, cancelable: true }); (d.activeElement || view).dispatchEvent(e); return e }
   const ptr = (type, x, y, o = {}) => view.dispatchEvent(new w.PointerEvent(type, { clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', bubbles: true, cancelable: true, ...o }))
   before = () => { q = []; view.gl?.getExtension('STACKGL_destroy_context')?.destroy(); big.clear(); blobs.clear(); delete w.oneCube; w.close() }
-  return { w, d, $, view, key, ptr, step, errors, ink: c => big.get(c), get one() { return w.oneCube } }
+  return { w, d, $, view, draw, key, ptr, step, errors, ink: c => big.get(c), get one() { return w.oneCube } }
 }

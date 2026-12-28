@@ -10,7 +10,7 @@ Open `../preview.html`. It is one file and needs no server.
 | `#cube`, `#walk` | Starts in that view |
 | `?quality=high`, `medium`, `low` | Picks the quality instead of guessing |
 | `?stats` | Shows frame time, size and draw calls |
-| `?flat` | Shows the version without 3D |
+| `?still` | Shows the version without 3D, whatever the browser can do |
 
 ## Controls
 
@@ -26,6 +26,12 @@ Whatever you point at shows one label with its name and what it can do. E (or 1,
 In front of a picture on the wall, left and right go to its neighbours.
 
 If a page may not hold the mouse, as in many embedded previews, walking falls back to dragging.
+
+## Without 3D
+
+An old phone, a locked-down browser, or a graphics card that gives up in the middle gets the same room in still pictures: the four places to stand and the computer, each wide and upright. The page is otherwise the same. The frames, the posters and the computer can be pressed in the pictures, the projects open, the cube turns and the browser runs, both drawn flat onto the glass of the photographed tube. One line says why there is no 3D. `src/still.js` shows the pictures, `src/tube.js` draws the flat screen.
+
+`node tools/stills.mjs` makes the pictures with the room's own renderer and works out the corners of everything that can be pressed (`assets/still/still.json`), so both have to be made again after a bake or when a camera in `src/views.js` changes. The website fetches each picture when it is looked at and never fetches the room if 3D cannot start. The single file carries the opening view and the computer only. `node build.mjs --still OUT.html` writes the whole of this version as one file, to look at the layout where 3D does not run.
 
 ## The browser on the computer
 
@@ -58,7 +64,7 @@ A project with `"hold": true` is left out of both builds completely: the list, t
 
 `node build.mjs` writes `../preview.html` and, from the same code, `../dist/` for a web host: a page of about 45 kB with the still picture, and the room, script and fonts as separate files named after their contents. `vercel.json` in it carries the caching rules and a policy that allows the page's own files, one profile picture from GitHub and nothing else. Give the final address for link previews: `node build.mjs --url https://where.it.lives`.
 
-After a new bake, `node pack.mjs && node tools/stills.mjs` draws the opening still and the picture for shared links from the live renderer. Then build again.
+After a new bake, `node pack.mjs && node tools/stills.mjs` draws the opening still, the pictures for browsers without 3D and the one for shared links from the live renderer. Then build again. `node tools/acts.mjs OUTDIR` draws every thing in the middle of being used.
 
 ## Rebuild
 

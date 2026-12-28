@@ -30,7 +30,7 @@ test('the page and the bake agree on the lamps, the sun and the film', () => {
   assert.deepEqual(list(/LAMPS = \[(.*?)\]/.exec(read('src/room.js'))[1]), list(/^LAMPS = \((.*?)\)/m.exec(light)[1]))
   const sun = /SUN_EL, SUN_AZ = math.radians\(([\d.]+)\), math.radians\(([\d.]+)\)/.exec(light), page = /e = ([\d.]+) \* Math.PI \/ 180, a = ([\d.]+) \*/.exec(read('src/layout.js')); assert.deepEqual([sun[1], sun[2]], [page[1], page[2]])
   const post = read('src/post.js'), num = (t, r) => +r.exec(t)[1]
-  assert.equal(num(post, /LOOK_P: '([\d.]+)'/), num(light, /\.00232, 0\) \*\* ([\d.]+)/)); assert.equal(num(post, /LOOK_S: '([\d.]+)'/), num(light, /\(x - m\) \* ([\d.]+)/))
+  assert.equal(num(post, /LOOK_P: '([\d.]+)'/), num(light, /\.00232, 0\) \*\* ([\d.]+)/)); assert.equal(num(post, /LOOK_S: '([\d.]+)'/), num(light, /\(x - m\) \* ([\d.]+)/)); assert.equal(num(post, /KEEP: '([\d.]+)'/), num(light, /\(h - o\) \* ([\d.]+)/))
   assert.deepEqual(/WHITE = \[(.*?)\]/.exec(post)[1].split(',').map(Number), /WHITE = \((.*?)\)/.exec(light)[1].split(',').map(Number))
   const eng = read('src/engine.js'); assert.equal(num(eng, /KEY = ([\d.]+)/), num(light, /np\.clip\(\(([\d.]+) \/ 2/))
 })

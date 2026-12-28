@@ -1,4 +1,5 @@
 // Everything you can hear is made here, note by note. Nothing plays until you ask for it.
+const LEVEL = .55 // How loud everything together may be
 export class Sound {
   constructor() { this.on = true; this.playing = false; this.side = 0; this.close = false; this.beds = {} }
   wake() {
@@ -6,7 +7,7 @@ export class Sound {
     const A = globalThis.AudioContext || globalThis.webkitAudioContext; if (!A) return null
     if (!this.c) {
       try { this.c = new A() } catch { return null }
-      const c = this.c; this.out = c.createGain(); this.out.gain.value = .8; const lim = c.createDynamicsCompressor(); this.out.connect(lim); lim.connect(c.destination)
+      const c = this.c; this.out = c.createGain(); this.out.gain.value = LEVEL; const lim = c.createDynamicsCompressor(); this.out.connect(lim); lim.connect(c.destination)
       // Everything in the room goes through here, so headphones can hold it back. The music has its own way out
       this.air = c.createGain(); this.muffle = c.createBiquadFilter(); this.muffle.type = 'lowpass'; this.muffle.frequency.value = this.close ? 480 : 18000; this.air.gain.value = this.close ? .3 : 1; this.air.connect(this.muffle); this.muffle.connect(this.out)
       const n = this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
@@ -15,7 +16,7 @@ export class Sound {
     if (this.c.state === 'suspended') this.c.resume().catch(() => {})
     return this.c
   }
-  mute(v) { this.on = !v; if (this.c) this.out.gain.setTargetAtTime(v ? 0 : .8, this.c.currentTime, .05); if (!v && this.playing && !this.c) this.play() }
+  mute(v) { this.on = !v; if (this.c) this.out.gain.setTargetAtTime(v ? 0 : LEVEL, this.c.currentTime, .05); if (!v && this.playing && !this.c) this.play() }
   quiet() { if (this.c?.state === 'running') this.c.suspend().catch(() => {}) }
   back() { if (this.on && this.playing && this.c?.state === 'suspended') this.c.resume().catch(() => {}) }
   tone(f, t, len, { type = 'sine', gain = .2, to, attack = .004, out = this.out } = {}) {
@@ -139,12 +140,12 @@ const FX = {
   paper({ hiss }) { for (const d of [0, .03, .08]) hiss(d, .06, { gain: .14, f: 3600 + d * 9000 }) },
   whoosh({ hiss }) { hiss(0, .24, { gain: .13, f: 900, q: .7 }); hiss(.05, .16, { gain: .07, f: 2200, q: .7 }) },
   steel({ tone }) { tone(2750, 0, .06, { gain: .13 }); tone(4380, 0, .035, { gain: .09 }); tone(6900, 0, .02, { gain: .05 }) },
-  clack({ tone, hiss }) { hiss(0, .03, { gain: .5, f: 1900 }); tone(520, 0, .035, { gain: .18, to: 300 }) },
+  clack({ tone, hiss }) { hiss(0, .03, { gain: .4, f: 1900 }); tone(520, 0, .035, { gain: .18, to: 300 }) },
   twist({ hiss }) { hiss(.03, .05, { gain: .16, f: 2600 }); hiss(.10, .03, { gain: .3, f: 3600 }) },
-  bounce({ tone, hiss }) { tone(168, 0, .13, { gain: .5, to: 82 }); hiss(0, .03, { gain: .3, f: 700 }) },
-  kick({ tone, hiss }) { tone(130, 0, .12, { gain: .55, to: 60 }); hiss(0, .04, { gain: .45, f: 1100 }) },
+  bounce({ tone, hiss }) { tone(168, 0, .13, { gain: .38, to: 82 }); hiss(0, .03, { gain: .3, f: 700 }) },
+  kick({ tone, hiss }) { tone(130, 0, .12, { gain: .40, to: 60 }); hiss(0, .04, { gain: .32, f: 1100 }) },
   roll({ tone, hiss }) { hiss(0, .04, { gain: .4, f: 1600 }); tone(140, .02, .08, { gain: .3, to: 85 }) },
-  thud({ tone, hiss }) { tone(96, 0, .14, { gain: .55, to: 46 }); hiss(0, .06, { gain: .4, f: 520 }) },
+  thud({ tone, hiss }) { tone(96, 0, .14, { gain: .40, to: 46 }); hiss(0, .06, { gain: .4, f: 520 }) },
   wind({ hiss }) { for (let i = 0; i < 4; i++) hiss(i * .05, .03, { gain: .2, f: 1900 }) },
   magic({ tone }) { [0, 4, 7, 11, 14, 19, 23].forEach((n, i) => tone(NOTE(784, n), i * .055, .55, { gain: .05, attack: .006 })) },
   shutter({ hiss, tone }) { hiss(0, .02, { gain: .5, f: 3400 }); hiss(.07, .03, { gain: .45, f: 2300 }); for (let i = 0; i < 12; i++) tone(205 + i * 2, .25 + i * .06, .055, { type: 'sawtooth', gain: .03 }) }

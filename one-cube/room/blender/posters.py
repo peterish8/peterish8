@@ -531,6 +531,30 @@ def sunday():
     return a.finish(.022)
 
 
+# The three on the picture ledge
+def steps():
+    a = Art(640, 472, '#ece1cd', 131); sq = lambda x, r, q: [(x + r * math.cos(math.radians(q + 45 + 90 * k)), 210 + r * math.sin(math.radians(q + 45 + 90 * k))) for k in range(4)]
+    for i, (x, q) in enumerate(((140, 0), (320, 30), (500, 60))):
+        a.put(a.poly(sq(x, 104, 0)), '#d9cbb2')
+        for r, c in ((104, (ORANGE, INK, BLUE)[i]), (62, '#ece1cd'), (36, (INK, ORANGE, INK)[i])): a.put(a.poly(sq(x, r, q)), c)
+        a.put(a.disc(x, 372, 7), ORANGE if i == 2 else INK)
+    a.put(a.line([(140, 372), (490, 372)], w=3), INK); return a.finish(.018)
+
+
+def rooms():
+    a = Art(504, 504, INK, 132); q = 252
+    for i, c in enumerate((ORANGE, CREAM, INK, '#e39a3c', INK, CREAM, ORANGE, INK, CREAM)):
+        r, t = 208 * .8 ** i, math.radians(-7 * i); C, S = math.cos(t), math.sin(t); a.put(a.poly([(q + x * C - y * S, q + x * S + y * C) for x, y in rrect(-r, -r, r, r, r * .3)]), c)
+    return a.finish(.018)
+
+
+def lamp():
+    a = Art(360, 500, '#23313c', 133); a.put(a.poly([(196, 176), (256, 214), (330, 428), (60, 428)]), '#e39a3c'); a.put(a.poly([(205, 190), (246, 216), (276, 428), (118, 428)]), '#f0bd69')
+    a.put(a.poly([(0, 428), (360, 428), (360, 500), (0, 500)]), INK); a.put(np.clip(a.line([(66, 428), (104, 250), (214, 132)], w=9) + a.poly(rrect(28, 416, 112, 430, 5)), 0, 1), '#0f0e0e')
+    a.put(np.clip(a.disc(104, 250, 12) + a.disc(215, 133, 11) + a.poly([(206, 124), (238, 138), (276, 226), (178, 172)], [(158, 402), (220, 402), (220, 414), (158, 414)]), 0, 1), ORANGE); a.put(a.poly([(150, 414), (228, 414), (228, 428), (150, 428)]), CREAM)
+    a.put(a.disc(301, 65, 17) * (1 - a.disc(290, 58, 16)), CREAM); return a.finish(.018)
+
+
 def label(k):
     """Paper in the middle of a record. The page shows only the circle."""
     a = Art(320, 320, (ORANGE, CREAM, '#5f7d56')[k], 110 + k); t = ('LOW TIDE', 'QUIET FLOORS', 'NINE BRIGHT ACRES')[k]; b = ('long drive home', 'music for landings', 'leave it on')[k]; ink = (INK, INK, '#f1e8d6')[k]
@@ -556,7 +580,7 @@ def card(k):
     return a.finish(.014, .03)
 
 
-ALL = dict(orchestra=orchestra, doors=doors, river=river, stadium=stadium, spy=spy, ahead=ahead, blankets=blankets, hero=hero, city=city, leaf=leaf, net=net, tide=tide, moon=moon, sunday=sunday,
+ALL = dict(orchestra=orchestra, doors=doors, river=river, stadium=stadium, spy=spy, ahead=ahead, blankets=blankets, hero=hero, city=city, leaf=leaf, net=net, tide=tide, moon=moon, sunday=sunday, steps=steps, rooms=rooms, lamp=lamp,
            **{f'label{k + 1}': (lambda k=k: label(k)) for k in range(3)}, **{k: (lambda k=k: card(k)) for k in NAMES})
 
 if __name__ == '__main__':

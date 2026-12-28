@@ -1,12 +1,13 @@
 // Runs the whole page, 3D included, in a simulated browser with a software graphics context (see page.mjs).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { COUNTED } from '../src/toys.js'
 import { ROOM } from '../src/layout.js'
 import { pick } from '../src/walk.js'
 import { open, ready, wait } from './page.mjs'
+const SHOTS = existsSync(new URL('../assets/still/still.json', import.meta.url))
 const W = 320, H = 200, ALL = JSON.parse(readFileSync(new URL('../projects/projects.json', import.meta.url))), SHOWN = ALL.filter(p => !p.hold)
 
 test('the page: cube, walk, picture, switches', { skip: !ready, timeout: 280000 }, async t => {
@@ -162,10 +163,26 @@ test('reduced motion: views change at once and nothing moves on its own', { skip
   p.$('cw').click(); await p.step(.1); assert.equal(o.cube.preview, 'F'); p.d.querySelector('[data-go=walk]').click(); await p.step(.1)
   const e = o.eng.cam.position.y; assert.ok(Math.abs(e - 1.6) < 1e-6); assert.equal(o.eng.room.shared.uSway.value, 0)
 })
-test('without 3D the cube and projects still work', { skip: !ready }, async () => {
-  const p = await open({ gl: false }); assert.ok(p.d.body.classList.contains('flat')); assert.equal(p.$('trouble').hidden, false)
-  p.$('cw').click(); assert.equal(p.$('review').hidden, false); p.$('projects').click(); assert.equal(p.d.querySelectorAll('.card').length, SHOWN.length); p.$('showcase').close()
-  p.$('tabWeb').click(); assert.ok(p.$('tube')); p.$('addr').value = 'evil.com/prathick.pro'; p.$('go').dispatchEvent(new p.w.Event('submit', { cancelable: true })); assert.equal(p.$('webTitle').textContent, 'Blocked'); assert.equal(p.d.activeElement.id, 'tube'); await p.step(.5); p.key('Space'); await p.step(.3); assert.equal(p.$('hop').textContent, 'Hop'); assert.deepEqual(p.errors.map(String).filter(e => !/creating WebGL/.test(e)), [])
+// ---------- Without 3D: the same room in pictures
+const quiet = p => assert.deepEqual(p.errors.map(String).filter(e => !/creating WebGL/.test(e)), []), tour = async p => {
+  const { $, d, w, key, step } = p, press = n => d.querySelector(`.marks [data-name="${n}"]`).dispatchEvent(new w.MouseEvent('click', { bubbles: true })), shown = () => d.querySelector('.stage img:last-of-type').getAttribute('src')
+  assert.ok(d.body.classList.contains('still')); assert.equal(d.body.classList.contains('loading'), false); assert.equal(d.body.dataset.view, 'room'); assert.match($('trouble').textContent, /still pictures/); $('again').click(); assert.equal($('trouble').hidden, true)
+  return { press, shown }
+}
+test('without 3D the single page is a tour too: the opening view, its posters, the projects and the computer', { skip: !ready || !SHOTS }, async () => {
+  const p = await open({ gl: false }), { $, d, key, step } = p, { press } = await tour(p); assert.ok(d.querySelector('.marks [data-name=frame]')); assert.ok(d.querySelectorAll('.marks g').length > 4)
+  press('frame'); assert.ok($('showcase').hasAttribute('open')); assert.equal(d.querySelectorAll('.card').length, SHOWN.length); $('showcase').close(); assert.equal(d.activeElement.id, 'album')
+  const g = [...d.querySelectorAll('.marks g')].find(g => g.dataset.name.startsWith('piece:')); g.dispatchEvent(new p.w.MouseEvent('click', { bubbles: true })); for (let i = 0; i < 100 && !d.querySelector('#hang img'); i++) await wait(50); assert.equal($('plate').hidden, false); assert.equal(g.getAttribute('aria-label').split('.')[0], $('plate').querySelector('strong').textContent); assert.ok(d.querySelector('#hang img').getAttribute('src')); const first = $('plate').textContent; key('ArrowRight'); await wait(200); assert.notEqual($('plate').textContent, first); key('Escape'); assert.equal($('plate').hidden, true); assert.equal($('hang').hidden, true)
+  press('screen'); assert.equal(d.body.dataset.view, 'cube'); assert.ok(d.querySelector('#glass #tube')); $('cw').click(); await step(1); assert.equal($('review').hidden, false); $('keep').click(); $('scramble').click(); await step(1)
+  $('tabWeb').click(); $('addr').value = 'evil.com/prathick.pro'; $('go').dispatchEvent(new p.w.Event('submit', { cancelable: true })); assert.equal($('webTitle').textContent, 'Blocked'); await step(.5); key('Space'); await step(.3); assert.equal($('hop').textContent, 'Hop'); key('Escape'); key('Escape'); key('Escape'); assert.equal(d.body.dataset.view, 'room'); quiet(p)
+})
+test('?still shows the same with 3D at hand; a page without its pictures still has the cube and the projects', { skip: !ready || !SHOTS }, async () => {
+  let p = await open({ hash: '?still' }); await tour(p); assert.equal(p.one, undefined); quiet(p)
+  p = await open({ gl: false, seen: q => q.$('stills')?.remove() }); assert.ok(p.d.body.classList.contains('bare')); assert.equal(p.d.body.dataset.view, 'cube'); assert.ok(p.d.querySelector('#panel > #tube')); p.$('cw').click(); await p.step(1); assert.equal(p.$('review').hidden, false); p.$('projects').click(); assert.equal(p.d.querySelectorAll('.card').length, SHOWN.length); quiet(p)
+})
+test('losing the graphics for good turns the room into pictures and keeps the cube', { skip: !ready || !SHOTS, timeout: 200000 }, async () => {
+  const p = await open(), { $, d, step } = p; await step(1); d.querySelector('[data-go=cube]').click(); await step(1); $('cw').click(); await step(1); $('keep').click(); const was = p.one.cube.slots().join(), cube = p.one.cube; d.querySelector('[data-go=walk]').click(); await step(1); p.view.dispatchEvent(new p.w.Event('webglcontextlost', { cancelable: true })); assert.match($('trouble').textContent, /Reload/); await wait(3800)
+  assert.ok(d.body.classList.contains('still')); assert.equal(d.body.dataset.view, 'room'); assert.equal(cube.slots().join(), was); assert.match($('trouble').textContent, /3D stopped.*Try again/s); d.querySelector('[data-go=cube]').click(); $('ccw').click(); await step(1); assert.equal($('review').hidden, false); $('tabWeb').click(); await step(.5); $('tile').click(); await step(1); assert.equal($('webTitle').textContent, 'prathick.pro'); quiet(p)
 })
 
 // ---------- The wall and the web build. Both need their own files, made here from the same code

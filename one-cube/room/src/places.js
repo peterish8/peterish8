@@ -12,12 +12,12 @@ const unit = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l) }
 // Stand square in front of something: c its middle, n the way it faces, w and h what has to fit, keep the farthest to stand back
 export const square = (c, n, w, h, keep = 9) => ({ c, n: unit(n), w, h, keep })
 // Look closer at any object: from the side it faces, a little from above, wherever the view of it is clear
-export function closeUp(b, solids, { least = .2, tilt = .28 } = {}) {
+export function closeUp(b, solids, { least = .2, tilt = .28, turn = 0 } = {}) {
   const c = mid(b), s = size(b), o = outward(c, ROOM), w = Math.max(least, Math.hypot(s[0], s[2]) * .9), h = Math.max(least, s[1]), far = Math.max(h / .66, w / .9) + .12
   // What it stands on or in may wrap round it a little
   const near = solids.filter(q => touches(b, q)), slack = Math.hypot(...s) / 2 + .12
   let best = null
-  search: for (const y of [tilt, tilt * 2.2, .02, tilt * 3.4]) for (const a of [0, .45, -.45, .9, -.9, 1.4, -1.4]) {
+  search: for (const y of [tilt, tilt * 2.2, .02, tilt * 3.4]) for (const a of [0, .45, -.45, .9, -.9, 1.4, -1.4].map(a => a + turn)) {
     const n = unit([o[0] * Math.cos(a) - o[2] * Math.sin(a), y, o[0] * Math.sin(a) + o[2] * Math.cos(a)]), e = c.map((x, i) => x + n[i] * far); if (e.some((x, i) => x < ROOM.min[i] + .06 || x > ROOM.max[i] - .06)) continue
     if (solids.some(q => rayBox(e, n.map(x => -x), q.min, q.max) < far - (near.includes(q) ? slack : .02))) continue
     best = n; break search
@@ -54,7 +54,7 @@ export function pieces(list, solids) {
   for (const p of Array.isArray(list) ? list : list?.pieces || []) {
     const c = p.centre || p.center, f = p.facing, s = p.size; if (!p.id || !num(c) || c.length < 3 || !num(f) || !num(s)) continue
     const n = unit(f), [w, h] = s, flat = Math.abs(n[0]) > Math.abs(n[2]) ? [.02, h / 2, w / 2] : [w / 2, h / 2, .02], b = about(c, ...flat), link = /^https:\/\/[^\s"<>]+$/.test(p.link || '') ? p.link : ''
-    out.push({ name: 'piece:' + p.id, title: p.title, label: 'Look closer', group: 'On the wall', kind: p.kind, about: p.description || p.alt || '', link, linkLabel: link ? 'Open official page' : '', where: link ? p.linkLabel || new URL(link).host : '', spot: { ...square(c, n, Math.max(w, .24), Math.max(h, .24)), label: 1 }, ...b, ignore: solids.filter(q => touches(b, q)).map(q => q.name) })
+    out.push({ name: 'piece:' + p.id, title: p.title, label: 'Look closer', group: 'On the wall', kind: p.kind, size: s, about: p.description || p.alt || '', link, linkLabel: link ? 'Open official page' : '', where: link ? p.linkLabel || new URL(link).host : '', spot: { ...square(c, n, Math.max(w, .24), Math.max(h, .24)), label: 1 }, ...b, ignore: solids.filter(q => touches(b, q)).map(q => q.name) })
   }
   return out
 }

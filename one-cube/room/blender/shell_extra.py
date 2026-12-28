@@ -12,7 +12,6 @@ BORDER, DROP = .20, .07                         # the dropped edge of the ceilin
 DOOR = (-1.92, -1.06, 2.06)                     # its two sides and its height
 PANEL = dict(x=.52, z=2.44, t=.05)              # the concrete: left edge, top, how far it stands off the wall
 SOLID = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../sculta/shell.json')))
-EVEN = np.array([1, .985, .96])
 
 
 def steps(a, b, step, *cuts):
@@ -96,10 +95,10 @@ def floor():
 
 # ---------------------------------------------------------------- walls
 def walls():
-    """Charcoal limewash. The brush marks are in the texture; the slow drift of tone over a whole wall is here."""
+    """Warm charcoal limewash, rubbed smooth. The slow drift of tone over a whole wall is here: a whisper, so that it never looks like dirt."""
     def drift(P):
         a = .5 + .5 * np.clip(.62 * wob(P, .42, 21) + .38 * wob(P, 1.05, 22), -1, 1)
-        return (.80 + .20 * a)[:, None] * (1 - (1 - a)[:, None] * (1 - EVEN) * .6)
+        return .955 + .045 * a
     st = .24; p = PANEL
     U, V = steps(X0, X1, st, p['x'] + .10, X1 - .10), steps(0, H, st, p['z'] - .10)
     tone(plane('wallBack', (0, Y1, 0), (1, 0, 0), (0, 0, 1), U, V, 'wall', [(p['x'] + .10, X1 - .10, 0, p['z'] - .10)]), drift)       # not where the concrete hides it
@@ -144,6 +143,8 @@ def slats():
 SLOTS = ((-1.5, 1.7, .95), (-1.5, 1.7, -.70))
 SPOTS = ((-1.10, .95, (-.05, .52, -.86)), (.14, .95, (0, .62, -.80)), (1.42, .95, (.05, .60, -.80)), (-1.10, -.70, (-.50, -.38, -.80)), (.10, -.70, (-.05, .20, -.98)), (1.42, -.70, (.05, -.60, -.80)))
 
+WASH = dict(x=1.88, y=(-.76, -.04, .68, 1.40), aim=1.74)      # the rail in front of the poster wall: how far out, where its heads sit, how low they look
+
 
 def ceiling():
     """A pale field inside a dropped charcoal border, with two black slots for the spots."""
@@ -154,7 +155,7 @@ def ceiling():
     U, V = steps(X0, X1, .30, -bx, bx), steps(Y0, Y1, .30, -by, by)
     plane('border', (0, 0, z), (1, 0, 0), (0, -1, 0), U, V, 'charcoal', [(-bx, bx, -by, by)])
     for nm, at, eu, L in (('back', (0, by, z), (1, 0, 0), bx), ('front', (0, -by, z), (-1, 0, 0), bx), ('right', (bx, 0, z), (0, -1, 0), by), ('left', (-bx, 0, z), (0, 1, 0), by)):
-        plane('fascia_' + nm, at, eu, (0, 0, 1), steps(-L, L, .30), [0, DROP / 2, DROP], 'charcoal')
+        plane('fascia_' + nm, at, eu, (0, 0, 1), steps(-L, L, .12), [0, DROP / 2, DROP], 'charcoal', bake='V')      # too low for the light map: a row of its texels would straddle the edge
     dp = .088
     for a, b, y in SLOTS:
         # The box above the ceiling, open below, with a thin black edge laid on the plaster
@@ -165,21 +166,39 @@ def ceiling():
         for s in (-1, 1):
             bar('slotEdge', (b - a + .020, .010, .0030), ((a + b) / 2, y + s * (sw + .005), H - .0014), 'steelBlack', .20, .0008, 1, bake='V'); box('slotEdge', (.010, 2 * sw, .0030), ((a + b) / 2 + s * ((b - a) / 2 + .005), y, H - .0014), 'steelBlack', .0008, 1, bake='V')
         bar('slotRail', (b - a - .04, .020, .010), ((a + b) / 2, y, H + dp - .006), 'steelBlack', .16, .002, 1, bake='V')
-    for x, y, d in SPOTS:
-        # A turned black can on a yoke: ring, baffle, deep-set lens. Each is swung to what it lights
-        d = Vector(d).normalized(); c = Vector((x, y, H + .012)); M = Matrix.Translation(c) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4()
-        lathe('spotCan', [(0, -.034), (.022, -.034), (.0295, -.031), (.0330, -.026), (.0335, .0320), (.0325, .0350), (.0300, .0355), (.0282, .0345), (.0262, .0200), (.0250, .0196), (.0236, .0110)], 'steelBlack', (0, 0, 0), 28, parent=M, bake='V')
-        lathe('spotLens', [(0, .0140), (.0120, .0132), (.0238, .0108)], 'absLight', (0, 0, 0), 22, parent=M, bake='N', live='spotGlow')
-        side = d.cross(Vector((0, 0, 1))); side = side.normalized() if side.length > .05 else Vector((1, 0, 0))
-        up = curve([c + side * .0355, c + side * .0385 + Vector((0, 0, .032)), c + side * .024 + Vector((0, 0, .066)), c + Vector((0, 0, .070)), c - side * .024 + Vector((0, 0, .066)), c - side * .0385 + Vector((0, 0, .032)), c - side * .0355], 16)
-        tube('spotYoke', up, .0030, 'steelBlack', 6, bake='V', smooth=75)
-        for s in (-1, 1): tube('spotPin', [c + side * s * .0325, c + side * s * .0425], .0052, 'steelBlack', 10, bake='V', smooth=60)
-        lib.spots.append((tuple(c + d * .0375), tuple(d)))
+    for x, y, d in SPOTS: can(Vector((x, y, H + .012)), Vector(d), H + .082)
+    wash()
+
+
+def can(c, d, top, k=1.0):
+    """A turned black can on a yoke: ring, baffle, deep-set lens, swung to what it lights. The yoke hangs from top."""
+    d = d.normalized(); M = Matrix.Translation(c) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4() @ Matrix.Diagonal((k, k, k, 1))
+    lathe('spotCan', [(0, -.034), (.022, -.034), (.0295, -.031), (.0330, -.026), (.0335, .0320), (.0325, .0350), (.0300, .0355), (.0282, .0345), (.0262, .0200), (.0250, .0196), (.0236, .0110)], 'steelBlack', (0, 0, 0), 28, parent=M, bake='V')
+    lathe('spotLens', [(0, .0140), (.0120, .0132), (.0238, .0108)], 'absLight', (0, 0, 0), 22, parent=M, bake='N', live='spotGlow')
+    side = d.cross(Vector((0, 0, 1))); side = side.normalized() if side.length > .05 else Vector((1, 0, 0)); u = lambda a, z: c + side * a * k + Vector((0, 0, z * (top - c.z)))
+    up = curve([u(.0355, 0), u(.0385, .457), u(.024, .943), u(0, 1), u(-.024, .943), u(-.0385, .457), u(-.0355, 0)], 16)
+    tube('spotYoke', up, .0030, 'steelBlack', 6, bake='V', smooth=75)
+    for s in (-1, 1): tube('spotPin', [c + side * s * .0325 * k, c + side * s * .0425 * k], .0052, 'steelBlack', 10, bake='V', smooth=60)
+    lib.spots.append((tuple(c + d * .0375 * k), tuple(d)))
+
+
+def wash():
+    """A slim black rail on the ceiling along the poster wall. Its small heads lean over and wash the pictures from top to bottom."""
+    x, a, b, t = WASH['x'], WASH['y'][0] - .26, WASH['y'][-1] + .26, .022; mid, L = (a + b) / 2, b - a
+    bar('washRail', (.030, L, t), (x, mid, H - t / 2 - .0002), 'steelBlack', .16, .0015, 1, bake='V', grain='y')
+    for s in (-1, 1): bar('washLip', (.0035, L - .03, .0024), (x + s * .0085, mid, H - t - .0010), 'steelBlack', .16, .0004, 1, bake='V', grain='y')      # the two lips of the open track
+    for y in (a, b): box('washEnd', (.0325, .012, t + .002), (x, y, H - t / 2 - .0012), 'steelBlack', .002, 1, bake='V')
+    for y in WASH['y']:
+        box('washFoot', (.024, .062, .014), (x, y, H - t - .0078), 'steelBlack', .002, 2, bake='V'); tube('washStem', [(x, y, H - t - .012), (x, y, H - t - .030)], .0050, 'steelBlack', 10, bake='V', smooth=60)
+        c = Vector((x, y, H - t - .092)); can(c, Vector((X1 - .02, y, WASH['aim'])) - c, H - t - .028, .84)
 
 
 # ---------------------------------------------------------------- the concrete
+LINE = .011                                     # how much of the LED profile shows beside the concrete
+
+
 def concrete():
-    """One cast panel, 50 mm proud, with a slot behind its left and top edges for the LED. The light map sees it flat; tie holes are real."""
+    """One cast panel, 50 mm proud, with the LED profile standing out behind its left and top edges. The light map sees it flat; tie holes are real."""
     xl, zt, t = PANEL['x'], PANEL['z'], PANEL['t']; y = Y1 - t; r = .0055; zb = round(zt - 1.98, 5)          # the painting reaches from zt down to zb
     ties = [(xl + a, zt - b) for a in (.33, .99, 1.65) for b in (.31, 1.30)] + [(xl + .33, .15)]
     q = .032                                                       # half the square that each tie hole sits in
@@ -227,14 +246,20 @@ def concrete():
         bm.normal_update(); bm.faces.ensure_lookup_table()
         bmesh.ops.reverse_faces(bm, faces=[f for f in bm.faces if f.normal.y > .02 or (abs(f.normal.y) <= .02 and (f.normal.x > .5 or f.normal.z < -.5))])
         make(name, bm, mat, uv=None, recalc=False, smooth=50)
-    # The slot: an aluminium channel with its diffuser, 26 mm in from the edge
-    ye = Y1 - .0135; s = .026
-    k = dict(bake='N', live='ledHalo')
-    zs, xs = steps(0, zt - s, .4), steps(xl + s, X1, .4)
-    plane('haloL', (xl + s, ye, 0), (0, -1, 0), (0, 0, 1), [-.0075, .0075], zs, 'absLight', **k); plane('haloT', (0, ye, zt - s), (1, 0, 0), (0, 1, 0), xs, [-.0075, .0075], 'absLight', **k)
-    for s_ in (-1, 1):
-        bar('haloEdge', (.006, .0022, zt - s), (xl + s + .001, ye + s_ * .0086, (zt - s) / 2), 'steelBlack', .25, 0, 1, bake='V', grain='z'); bar('haloEdge', (X1 - xl - s, .0022, .006), ((X1 + xl + s) / 2, ye + s_ * .0086, zt - s - .001), 'steelBlack', .25, 0, 1, bake='V')
-    lib.halo.append(((xl + s - .002, ye, .02), (xl + s - .002, ye, zt - s), (-1, 0, 0))); lib.halo.append(((xl + s, ye, zt - s + .002), (X1 - .01, ye, zt - s + .002), (0, 0, 1)))
+    # The light: a milky profile let in behind the edge. A finger's breadth of it stands out past the concrete, so the line itself is
+    # seen from the front, and its side washes the wall
+    w, yf = LINE, Y1 - .0420; k = dict(bake='N', live='ledHalo'); bm = bmesh.new(); r_ = .0035
+    pr = [(-.012, 0), (w - r_, 0), (w - r_ * .3, r_ * .3), (w, r_), (w, .0415)]                          # (out past the edge, back towards the wall)
+    P = [[(xl - o, yf + d, 0) for o, d in pr], [(xl - o, yf + d, zt + o) for o, d in pr], [(X1, yf + d, zt + o) for o, d in pr]]
+    for A, B, n in ((P[0], P[1], 8), (P[1], P[2], 7)):
+        g = [[bm.verts.new(Vector(a).lerp(Vector(b), i / n)) for a, b in zip(A, B)] for i in range(n + 1)]
+        for p, q in zip(g, g[1:]):
+            for i in range(len(pr) - 1): bm.faces.new((p[i], q[i], q[i + 1], p[i + 1]))
+    bm.normal_update()
+    if sum(f.normal.y * f.calc_area() for f in bm.faces) > 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    make('haloLine', bm, 'absLight', recalc=False, smooth=60, **k)
+    ye = Y1 - .016
+    lib.halo.append(((xl - w - .002, ye, .02), (xl - w - .002, ye, zt + w), (-1, .25, 0))); lib.halo.append(((xl - w, ye, zt + w + .002), (X1 - .01, ye, zt + w + .002), (0, .25, 1)))
 
 
 def upright(solid):
@@ -312,14 +337,16 @@ def window():
     for s in (-1, 1):
         trim('caseSide', pr, wh - .012, 'charcoal', (X, wy + s * (wd + cw) / 2, WZ0 + wh / 2 + .006), (0, s * math.pi / 2, math.pi / 2), ends=())
     fx = X - t + .045
+    # The bars keep their light at their corners: their eased edges are narrower than a texel of the light map and came out as dashes
+    k = dict(bake='V')
     for s in (-1, 1):
-        box('jamb', (.07, .045, wh), (fx, wy + s * (wd / 2 - .022), WZ0 + wh / 2), 'bronze', .003, grain='z')
-    box('head', (.066, wd - .089, .045), (fx, wy, WZ1 - .022), 'bronze', .003, grain='y')
-    box('sillbar', (.066, wd - .089, .04), (fx, wy, WZ0 + .025), 'bronze', .003, grain='y')
+        bar('jamb', (.07, .045, wh), (fx, wy + s * (wd / 2 - .022), WZ0 + wh / 2), 'bronze', .07, .003, 2, grain='z', **k)
+    bar('head', (.066, wd - .089, .045), (fx, wy, WZ1 - .022), 'bronze', .07, .003, 2, grain='y', **k)
+    bar('sillbar', (.066, wd - .089, .04), (fx, wy, WZ0 + .025), 'bronze', .07, .003, 2, grain='y', **k)
     TR = WZ0 + wh * .70
-    box('transom', (.075, wd - .090, .052), (fx, wy, TR), 'bronze', .004, grain='y')
-    for k in (-1, 1):
-        box('mullion', (.069, .05, wh - .086), (fx, wy + k * wd / 6, WZ0 + wh / 2), 'bronze', .004, grain='z')
+    bar('transom', (.075, wd - .090, .052), (fx, wy, TR), 'bronze', .07, .004, 2, grain='y', **k)
+    for s in (-1, 1):
+        bar('mullion', (.069, .05, wh - .080), (fx, wy + s * wd / 6, WZ0 + wh / 2), 'bronze', .07, .004, 2, grain='z', **k)
     # A stone sill outside, seen when the casement is open
     bar('stoneSill', (.20, wd + .16, .06), (X - t - .055, wy, WZ0 - .034), 'concrete', .2, .006, 2, bake='V')
     # Casement section: square shoulders, an ovolo towards the room, and a fillet of putty outside
@@ -333,9 +360,8 @@ def window():
             n_ += 1
             k = dict(bake='V', live='mvSash') if (i, j) == (2, 0) else dict(bake='V')
             surround('sash', ya, yb, za, zb, sec, 'bronze', sx, .11, seed=n_, **k)
-            # A black gasket holds the pane, with the green edge of the glass beside it
-            surround('gasket', ya, yb, za, zb, [(.0336, .0034), (.0362, .0031)], 'steelBlack', sx, .11, 0, n_, False, **k)
-            surround('paneEdge', ya, yb, za, zb, [(.0350, .0024), (.0374, .0024)], 'gloss', sx, .16, 0, n_, False, tint='#7f9c86', **k)
+            # A black gasket holds the pane. (The green edge of the glass is a hair wide: from the room it only ever showed as dashes)
+            surround('gasket', ya, yb, za, zb, [(.0334, .0036), (.0378, .0028)], 'steelBlack', sx, .11, 0, n_, False, **k)
             surround('bead', ya, yb, za, zb, bead, 'bronze', sx, .14, seed=n_ + 7, bake='V')
             # A slim black handle on the side casements, a peg stay along the bottom rail
             face = sx + .0200

@@ -15,25 +15,29 @@ export function monogram(c, name, x, y, s) {
   c.fillStyle = '#6d6455'; c.font = `500 ${s * .42}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(name[0], x + s / 2, y + s * .53); c.restore()
 }
 
-// The same projects, names and marks as the showcase dialog, from the same list
+// The same projects, names and marks as the showcase dialog, from the same list. The sheet is always full: columns and
+// sizes follow from how many there are, and a last row that is not complete is centred
+// How far a mark stands in from the edge of its tile: some need air, some bring rounded corners of their own and reach past ours
+export const inset = id => ['allegra', 'cineblock', 'prodit', 'classdrop'].includes(id) ? .13 : ['interview', 'gavelogy', 'cubemate'].includes(id) ? -.05 : 0
 export function poster(canvas, projects, logos) {
-  const W = 1188, H = 1548, cv = canvas(W, H), c = cv.getContext('2d')
-  c.fillStyle = '#f1e8d6'; c.fillRect(0, 0, W, H)
-  const m = 92
-  c.fillStyle = '#2a2620'; c.textBaseline = 'alphabetic'; c.font = `500 104px ${FONT}`; c.letterSpacing = '-4px'; c.fillText('Selected work', m - 5, 186); c.letterSpacing = '0px'
-  c.font = `400 34px ${FONT}`; c.fillStyle = '#6d6455'; c.fillText('Prathick Dhanes R', m, 240)
-  c.fillStyle = '#d4582a'; c.fillRect(m, 280, 86, 7); c.fillStyle = '#1f7f82'; c.fillRect(m + 98, 280, 86, 7); c.fillStyle = '#e2a53a'; c.fillRect(m + 196, 280, 86, 7)
-  const cols = 4, gx = (W - 2 * m) / cols, s = 178, top = 350, gy = 278
+  const W = 1188, H = 1548, cv = canvas(W, H), c = cv.getContext('2d'), m = 88, INK = '#262322', SOFT = '#6a6157'
+  c.fillStyle = '#efe6d5'; c.fillRect(0, 0, W, H)
+  c.fillStyle = INK; c.textBaseline = 'alphabetic'; c.font = `600 124px ${FONT}`; c.letterSpacing = '-5px'; c.fillText('Selected', m - 6, 172); c.fillText('work', m - 6, 284); c.letterSpacing = '0px'
+  // One face of a cube, halfway through being solved
+  const q = 50, g = 9, X = W - m - 3 * q - 2 * g, face = ['#d2561e', INK, '#d2561e', INK, '#d2561e', '#2f5d7c', '#cfc3ae', '#d2561e', INK]
+  face.forEach((f, i) => { c.fillStyle = f; c.beginPath(); c.roundRect(X + i % 3 * (q + g), 82 + Math.floor(i / 3) * (q + g), q, q, 11); c.fill() })
+  const rule = y => { c.fillStyle = INK; c.fillRect(m, y, W - 2 * m, 3) }; rule(330)
+  const n = projects.length, cols = n > 12 ? 4 : n > 4 ? 3 : 2, rows = Math.ceil(n / cols), top = 372, foot = H - 104, gx = (W - 2 * m + 60) / cols, gy = (foot - top) / rows, s = Math.min(gx * .60, gy - 86), f = Math.round(Math.min(40, s * .21))
   projects.forEach((p, i) => {
-    // Last row centred
-    const row = Math.floor(i / cols), n = Math.min(cols, projects.length - row * cols), x = m + (i % cols) * gx + (gx - s) / 2 + (cols - n) * gx / 2, y = top + row * gy
-    c.save(); c.beginPath(); c.roundRect(x, y, s, s, 40); c.fillStyle = '#e6dac3'
-    const im = logos[p.id]
-    if (im) { c.shadowColor = '#5a452a55'; c.shadowBlur = 16; c.shadowOffsetY = 7; c.fillStyle = p.id === 'prodit' ? '#fdfaf2' : '#10131c'; c.fill(); c.shadowColor = 'transparent'; c.clip()
-      const k = ['allegra', 'cineblock', 'prodit', 'classdrop'].includes(p.id) ? 26 : 0; c.drawImage(im, x + k, y + k, s - 2 * k, s - 2 * k); c.restore() }
-    else { c.restore(); monogram(c, p.name, x, y, s) }
-    c.fillStyle = '#2a2620'; c.textAlign = 'center'; c.font = `500 31px ${FONT}`; const wide = c.measureText(p.name).width > gx - 14, lines = wide ? p.name.split(' ') : [p.name]; if (wide) c.font = `500 28px ${FONT}`; lines.forEach((t, k) => c.fillText(t, x + s / 2, y + s + 42 + k * 30)); c.textAlign = 'left'
+    const row = Math.floor(i / cols), x = m - 30 + (i % cols + .5 + (cols - Math.min(cols, n - row * cols)) / 2) * gx - s / 2, y = top + row * gy, im = logos[p.id]
+    if (im) {
+      c.save(); c.beginPath(); c.roundRect(x, y, s, s, s * .225); c.shadowColor = '#5a452a4d'; c.shadowBlur = 18; c.shadowOffsetY = 8; c.fillStyle = p.id === 'prodit' ? '#fdfaf2' : '#10131c'; c.fill(); c.shadowColor = 'transparent'; c.clip()
+      const k = s * inset(p.id); c.drawImage(im, x + k, y + k, s - 2 * k, s - 2 * k); c.restore()
+    } else monogram(c, p.name, x, y, s)
+    c.fillStyle = INK; c.textAlign = 'center'; let z = f; do c.font = `500 ${z--}px ${FONT}`; while (c.measureText(p.name).width > gx - 16 && z > 18)
+    c.fillText(p.name, x + s / 2, y + s + 16 + f * .86); c.textAlign = 'left'
   })
+  rule(H - 92); c.fillStyle = SOFT; c.font = `400 33px ${FONT}`; c.fillText('Prathick Dhanes R', m, H - 44); c.textAlign = 'right'; c.fillText('prathick.pro', W - m, H - 44); c.textAlign = 'left'
   return texture(cv)
 }
 export function catBadge(canvas) {

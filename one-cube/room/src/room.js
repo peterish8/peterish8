@@ -14,13 +14,13 @@
 // room.pick is described in engine.js.
 import * as THREE from 'three'
 import MATS from '../materials.json'
-import { surface, plain, LIGHT, PANES, SPOTS, LINES } from './surface.js'
+import { surface, plain, LIGHT, PANES } from './surface.js'
 import { W, D, H, WINDOW, SUN, PROBE, colliders } from './layout.js'
 
 // In the order they are packed: three to a picture
 export const LAMPS = ['desk', 'bed', 'ceiling', 'floor', 'strip', 'halo']
 // How bright one source of each kind is as blender/light.py sets it, for highlights: colour times watts over 4 pi, and its size
-const POINT = { desk: [55, [1, .62, .32], .03], bed: [13, [1, .66, .36], .055], ceiling: [84, [1, .70, .42], .02], floor: [30, [1, .62, .32], .035] }
+const POINT = { desk: [70, [1, .62, .32], .03], bed: [17, [1, .66, .36], .055], ceiling: [154, [1, .70, .42], .02], floor: [42, [1, .62, .32], .035] }
 const SUN_E = [12.5, 8.25, 4.5], GLOW = [3.7, 4.3, 4.8] // sunlight square on, and what the window really looks like beside a room this dark
 // Pieces whose picture the page paints itself, on a surface lit like the rest (engine.js, picture())
 const PAINTED = ['cat', 'brand', 'art', 'logos', 'gallery']
@@ -84,7 +84,7 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
 
   // lamps is the switch for all of them; each also has its own
   const S = { closed: 0, lamps: 1, screen: 1, arcade: 1, on: Object.fromEntries(LAMPS.map(k => [k, 1])) }
-  const lit = meta.lamps, lines = [...lit.lines.slice(0, LINES - 4), ...lit.halo.slice(0, 4)]
+  const lit = meta.lamps, lines = [...lit.lines, ...lit.halo], many = Math.max(1, lit.spots.length), rows = Math.max(1, lines.length)
   const fill3 = (l, n) => Array.from({ length: n }, (_, i) => V3(l[i] || l[0] || [0, -9, 0])), fill4 = (l, n) => Array.from({ length: n }, (_, i) => new THREE.Vector4(...(l[i] || l[0] || [0, -9, 0, .01])))
   const shared = {
     uFaint: { value: new THREE.Vector2(...meta.faint) }, uK: { value: meta.k }, uRange: { value: meta.range }, uLo: { value: V3(meta.lo) }, uHi: { value: V3(meta.hi) },
@@ -92,15 +92,15 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
     tEnv: { value: null }, uEnvLod: { value: 5 }, uProbe: { value: V3(PROBE) }, uBoxLo: { value: new THREE.Vector3(-W / 2 - .02, 0, -D / 2) }, uBoxHi: { value: new THREE.Vector3(W / 2, H, D / 2) },
     uRef: { value: new THREE.Vector3(1, 1, 1) },
     uSunE: { value: V3(SUN_E) }, uSky: { value: V3(GLOW).multiplyScalar(1.36 * 1.94 / 2 * .67) }, uLampI: { value: Object.values(POINT).map(([w, c]) => V3(c).multiplyScalar(w / (4 * Math.PI))) },
-    uDesk: { value: new THREE.Vector4(...lit.desk, POINT.desk[2]) }, uFloorL: { value: new THREE.Vector4(...lit.floor, POINT.floor[2]) }, uGlobe: { value: fill4(lit.globes, 3) }, uSpot: { value: fill4(lit.spots.map(p => [...p.slice(0, 3), POINT.ceiling[2]]), SPOTS) }, uAim: { value: fill3(lit.spots.map(p => V3(p.slice(3)).normalize().toArray()), SPOTS) },
-    uLineA: { value: fill3(lines.map(l => l[0]), LINES) }, uLineB: { value: fill3(lines.map(l => l[1]), LINES) }, uLines: { value: new THREE.Vector2(Math.min(lit.lines.length, LINES - 4), lit.halo.length) },
+    uDesk: { value: new THREE.Vector4(...lit.desk, POINT.desk[2]) }, uFloorL: { value: new THREE.Vector4(...lit.floor, POINT.floor[2]) }, uGlobe: { value: fill4(lit.globes, 3) }, uSpot: { value: fill4(lit.spots.map(p => [...p.slice(0, 3), POINT.ceiling[2]]), many) }, uAim: { value: fill3(lit.spots.map(p => V3(p.slice(3)).normalize().toArray()), many) },
+    uLineA: { value: fill3(lines.map(l => l[0]), rows) }, uLineB: { value: fill3(lines.map(l => l[1]), rows) }, uBias: { value: tier.bias ?? -.5 }, uBelow: { value: 0 },
     uPickLo: { value: new THREE.Vector3(9, 9, 9) }, uPickHi: { value: new THREE.Vector3(-9, -9, -9) }, uPick: { value: new THREE.Vector3() }, uMine: { value: 0 },
     tMirror: { value: null }, uMirrorVP: { value: new THREE.Matrix4() }, uMirror: { value: new THREE.Vector2(0, 1) },
     uOnP: { value: new THREE.Vector3(1, 1, 1) }, uOnQ: { value: new THREE.Vector3(1, 1, 1) }, uTube: { value: V3(meta.tint.crt) }, uArc: { value: new THREE.Vector3(.5, .7, .8) }
   }
   const pages = {}
   for (const k of 'AB') pages[k] = Object.fromEntries([...'abpqhd'].map(s => ['l' + s.toUpperCase(), { value: tex[`lm${k}_${s}`] }]))
-  const base = { NGLOBE: Math.min(3, Math.max(1, lit.globes.length)), NSPOT: Math.min(SPOTS, Math.max(1, lit.spots.length)), LOW: tier.name === 'low' || !tier.aux, SLAT_TOP: WINDOW.y1.toFixed(4), SLAT_GAP: ((WINDOW.y1 - WINDOW.y0 - .125) / 27).toFixed(6), SLAT_X: (-W / 2 - .035).toFixed(4) }
+  const base = { NGLOBE: Math.min(3, Math.max(1, lit.globes.length)), NSPOT: many, NLINE: rows - lit.halo.length, NHALO: lit.halo.length, LOW: tier.name === 'low' || !tier.aux, SLAT_TOP: WINDOW.y1.toFixed(4), SLAT_GAP: ((WINDOW.y1 - WINDOW.y0 - .125) / 27).toFixed(6), SLAT_X: (-W / 2 - .035).toFixed(4) }
   const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); white.needsUpdate = true
   const buf = (o, T, n) => { const a = bin.byteOffset + o; return new T(bin.buffer.slice(a, a + n * T.BYTES_PER_ELEMENT)) }
   const scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = false
@@ -255,7 +255,20 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
   // What the varnished floor mirrors: the room once more from below the floor, in colour and light only
   const pool = tier.mirror > 0 && new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter })
   const floor = new THREE.Box3(new THREE.Vector3(-W / 2, -.01, -D / 2), new THREE.Vector3(W / 2, .01, D / 2)), under = new THREE.PerspectiveCamera(), fr = new THREE.Frustum(), pv = new THREE.Matrix4(), swap = [], a3 = new THREE.Vector3(), up3 = new THREE.Vector3(), c4 = new THREE.Vector4(), crop = new THREE.Matrix4()
-  if (pool) { shared.tMirror.value = pool.texture; for (const m of scene.children) if (m.name.includes(':')) swap.push([m, shiny(m.name.slice(2)) || m.geometry.boundingBox.max.y < .04 ? null : plain(m.material)]) }
+  // The knit, the plants and other fine things are mirrored from a plainer mesh: corners within three or four centimetres that face
+  // the same way become one. Same vertices, shorter list of triangles, so it costs next to no memory
+  function coarse(m) {
+    const G = m.geometry, I = G.index.array; if (I.length < 9000 || !m.name.startsWith('V:')) return G
+    const P = G.attributes.position.array, N = G.attributes.normal.array, k = [0, 1, 2].map(i => (meta.hi[i] - meta.lo[i]) / 65535 / .036), first = new Map(), to = new Uint32Array(P.length / 4), out = []
+    for (let i = 0; i < to.length; i++) {
+      const x = N[i * 4], y = N[i * 4 + 1], z = N[i * 4 + 2], X = Math.abs(x), Y = Math.abs(y), Z = Math.abs(z), f = X > Y && X > Z ? x > 0 ? 0 : 1 : Y > Z ? y > 0 ? 2 : 3 : z > 0 ? 4 : 5
+      const c = ((Math.floor(P[i * 4] * k[0]) * 400 + Math.floor(P[i * 4 + 1] * k[1])) * 400 + Math.floor(P[i * 4 + 2] * k[2])) * 6 + f; if (!first.has(c)) first.set(c, i); to[i] = first.get(c)
+    }
+    for (let i = 0; i < I.length; i += 3) { const a = to[I[i]], b = to[I[i + 1]], c = to[I[i + 2]]; if (a !== b && b !== c && a !== c) out.push(a, b, c) }
+    if (out.length > I.length * .7) return G
+    const g = new THREE.BufferGeometry(); for (const n in G.attributes) g.setAttribute(n, G.attributes[n]); g.setIndex(new THREE.BufferAttribute(Uint32Array.from(out), 1)); g.boundingBox = G.boundingBox; g.boundingSphere = G.boundingSphere; return g
+  }
+  if (pool) { shared.tMirror.value = pool.texture; for (const m of scene.children) if (m.name.includes(':')) swap.push([m, shiny(m.name.slice(2)) || m.geometry.boundingBox.max.y < .04 ? null : plain(m.material), m.geometry, coarse(m)]) }
   // Boxes fit furniture far better than the spheres three.js tests, so fewer pieces are drawn for nothing. A moved piece is
   // tested where it is now. small: how many metres across something must look, a metre away, to be worth drawing
   const at4 = new THREE.Box3()
@@ -268,16 +281,22 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
       return !f.intersectsBox(b) || b.min.distanceTo(b.max) < small * b.distanceToPoint(cam.position)
     })
     for (const m of off) m.visible = false
+    // Everything is baked in place, so three.js sees no distances to sort by. Near things first and the walls and floor
+    // last: then most of what is hidden is never shaded
+    for (const m of scene.children) if (m.visible && m.renderOrder <= 0 && m.geometry?.boundingBox) { const b = m.geometry.boundingBox; m.renderOrder = -1 + Math.min(.99, (b.min.distanceTo(b.max) > 3.2 ? 20 : b.distanceToPoint(cam.position)) / 40) }
     renderer.render(scene, cam); for (const m of off) m.visible = true
   }
-  let stood = '', rest = 0
+  let share = 1; // of the reflection's full size; 0 leaves it to the panorama
+  const seenFrom = { elements: new Float32Array(16) }; let rest = 0
   function mirror(cam, w, h) {
     bundle()
-    if (!pool) return
-    // Standing still, a reflection that is four frames old will do
-    const at = cam.matrixWorld.elements.map(x => x.toFixed(4)).join() + cam.projectionMatrix.elements[5] + w + S.closed; if (at === stood && ++rest % 4) return; if (at !== stood) rest = 0; stood = at
+    if (!pool || !share) return
+    // A reflection this soft may lag: every other frame while you move, one in six while you stand still. A jump, a new size or the blinds redraw it at once
+    const e0 = cam.matrixWorld.elements, seen = seenFrom.elements, still = e0.every((x, i) => Math.abs(x - seen[i]) < 1e-4), jump = w !== seenFrom.w || S.closed !== seenFrom.closed || Math.hypot(e0[12] - seen[12], e0[13] - seen[13], e0[14] - seen[14]) > .15 || e0[8] * seen[8] + e0[9] * seen[9] + e0[10] * seen[10] < .99 || cam.projectionMatrix.elements[5] !== seenFrom.zoom
+    if (!jump && ++rest % (still ? 6 : 2)) return
     fr.setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); if (!fr.intersectsBox(floor)) return
-    const tw = Math.max(4, Math.round(w * tier.mirror)), th = Math.max(4, Math.round(h * tier.mirror)); if (pool.width !== tw || pool.height !== th) pool.setSize(tw, th)
+    seenFrom.elements.set(cam.matrixWorld.elements); Object.assign(seenFrom, { w, closed: S.closed, zoom: cam.projectionMatrix.elements[5] }); rest = 0
+    const tw = Math.max(4, Math.round(w * tier.mirror * share)), th = Math.max(4, Math.round(h * tier.mirror * share)); if (pool.width !== tw || pool.height !== th) pool.setSize(tw, th)
     // Same eye below the floor, looking up at the same slant: a true camera, so faces keep their winding
     const e = cam.matrixWorld.elements; under.position.set(e[12], -e[13], e[14]); a3.set(e[12] - e[8], -(e[13] - e[9]), e[14] - e[10]); up3.set(e[4], -e[5], e[6]).negate(); under.up.copy(up3); under.lookAt(a3)
     under.near = cam.near; under.far = cam.far; under.updateMatrixWorld(); under.projectionMatrix.copy(cam.projectionMatrix); under.projectionMatrix.elements[9] *= -1; under.projectionMatrixInverse.copy(under.projectionMatrix).invert()
@@ -288,9 +307,9 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
     // Room beyond the picture's edge, mostly towards you: blurred reflections reach for what is above the frame
     // The second eye is upside down, so top and bottom trade places
     const sx = 2 / (x1 - x0), sy = 2 / (y1 - y0); crop.set(sx, 0, 0, -(x0 + x1) / 2 * sx, 0, sy, 0, (y0 + y1) / 2 * sy, 0, 0, 1, 0, 0, 0, 0, 1); under.projectionMatrix.premultiply(crop); under.projectionMatrixInverse.copy(under.projectionMatrix).invert(); shared.uMirrorVP.value.premultiply(crop); shared.uMirror.value.y *= Math.sqrt(sx * sy); fr.setFromProjectionMatrix(shared.uMirrorVP.value)
-    const keep = swap.map(([m, p]) => { const k = [m.material, m.visible]; if (p) m.material = p; else m.visible = false; return k }), was = renderer.getRenderTarget(); out.uGlow.value.set(...GLOW).multiplyScalar(1 - S.closed)
-    renderer.setRenderTarget(pool); renderer.setClearColor(0, 1); renderer.clear(); draw(under, fr, .02)
-    swap.forEach(([m], i) => { [m.material, m.visible] = keep[i] }); out.uGlow.value.set(0, 0, 0); renderer.setRenderTarget(was)
+    const keep = swap.map(([m, p, , g]) => { const k = [m.material, m.visible]; if (p) { m.material = p; m.geometry = g } else m.visible = false; return k }), was = renderer.getRenderTarget(); out.uGlow.value.set(...GLOW).multiplyScalar(1 - S.closed); shared.uBelow.value = 1
+    renderer.setRenderTarget(pool); renderer.setClearColor(0, 1); renderer.clear(); draw(under, fr, .035)
+    swap.forEach(([m, , g], i) => { [m.material, m.visible] = keep[i]; m.geometry = g }); out.uGlow.value.set(0, 0, 0); shared.uBelow.value = 0; renderer.setRenderTarget(was)
   }
   // Let the browser compile every shader at once, off the main thread where it can, before the first picture
   async function warm(cam, target) {
@@ -298,7 +317,7 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
     const all = async () => { renderer.setRenderTarget(target); const p = renderer.compileAsync(scene, cam); renderer.setRenderTarget(null); await p }
     try { await all(); for (const x of swap) if (x[1]) [x[0].material, x[1]] = [x[1], x[0].material]; const p = all(); for (const x of swap) if (x[1]) [x[0].material, x[1]] = [x[1], x[0].material]; await p } catch (e) { console.warn(e) }
   }
-  return { warm, mirror, draw, settle, lightAt, shade, looked, scene, S, moves, relight, shared, live, stickers, tex, meta, solids: colliders(meta.solids), equi, city, sky, env: () => env.texture }
+  return { ease(level) { share = [1, .6, 0][level]; shared.uMirror.value.x = share ? 1 : 0; seenFrom.w = 0 }, warm, mirror, draw, settle, lightAt, shade, looked, scene, S, moves, relight, shared, live, stickers, tex, meta, solids: colliders(meta.solids), equi, city, sky, env: () => env.texture }
 }
 
 export function quad(body, uniforms, defines) {
