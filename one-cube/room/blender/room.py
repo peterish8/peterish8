@@ -964,82 +964,18 @@ def storage():
     box('stPlinth', (w - .08, d - .06, z0), (cx, cy - .01, z0 / 2), 'black', 0)
     for i in range(n + 1):
         box('stSide', (.022 if i in (0, n) else .018, d, 2 * h), (x0 + .012 + i * c, cy, z0 + h + .012), 'walnut', .002, grain='z')
-    r = random.Random(2)
+    # Screw caps and a rubbed front edge
+    for i in range(n + 1):
+        for z_ in (z0 + .012, z0 + h + .012):
+            lathe('stCap', [(0, .0006), (.0040, .0005), (.0046, 0)], 'walnut', (x0 + .012 + i * c, y0 + d - .001, z_), 10, (-math.pi / 2, 0, 0), bake='V', tint='#b98f63')
     def cell(i, j):
         return x0 + .012 + (i + .5) * c, z0 + .022 + j * (h + .003)
-    # Records
-    for i, j in ((0, 0), (1, 0), (3, 1)):
-        x, z = cell(i, j)
-        xx = x - c / 2 + .016
-        while xx < x + c / 2 - .05:
-            t = r.uniform(.0035, .006)
-            col = r.choice(BOOKCOL)
-            box('lp', (t, .30, .305), (xx + t / 2, cy - .005 + r.uniform(-.008, .008), z + .1535), 'paper', 0, rot=(0, r.uniform(0, .02), 0), tint=col, grain='z')
-            xx += t + .0006
-    for k, (i, j) in enumerate(((2, 0),)):
-        x, z = cell(i, j)
-        box('bin', (.31, .30, .27), (x, cy + .005, z + .137), 'cloth', .010, 3, tint='#2f7d80')
-        box('binTag', (.06, .003, .04), (x, cy + .157, z + .16), 'oak', .001, 1)
-    x, z = cell(0, 1)
-    box('bin', (.31, .30, .27), (x, cy + .005, z + .137), 'cloth', .010, 3, tint='#d08a2c')
-    box('binTag', (.06, .003, .04), (x, cy + .157, z + .16), 'oak', .001, 1)
-    x, z = cell(1, 1)
-    M = Matrix.Translation((x + .15, cy + .03, z)) @ Matrix.Rotation(math.pi, 4, 'Z')
-    books(0, 0, 0, 8, seed=21) if 0 else None
-    cxx = 0
-    for q in range(8):
-        t = r.uniform(.018, .038); hh = r.uniform(.17, .25)
-        book(t, hh, .16, r.randrange(12), M @ Matrix.Translation((cxx + t / 2, 0, 0))); cxx += t + .001
-    x, z = cell(2, 1)
-    stack(x - .05, cy, z + .001, 4, 31, .1)
-    speedcube(x + .10, cy + .05, z + .029, .057, .5, [r.randrange(6) for _ in range(54)], 'cubeB')
-    # Turntable
-    T = Matrix.Translation((x0 + .36, cy, zt + .012))
-    box('ttPlinth', (.43, .33, .075), (0, 0, .050), 'walnut', .008, 3, parent=T)
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            lathe('ttFoot', [(0, 0), (.018, 0), (.020, .004), (.017, .014), (0, .014)], 'black', (sx * .17, sy * .12, 0), 16, parent=T, bake='V')
-    lathe('platter', [(0, 0), (.145, 0), (.148, .003), (.148, .015), (.145, .018), (0, .018)], 'steel', (-.045, 0, .088), 56, parent=T, bake='V', live='mvPlatter')
-    prof = [(0, .0025), (.050, .0025), (.052, .0022)]
-    rr = .056
-    while rr < .145:
-        prof += [(rr, .0026), (rr + .0024, .0019)]; rr += .0048
-    prof += [(.1475, .0022), (.1495, .0012), (.1495, 0)]
-    lathe('record', prof, 'absDark', (-.045, 0, .1062), 64, parent=T, bake='V', smooth=20, live='mvPlatter')
-    lathe('label', [(0, 0), (.049, 0)], 'paper', (-.045, 0, .1090), 32, parent=T, bake='V', tint='#d8653a', live='mvPlatter')
-    for k in range(3):
-        q = k * 2.094
-        box('labelMark', (.018, .0052, .0004), (-.045 + .031 * math.cos(q), .031 * math.sin(q), .1093), 'paper', 0, rot=(0, 0, q), parent=T, bake='V', tint=('#f4e6c4', '#1f4f58', '#f0b84a')[k], live='mvPlatter')
-    lathe('spindle', [(0, .012), (.003, .011), (.0035, 0)], 'steel', (-.045, 0, .108), 10, parent=T, bake='V')
-    lathe('armBase', [(0, .036), (.016, .036), (.018, .032), (.020, .006), (.026, 0)], 'steel', (.160, .105, .087), 24, parent=T, bake='V')
-    pivot('mvArm', T @ Vector((.160, .105, .128))); pivot('mvPlatter', T @ Vector((-.045, 0, .1)))
-    tube('arm', curve([(.160, .150, .126), (.160, .105, .128), (.162, -.02, .124), (.158, -.075, .118), (.140, -.110, .1155)], 24), .0042, 'steel', 10, parent=T, bake='V', live='mvArm')
-    lathe('armWeight', [(0, .012), (.012, .011), (.013, -.011), (0, -.012)], 'steel', (.160, .150, .126), 20, (math.pi / 2, 0, 0), parent=T, bake='V', live='mvArm')
-    box('cart', (.017, .032, .009), (.133, -.121, .1145), 'black', .002, 1, (0, 0, -.60), parent=T, bake='V', live='mvArm')
-    lathe('ttBtn', [(0, .005), (.010, .005), (.012, .003), (.012, 0)], 'steel', (.178, -.135, .0875), 20, parent=T, bake='V')
-    lathe('ttLed', [(0, .002), (.003, .0015), (.0035, 0)], 'gloss', (.150, -.142, .0875), 12, parent=T, bake='N', live='ttled')
-    # Bookshelf speaker
-    for sx in (.88, 1.22):
-        S = Matrix.Translation((x0 + sx, cy, zt + .012)) @ Matrix.Rotation(math.pi, 4, 'Z')
-        box('spk', (.165, .20, .27), (0, 0, .135), 'walnut', .005, 2, parent=S, grain='z')
-        box('spkF', (.150, .006, .255), (0, -.101, .135), 'absDark', .003, 2, parent=S)
-        lathe('woofer', [(0, .004), (.012, .005), (.020, -.002), (.046, .010), (.054, .013), (.058, .011), (.062, .008), (.064, .002)], 'absGrey', (0, -.104, .095), 36, (math.pi / 2, 0, 0), parent=S, bake='V', tint='#4a4844')
-        lathe('tweeter', [(0, .008), (.008, .007), (.013, .003), (.022, .005), (.026, .001)], 'absGrey', (0, -.104, .205), 28, (math.pi / 2, 0, 0), parent=S, bake='V', tint='#4a4844')
+    import far_extra as F
+    F.in_storage(cell, cy, c, d, h, solid)
+    F.hifi(x0, cy, zt + .012)
     solid('storage', x0 - .01, x0 + w + .01, -D / 2, y0 + d, 0, zt + .01)
     solid('hifi', x0 + .1, x0 + 1.32, -D / 2, y0 + d - .02, zt, zt + .28)
-    # Crate of cubes on the floor
-    K = Matrix.Translation((1.40, -.98, 0)) @ Matrix.Rotation(.42, 4, 'Z')
-    cw, cd, ch = .40, .29, .19
-    for s in (-1, 1):
-        box('crate', (cw, .012, ch), (0, s * (cd / 2 - .006), ch / 2 + .006), 'red', .002, 1, parent=K)
-        box('crate', (.012, cd - .024, ch), (s * (cw / 2 - .006), 0, ch / 2 + .006), 'red', .002, 1, parent=K)
-    box('crateF', (cw, cd, .010), (0, 0, .006), 'red', .001, 1, parent=K)
-    solid('crate', 1.17, 1.63, -1.19, -.77, 0, .20)
-    q = random.Random(5)
-    for i, (x, y, z, s) in enumerate(((-.12, -.06, .045, .057), (-.04, .05, .046, .057), (.05, -.05, .044, .057), (.13, .05, .046, .057), (-.13, .06, .050, .062), (.12, -.07, .045, .057), (0, 0, .108, .057), (.08, .02, .112, .057), (-.075, -.01, .110, .057))):
-        p = K @ Vector((x, y, z))
-        speedcube(p.x, p.y, p.z, s, q.uniform(0, 1.5), [q.randrange(6) for _ in range(54)], f'cr{i}', tilt=(q.uniform(-.3, .3) * (z > .1), q.uniform(-.3, .3) * (z > .1)))
-    speedcube(1.02, -1.06, .0405, .057, .8, [q.randrange(6) for _ in range(54)], 'loose')
+    F.cube_crate(solid)
 
 
 def pouf():
@@ -1206,6 +1142,7 @@ def build(cloth=True, ext=True):
         cloth_bed(b)
     bedside(); storage(); pouf(); pendant(); plants()
     import extras; extras.build(solid)
+    import far_extra; far_extra.build(solid)
     if ext:
         assets()
     # Books and objects on the wall shelf, right of the encyclopedias

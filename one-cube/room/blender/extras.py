@@ -11,34 +11,52 @@ W, D, H = 5.0, 4.2, 2.65
 FRONT = -D / 2
 
 
-def cube_n(n, M, s, seed, solved=False, bake='V'):
-    """An n by n puzzle: one dark body with raised tiles, light enough to have several."""
+def cube_n(n, M, s, seed, solved=False, bake='V', turn=0, fine=True, **k):
+    """An n by n puzzle of rounded pieces with coloured caps. turn leaves the top layer part way round."""
     from room import CUBEC
-    r = random.Random(seed)
-    make('cubeBody', cube(s * .985, s * .985, s * .985, s * .035, 2), 'absDark', bake=bake, parent=M)
-    c = s / n
-    ax = [((1, 0, 0), (0, 1, 0), (0, 0, 1)), ((0, 0, 1), (1, 0, 0), (0, 1, 0)), ((0, -1, 0), (1, 0, 0), (0, 0, 1)), ((-1, 0, 0), (0, -1, 0), (0, 0, 1)), ((0, 1, 0), (-1, 0, 0), (0, 0, 1))]
+    r = random.Random(seed); c = s / n; h = (n - 1) / 2; dark = bmesh.new()
+    spin = lambda i: Matrix.Rotation(turn if i == n - 1 else 0, 4, 'Z')
+    for i in range(n):
+        for j in range(n):
+            for l_ in range(n):
+                if 0 < i < n - 1 and 0 < j < n - 1 and 0 < l_ < n - 1: continue
+                p = Vector(((i - h) * c, (j - h) * c, (l_ - h) * c)); q = cube(c * .982, c * .982, c * .982, c * (.13 if fine else .10), 1, off=p)
+                # Drop what only its neighbours see
+                at = (i, j, l_); out = lambda f: any((f.normal[a] > .3 and (at[a] == n - 1 or turn and a == 2 and l_ == n - 2)) or (f.normal[a] < -.3 and (at[a] == 0 or turn and a == 2 and l_ == n - 1)) for a in range(3))
+                hid = [f for f in q.faces if not out(f)]
+                bmesh.ops.delete(q, geom=hid, context='FACES'); q.transform(spin(l_))
+                me = bpy.data.meshes.new('t'); q.to_mesh(me); q.free(); dark.from_mesh(me); bpy.data.meshes.remove(me)
+    dark.normal_update(); make('cubeBody', dark, 'absDark', bake=bake, parent=M, recalc=False, smooth=60, **k)
+    ax = [((1, 0, 0), (0, 1, 0), (0, 0, 1)), ((0, 0, 1), (1, 0, 0), (0, 1, 0)), ((0, -1, 0), (1, 0, 0), (0, 0, 1)), ((-1, 0, 0), (0, -1, 0), (0, 0, 1)), ((0, 1, 0), (-1, 0, 0), (0, 0, 1)), ((0, 0, -1), (0, 1, 0), (1, 0, 0))]
     by = {}
     for f, (a, u, v) in enumerate(ax):
+        if f == 5 and not fine: continue
         a, u, v = Vector(a), Vector(u), Vector(v)
         for i in range(n):
             for j in range(n):
-                k = f if solved else r.randrange(6)
-                bm = by.setdefault(k, bmesh.new())
-                p = [a * (s / 2 + .0006) + u * ((i + .5) * c - s / 2 + q[0]) + v * ((j + .5) * c - s / 2 + q[1]) for q in rrect(c * .86, c * .86, c * .13, 2)]
-                bm.faces.new([bm.verts.new(q) for q in p])
-    for k, bm in by.items():
-        bm.normal_update()
-        make('cubeTiles', bm, 'gloss', bake=bake, parent=M, tint=CUBEC[k], recalc=False)
+                bm = by.setdefault(f if solved else r.randrange(6), bmesh.new()); o = a * (s / 2) + u * ((i + .5) * c - s / 2) + v * ((j + .5) * c - s / 2)
+                l_ = n - 1 if f == 1 else 0 if f == 5 else j; R = spin(l_); ring = lambda w, e: [bm.verts.new(R @ (o + u * q[0] + v * q[1] + a * e)) for q in rrect(c * w, c * w, c * .15, 2 if n < 4 else 1)]
+                if fine:
+                    A, B = ring(.88, -.0002), ring(.80, .0007); bm.faces.new(B)
+                    for q in range(len(A)): bm.faces.new((A[q], A[(q + 1) % len(A)], B[(q + 1) % len(A)], B[q]))
+                else: bm.faces.new(ring(.87, .0005))
+    for q, bm in by.items():
+        bm.normal_update(); make('cubeTiles', bm, 'gloss', bake=bake, parent=M, tint=CUBEC[q], recalc=False, smooth=60, **k)
 
 
 def frame(name, k, loc, rz, w, h, mat='oak', prn='print2', mount=0.0):
+    """A picture frame: a stepped moulding with mitred corners, the print set back behind its lip."""
     from room import P
-    M = Matrix.Translation(loc) @ Matrix.Rotation(rz, 4, 'Z')
-    for s in (-1, 1):
-        box('pf', (.020, .020, h + .040), (s * (w / 2 + .010), -.010, 0), mat, .003, 2, parent=M, grain='z')
-        box('pf', (w + .040, .020, .020), (0, -.010, s * (h / 2 + .010)), mat, .003, 2, parent=M)
-    panel(name, w, h, prn, (0, -.008, 0), uv=P[k], parent=M)
+    M = Matrix.Translation(loc) @ Matrix.Rotation(rz, 4, 'Z') @ Matrix.Rotation(math.radians(random.Random(k).uniform(-.55, .55)), 4, 'Y')
+    prof = [(-.004, -.005), (-.004, -.0175), (.001, -.0205), (.012, -.0225), (.0185, -.0205), (.0195, -.017), (.0195, 0)]   # out from the picture's edge, depth
+    for rot, a, b in ((0, w, h), (math.pi / 2, h, w), (math.pi, w, h), (-math.pi / 2, h, w)):
+        bm = bmesh.new(); n = max(2, round(a / .09)); g = []
+        for i in range(n + 1):
+            u = 2 * i / n - 1; g.append([bm.verts.new((u * (a / 2 + q[0]), q[1], b / 2 + q[0])) for q in prof])
+        for i in range(n):
+            for j in range(len(prof) - 1): bm.faces.new((g[i][j], g[i + 1][j], g[i + 1][j + 1], g[i][j + 1]))
+        bm.normal_update(); make('pf', bm, mat, parent=M @ Matrix.Rotation(rot, 4, 'Y'), bake='V', smooth=30)
+    panel(name, w, h, prn, (0, -.006, 0), uv=P[k], parent=M)
 
 
 def shade(c, r0, r1, z0, z1, seg=96, pleat=.0022):
@@ -104,155 +122,21 @@ def reading_corner(solid):
 
 
 def garment(solid):
-    """Hook rail beside the door: a jacket, a tote, and shoes under them."""
-    from room import P
+    """Hook rail beside the door. What hangs on it is in far_extra.py."""
     y, z = FRONT, 1.70
-    box('hookRail', (.62, .018, .085), (-.55, y + .010, z), 'honey', .004, 2)
-    xs = (-.79, -.625, -.48, -.342)
-    for x in xs:
-        tube('peg', [(x, y + .018, z - .008), (x, y + .055, z + .004), (x, y + .085, z + .016)], lambda t: .0075 + .003 * (t > .8), 'walnut', 12, bake='V')
-        lathe('pegEnd', [(0, .006), (.010, .004), (.0125, 0), (.010, -.005), (0, -.007)], 'walnut', (x, y + .087, z + .017), 16, (-1.2, 0, 0), bake='V')
-    # Jacket: a flattened tube that hangs in soft vertical folds from one hook
-    r = random.Random(4)
-    n, m = 96, 40
-    bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0')
-    ph = [r.uniform(0, 6.28) for _ in range(8)]
-    rows = []
-    L = .74
-    for j in range(m + 1):
-        v = j / m
-        wide = .035 + .165 * min(1, (v / .16)) ** .62 + .030 * v
-        deep = .020 + .046 * min(1, v / .25) + .012 * math.sin(v * 3)
-        row = []
-        for i in range(n):
-            a = 2 * math.pi * i / n
-            fold = .0085 * min(1, v * 3) * math.sin(a * 9 + ph[0] + 1.7 * math.sin(v * 3 + ph[1])) + .005 * v * math.sin(a * 17 + ph[2] + v * 2)
-            ca, sa = math.cos(a), math.sin(a)
-            x = (wide + fold) * math.copysign(abs(ca) ** .80, ca)
-            yy = (deep + fold * .9) * math.copysign(abs(sa) ** .80, sa)
-            z_ = -v * L - .012 * abs(ca) * (v < .3) - .010 * v * math.sin(a * 2 + ph[3])
-            row.append(bm.verts.new((x + .010 * v * math.sin(v * 4), yy + deep * .9, z_)))
-        rows.append(row)
-    for j in range(m):
-        for i in range(n):
-            q = (i + 1) % n
-            f = bm.faces.new((rows[j][q], rows[j][i], rows[j + 1][i], rows[j + 1][q]))
-            for lp, (a, b) in zip(f.loops, ((i + 1, j), (i, j), (i, j + 1), (i + 1, j + 1))):
-                lp[l].uv = (a / n * .8, -b / m * L)
-    bm.normal_update()
-    J = Matrix.Translation((-.625, y + .022, z + .010)) @ Matrix.Scale(.88, 4)
-    make('jacket', bm, 'denim', parent=J, uv=None, recalc=False, bake='V', smooth=80)
-    for s in (-1, 1):
-        pts = [(s * .105, .050, -.062), (s * .160, .056, -.105), (s * .194, .062, -.20), (s * .212, .066, -.36), (s * .206, .074, -.50), (s * .200, .078, -.60)]
-        cv = curve(pts, 22)
-        tube('sleeve', cv, lambda t: (.050 - .012 * t) * min(1, .55 + 4 * t) + .0035 * math.sin(t * 34 + s) + .002 * math.sin(t * 61), 'denim', 18, parent=J, bake='V', smooth=80)
-        lathe('cuff', [(.034, 0), (.0405, .001), (.0415, .014), (.0410, .034), (.036, .036)], 'denim', (s * .200, .0785, -.622), 22, parent=J, bake='V', tint='#c9d2d6')
-    # Placket, buttons, pockets, collar
-    box('placket', (.030, .004, .60), (.010, .1360, -.42), 'denim', .0015, 1, (-.045, 0, 0), parent=J, bake='V', tint='#d5dde0')
-    for k in range(6):
-        lathe('button', [(0, .003), (.006, .0028), (.0072, .001), (.0072, 0)], 'brass', (.010, .1365 + .0045 * k * .2, -.17 - k * .098), 14, (-math.pi / 2, 0, 0), parent=J, bake='V')
-    for s in (-1, 1):
-        box('pocket', (.085, .006, .090), (s * .085 + .008, .124, -.275), 'denim', .003, 2, (-.05, 0, s * -.22), parent=J, bake='V', tint='#d5dde0')
-        bm = bmesh.new()
-        g = [[bm.verts.new((s * (.012 + .070 * u), .030 + .070 * (1 - u) ** .6 + .008 * w, -.020 - .055 * w - .035 * u * (1 - w))) for w in (0, .5, 1)] for u in [k / 8 for k in range(9)]]
-        for a in range(8):
-            for b in range(2):
-                bm.faces.new((g[a][b], g[a + 1][b], g[a + 1][b + 1], g[a][b + 1]) if s > 0 else (g[a][b], g[a][b + 1], g[a + 1][b + 1], g[a + 1][b]))
-        bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=.005)
-        bm.normal_update()
-        make('collar', bm, 'denim', parent=J, bake='V', smooth=60, tint='#dfe5e7')
-    # Tote
-    T = Matrix.Translation((-.345, y + .050, z - .50))
-    n, m = 26, 26
-    for side in (1, -1):
-        def bend(u, v, side=side):
-            e = (1 - abs(2 * u - 1) ** 3) * (1 - abs(2 * v - 1) ** 4)
-            return -side * (.004 + .026 * e + .004 * math.sin(u * 17 + v * 4) * e + .003 * math.sin(v * 21 + u * 3) * e)
-        panel('tote', .30, .34, 'print2', (0, 0, 0), (0, 0, math.pi if side > 0 else 0), uv=P['tote'] if side > 0 else P['white2'], nx=n, ny=m, bend=lambda u, v: bend(u, v) * (1 if side > 0 else 1), parent=T, bake='V', smooth=80) if side > 0 else None
-    for k in (0, 1):
-        off = .010 * k
-        tube('strap', curve([(-.075, .006 + off, .165), (-.055, .018 + off, .30), (-.012, .030 + off, .468), (.006, .034 + off, .478), (.024, .030 + off, .465), (.066, .018 + off, .30), (.078, .006 + off, .165)], 34), .0065, 'cloth', 8, parent=T, bake='V', tint='#ddcfb2')
-    # Sneakers, side by side
-    def shoe(M, tint):
-        L_, secs = .275, []
-        bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0')
-        N = 22; rows = []
-        for j in range(27):
-            t = j / 26
-            w = .036 + .014 * math.sin(math.pi * min(1, t * .95 + .08)) + .006 * (t > .55) * math.sin(math.pi * (t - .55) / .45)
-            w *= (1 - max(0, (t - .86) / .14) ** 2.2 * .72) * (1 - max(0, (.07 - t) / .07) ** 2 * .45)
-            top = .088 - .040 * max(0, min(1, (t - .30) / .42)) ** 1.1 - .018 * max(0, (t - .80) / .20) ** 2
-            row = []
-            for i in range(N):
-                a = math.pi * i / (N - 1)
-                x = w * math.copysign(abs(math.cos(a)) ** .72, math.cos(a)); z_ = .026 + (top - .026) * math.sin(a) ** .62
-                row.append(bm.verts.new((x, (t - .5) * L_, z_)))
-            rows.append(row)
-        for j in range(26):
-            for i in range(N - 1):
-                if 3 <= j <= 9 and 8 <= i <= 12:
-                    continue
-                f = bm.faces.new((rows[j][i], rows[j][i + 1], rows[j + 1][i + 1], rows[j + 1][i]))
-                for lp in f.loops: lp[l].uv = (lp.vert.co.x + lp.vert.co.z, lp.vert.co.y)
-        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        bmesh.ops.solidify(bm, geom=bm.faces[:], thickness=.004)
-        bm.normal_update()
-        make('shoe', bm, 'cloth', parent=M, uv=None, bake='V', smooth=70, tint=tint)
-        ring = lambda k: [Vector((v.x * k, v.y * (1 + (k - 1) * .5), 0)) for v in outline]
-        outline = [Vector((rw, (t - .5) * L_, 0)) for t, rw in [(j / 26, (.036 + .014 * math.sin(math.pi * min(1, j / 26 * .95 + .08)) + .006 * (j / 26 > .55) * math.sin(math.pi * (j / 26 - .55) / .45)) * (1 - max(0, (j / 26 - .86) / .14) ** 2.2 * .72) * (1 - max(0, (.07 - j / 26) / .07) ** 2 * .45)) for j in range(27)]]
-        outline = outline + [Vector((-v.x, v.y, 0)) for v in outline[::-1]]
-        bm = bmesh.new()
-        rr = [[bm.verts.new((v.x, v.y, z_)) for v in ring(k)] for k, z_ in ((1.02, 0), (1.10, .004), (1.10, .026), (1.05, .031), (.98, .031))]
-        n_ = len(outline)
-        for a, b in zip(rr, rr[1:]):
-            for i in range(n_):
-                j = (i + 1) % n_
-                bm.faces.new((a[i], a[j], b[j], b[i]))
-        bm.faces.new(rr[0][::-1])
-        bm.normal_update()
-        make('sole', bm, 'absLight', parent=M, bake='V', smooth=50)
-        for k in range(5):
-            t = .44 + k * .062
-            zt = .089 - .040 * max(0, min(1, (t - .30) / .42)) ** 1.1
-            tube('lace', [(-.017, (t - .5) * L_ - .003, zt - .003), (0, (t - .5) * L_, zt + .0022), (.017, (t - .5) * L_ + .003, zt - .003)], .0022, 'absLight', 6, parent=M, bake='V')
-    for x, a in ((-.70, 3.02), (-.585, 3.22)):
-        shoe(Matrix.Translation((x, y + .20, 0)) @ Matrix.Rotation(a + math.pi, 4, 'Z'), '#b9502d')
-    # Skateboard standing on its tail
-    S = Matrix.Translation((-.345, y + .135, .012)) @ Matrix.Rotation(math.radians(11), 4, 'X') @ Matrix.Rotation(math.radians(3), 4, 'Y')
-    n, m = 40, 10
-    def deck(z0, flip, mat, uvr, **k):
-        bm = bmesh.new(); l = bm.loops.layers.uv.new('uv0'); g = []
-        for j in range(n + 1):
-            t = j / n; s = t * 2 - 1
-            hw = .101 * (1 - max(0, abs(s) - .62) ** 2.6 * 11.2) ** .5 if abs(s) > .62 else .101
-            hw = max(.004, hw)
-            kick = .055 * max(0, (abs(s) - .60) / .40) ** 1.35
-            g.append([bm.verts.new((hw * (2 * i / m - 1), -kick - .010 * (1 - (2 * i / m - 1) ** 2) * 0 + .004 * (2 * i / m - 1) ** 2 + z0, t * .80)) for i in range(m + 1)])
-        for j in range(n):
-            for i in range(m):
-                vs = (g[j][i], g[j][i + 1], g[j + 1][i + 1], g[j + 1][i])
-                f = bm.faces.new(vs[::-1] if flip else vs)
-                for lp in f.loops:
-                    u, v = lp.vert.co.x / .202 + .5, lp.vert.co.z / .80
-                    lp[l].uv = (uvr[0] + (uvr[2] - uvr[0]) * v, uvr[1] + (uvr[3] - uvr[1]) * u) if uvr else (lp.vert.co.x, lp.vert.co.z)
-        bm.normal_update()
-        make('deckS', bm, mat, parent=S, uv=None, recalc=False, bake='V', smooth=50, **k)
-    deck(.0055, True, 'print2', P['skate']); deck(-.0055, False, 'absDark', None)
-    edge = [Vector(((.101 if abs(t * 2 - 1) <= .62 else max(.004, .101 * max(0, 1 - (abs(t * 2 - 1) - .62) ** 2.6 * 11.2) ** .5)) * s_, -.055 * max(0, (abs(t * 2 - 1) - .60) / .40) ** 1.35 + .004, t * .80)) for s_, ts in ((1, range(0, 41)), (-1, range(40, -1, -1))) for t in [q / 40 for q in ts]]
-    tube('deckEdge', edge + [edge[0]], .0058, 'honey', 6, parent=S, caps=False, bake='V')
-    for z_ in (.185, .615):
-        box('truck', (.062, .014, .085), (0, .014, z_), 'steel', .004, 2, parent=S, bake='V')
-        tube('axle', [(-.108, .043, z_), (.108, .043, z_)], .0058, 'steel', 10, parent=S, bake='V')
-        box('hanger', (.105, .026, .026), (0, .034, z_), 'steel', .008, 3, parent=S, bake='V')
-        for s_ in (-1, 1):
-            lathe('wheel', [(0, -.016), (.012, -.016), (.022, -.014), (.0265, -.009), (.0265, .009), (.022, .014), (.012, .016), (0, .016)], 'absLight', (s_ * .092, .043, z_), 28, (0, math.pi / 2, 0), parent=S, bake='V', tint='#f1c777')
-    solid('skateboard', -.45, -.24, y, y + .30, 0, .80)
-    solid('shoes', -.76, -.52, y, y + .35, 0, .10)
+    from far_extra import block, screw
+    block('hookRail', (.70, .018, .088), (-.5925, y + .010, z), 'honey', .05, .0045, 2, bake='A')
+    for x in (-.895, -.7675, -.4375, -.29):
+        screw(Matrix.Translation((x, y + .0193, z)) @ Matrix.Rotation(-math.pi / 2, 4, 'X'), .0042, 'brass')
+    for i, x in enumerate((-.850, -.685, -.520, -.355)):
+        M = Matrix.Translation((x, y + .019, z - .004)) @ Matrix.Rotation(-math.pi / 2 + .17, 4, 'X')
+        lathe('peg', [(.0150, 0), (.0150, .003), (.0118, .0055), (.0085, .010), (.0074, .022), (.0074, .040), (.0084, .052), (.0112, .060), (.0126, .0655), (.0120, .0710), (.0085, .0745), (0, .0755)], 'walnut', (0, 0, 0), 20, parent=M, bake='V', tint=('#ffffff', '#ecd9c4', '#ffffff', '#e2ccb2')[i])
 
 
 def arcade(solid):
     """Upright cabinet running a small game. The screen and marquee are drawn live."""
     from room import P
+    from far_extra import block, screw, chip, ribbon, Quads
     w, x0 = .60, .10
     # Side outline, (depth from the wall, height)
     pr = [(0, 0), (.64, 0), (.66, .02), (.66, .80), (.74, .90), (.735, .955), (.60, 1.005), (.445, 1.36), (.56, 1.43), (.575, 1.45), (.575, 1.64), (.555, 1.66), (0, 1.66)]
@@ -308,25 +192,68 @@ def arcade(solid):
     # Controls
     a, b = Vector((0, .725, .930)), Vector((0, .590, .985)); d = (b - a).normalized()
     R = axes(X, d, X.cross(d), a.lerp(b, .5))
+    d_pan = (Vector((0, .590, .985)) - Vector((0, .725, .930))).length - .004
     pivot('mvStick', R @ Vector((.13, 0, 0)))
-    lathe('stickPlate', [(0, .0025), (.034, .0025), (.036, .001), (.036, 0)], 'steel', (.13, 0, 0), 30, parent=R, bake='V')
+    lathe('stickPlate', [(0, .0030), (.030, .0030), (.0335, .0024), (.0345, .0008), (.0345, 0)], 'steel', (.13, 0, 0), 36, parent=R, bake='V')
+    lathe('stickBoot', [(.0050, .0125), (.0085, .0105), (.0105, .0070), (.0150, .0055), (.0165, .0030)], 'black', (.13, 0, 0), 20, parent=R, bake='V', live='mvStick')
     tube('stickRod', [(.13, 0, 0), (.13, 0, .055)], .0045, 'steel', 10, parent=R, bake='V', live='mvStick')
     lathe('stickBall', [(0, .034), (.010, .032), (.0165, .024), (.0175, .016), (.0145, .006), (.006, 0), (0, 0)], 'gloss', (.13, 0, .050), 24, parent=R, bake='V', tint='#d23a22', live='mvStick')
-    for x, y_, c in ((-.05, -.008, '#e0a03a'), (-.11, .008, '#2f8f8a'), (-.17, .004, '#d95f2b')):
-        lathe('btn', [(0, .009), (.010, .0095), (.0135, .008), (.0145, .004), (.018, .0035), (.019, 0)], 'gloss', (x, y_, 0), 26, parent=R, bake='V', tint=c)
-    # Coin door and card of instructions
-    box('coinDoor', (.20, .010, .27), (0, .652, .36), 'absGrey', .004, 2, parent=M, bake='A', tint='#55524c')
+    for x, y_, c in ((-.05, 0, '#d95f2b'), (-.11, 0, '#e0a03a'), (-.17, 0, '#2f8f8a')):
+        lathe('btnRim', [(.0128, .0034), (.0142, .0052), (.0165, .0050), (.0186, .0026), (.0190, 0)], 'gloss', (x, y_, 0), 26, parent=R, bake='V', tint=c, smooth=60)
+        lathe('btn', [(0, .0068), (.0060, .0072), (.0108, .0084), (.0122, .0078), (.0126, .0060), (.0126, .0030)], 'gloss', (x, y_, 0), 24, parent=R, bake='V', tint=c, smooth=60)
+    # The printed overlay, worn through to black under the palms, with its fixing bolts
+    q = Quads(); q.sheet((-iw / 2, -d_pan / 2, .0004), (iw, 0, 0), (0, d_pan, 0), P['cpanel'], 24, 7); q.done('cpanel', 'print2', parent=R, smooth=40)
+    for sx in (-1, 1):
+        for sy in (-1, 1): screw(R @ Matrix.Translation((sx * (iw / 2 - .016), sy * (d_pan / 2 - .014), .0004)), .0052, 'absDark')
+    # Front is towards the room: a frame that turns a face to it
+    F = lambda x, z, y=.6452: M @ Matrix.Translation((x, y, z)) @ Matrix.Rotation(-math.pi / 2, 4, 'X')
+    # Kick plate, scuffed by years of shoes
+    q = Quads(); q.sheet((iw / 2 - .002, .6457, .022), (-iw + .004, 0, 0), (0, 0, .216), P['kick'], 16, 7); q.done('kick', 'print2', parent=M, smooth=20)
+    block('kickBar', (iw - .004, .0016, .020), (0, .6462, .247), 'steel', .05, .0006, parent=M, tint='#8f8d88')
+    for i in range(7): screw(F(-.255 + i * .085, .247, .6470), .0030)
+    # Coin door: a pressed steel frame, two slots with lit return buttons, a lock, and the cup below
+    block('coinFrame', (.236, .006, .306), (0, .6480, .420), 'absGrey', .035, .0025, 2, parent=M, tint='#4a4844')
+    block('coinDoor', (.206, .006, .276), (0, .6530, .420), 'absGrey', .030, .0028, 2, parent=M, tint='#6b675f')
+    for sx in (-1, 1):
+        for z_ in (.284, .556): screw(F(sx * .1105, z_, .6512), .0036)
+        tube('coinHinge', [(-.1050, .6545, .420 + sx * .085 - .022), (-.1050, .6545, .420 + sx * .085 + .022)], .0042, 'steel', 8, parent=M, bake='V')
+        c = sx * .047
+        block('coinPlate', (.062, .004, .112), (c, .6572, .470), 'steel', .03, .0014, parent=M)
+        block('coinBtnRim', (.040, .006, .046), (c, .6595, .448), 'absDark', .03, .0018, parent=M); block('coinBtn', (.031, .008, .037), (c, .6612, .448), 'gloss', .02, .0024, 2, parent=M, tint='#c22f1b')
+        panel('coinTxt', .040, .0125, 'print2', (c, .6596, .5155), (0, 0, math.pi), uv=P['coinPlate'], parent=M, bake='V')
+        block('coinLip', (.012, .005, .034), (c, .6600, .4905), 'steel', .02, .0012, parent=M); box('coinGap', (.0030, .0008, .026), (c, .6627, .4905), 'black', 0, 1, parent=M, bake='V')
+    for r_, h_, mt in ((.0125, .0032, 'steel'), (.0085, .0052, 'brass')): lathe('coinLock', [(0, h_), (r_ * .86, h_), (r_, h_ - .001), (r_, 0)], mt, (0, 0, 0), 20, parent=F(.080, .385, .6558), bake='V')
+    box('coinKey', (.0016, .0010, .0085), (.080, .6614, .385), 'black', 0, 1, (0, .5, 0), parent=M, bake='V')
+    block('cupRim', (.084, .006, .052), (-.030, .6578, .330), 'steel', .03, .0016, parent=M); block('cupHole', (.070, .0010, .038), (-.030, .6612, .329), 'black', .03, 0, parent=M); block('cupFlap', (.068, .0022, .034), (-.030, .6602, .3315), 'absDark', .03, .0006, rot=(.16, 0, 0), parent=M)
+    R = M @ Matrix.Translation((0, .6466, .70)) @ Matrix.Rotation(math.pi, 4, 'Z')
+    panel('howto', .15, .10, 'print2', (0, 0, 0), uv=P['howto'], nx=4, ny=3, parent=R, bake='V')
+    for sx in (-1, 1): block('howtoRail', (.154, .003, .005), (0, .6475, .70 + sx * .0525), 'steel', .04, .0008, parent=M)
+    # Speaker: a field of drilled holes over a dark cloth, either side of a badge
+    a, b = Vector((0, .45, 1.368)), Vector((0, .555, 1.432)); d = (b - a).normalized(); dn = Vector((0, d.z, -d.y))
+    Sp = axes(X, X.cross(dn) * -1, dn, a.lerp(b, .5) + dn * .0003)
+    hol = bmesh.new()
     for s in (-1, 1):
-        box('coinSlot', (.050, .010, .070), (s * .045, .660, .42), 'red', .004, 2, parent=M, bake='V')
-        box('coinGap', (.004, .004, .026), (s * .045, .6655, .43), 'black', 0, 1, parent=M, bake='V')
-    lathe('coinLock', [(0, .006), (.009, .006), (.010, 0)], 'steel', (0, .657, .29), 18, (-math.pi / 2, 0, 0), parent=M, bake='V')
-    R = M @ Matrix.Translation((0, .660, .70)) @ Matrix.Rotation(math.pi, 4, 'Z')
-    panel('howto', .15, .10, 'print2', (0, 0, 0), uv=P['howto'], parent=R, bake='V')
-    # Vent of the speaker
-    a, b = Vector((0, .45, 1.368)), Vector((0, .555, 1.432))
-    for i in range(9):
-        p = a.lerp(b, .5) + Vector(((i - 4) * .024, 0, -.0135))
-        box('arcVent', (.012, .055, .002), p, 'black', 0, 1, (math.atan2(b.z - a.z, b.y - a.y), 0, 0), parent=M, bake='V')
+        for i in range(9):
+            for j in range(5):
+                x, y_ = s * .115 + (i - 4) * .0125 + (.00625 if j % 2 else 0), (j - 2) * .0110
+                if ((x - s * .115 - .003) / .060) ** 2 + (y_ / .027) ** 2 < 1: hol.faces.new([hol.verts.new((x + .0037 * math.cos(t), y_ + .0037 * math.sin(t), 0)) for t in [2 * math.pi * k / 9 for k in range(9)]])
+    hol.normal_update(); make('arcHoles', hol, 'black', parent=Sp, recalc=False, bake='V')
+    for x in (-.255, -.03, .03, .255): screw(Sp @ Matrix.Translation((x, 0, .0002)), .0036)
+    # Glass over the tube: its polished edge and the clips that hold it
+    a, b = Vector((0, .585, .990)), Vector((0, .440, 1.362)); d = (b - a).normalized(); nrm = Vector((0, d.z, -d.y)); G = axes(X, d.cross(X), d, a.lerp(b, .5) + nrm * .0010)
+    for s in (-1, 1):
+        block('glassEdge', (.0022, .0046, .374), (s * .2755, -.0024, 0), 'gloss', .04, .0006, parent=G, tint='#5fa89c'); block('glassTop', (.553, .0046, .0022), (0, -.0024, s * .1860), 'gloss', .05, .0006, parent=G, tint='#5fa89c')
+        for z_ in (-.12, .12):
+            block('glassClip', (.016, .0030, .024), (s * .2715, -.0062, z_), 'steel', .02, .0008, parent=G); screw(G @ Matrix.Translation((s * .2735, -.0078, z_)) @ Matrix.Rotation(math.pi / 2, 4, 'X'), .0030)
+    # Carriage bolts through the sides, knocks in the edge trim, feet
+    for s in (-1, 1):
+        for y_, z_ in ((.10, .20), (.52, .20), (.10, .74), (.56, .74), (.10, 1.50), (.44, 1.52)):
+            lathe('sideBolt', [(0, .0036), (.0040, .0030), (.0072, .0012), (.0080, 0)], 'steel', (0, 0, 0), 14, parent=M @ Matrix.Translation((s * (w / 2 + .0001), y_, z_)) @ Matrix.Rotation(s * math.pi / 2, 4, 'Y'), bake='V')
+    # Power: out of the back, along the skirting to the socket beside it
+    ex = .505 - x0
+    tube('arcCord', curve([(w / 2 - .06, .012, .105), (w / 2 + .012, .010, .070), (w / 2 + .030, .034, .012), (w / 2 + .070, .070, .0046), (w / 2 + .120, .052, .0046), (w / 2 + .135, .030, .030), (ex + .012, .024, .105), (ex + .001, .042, .185), (ex, .046, .236)], 44), .0036, 'gloss', 8, parent=M, bake='V', tint='#17171a', smooth=80)
+    P_ = Matrix.Translation((.505, FRONT + .0165, .283))
+    lathe('plug', [(0, .034), (.0120, .033), (.0150, .029), (.0175, .008), (.0185, 0), (0, 0)], 'black', (0, 0, 0), 22, parent=P_ @ Matrix.Rotation(-math.pi / 2, 4, 'X'), bake='V', tint='#ffffff'); tube('plugNeck', [(0, .022, -.008), (0, .0265, -.022), (0, .0285, -.034), (0, .0290, -.047)], lambda t: .0072 - .0030 * t, 'black', 9, parent=P_, bake='V')
     solid('arcade', x0 - w / 2, x0 + w / 2, FRONT, FRONT + .70, 0, 1.68)
     solid('arcadePanel', x0 - w / 2, x0 + w / 2, FRONT, FRONT + .77, .78, 1.0)
 
@@ -341,7 +268,7 @@ def shelf_of_cubes():
     top = z + .012
     at = lambda x, dy, s, a: Matrix.Translation((x, y + .078 + dy, top + s / 2 + .0008)) @ Matrix.Rotation(a, 4, 'Z')
     cube_n(2, at(1.345, .004, .050, .5), .050, 3)
-    cube_n(3, at(1.445, -.004, .057, -.35), .057, 5)
+    cube_n(3, at(1.445, -.004, .057, -.35), .057, 5, turn=.42)
     cube_n(4, at(1.560, .002, .061, .22), .061, 6)
     cube_n(5, at(1.690, 0, .064, -.5), .064, 8, True)
     # Pyramid
@@ -383,10 +310,15 @@ def door_side(solid):
     pivot('mvSwitch', (x, y + .0095, z))
     for s in (-1, 1):
         lathe('swScrew', [(0, .0012), (.0028, .001), (.003, 0)], 'brass', (x, y + .008, z + s * .044), 12, (-math.pi / 2, 0, 0), bake='V')
-    # Sockets
+    # Sockets: three round holes and a rocker
     for px, py, rz in ((-.215 + .72, y, 0), (W / 2, -1.02, math.pi / 2)):
-        M = Matrix.Translation((px, py, .27)) @ Matrix.Rotation(rz, 4, 'Z')
-        box('socket', (.078, .007, .118), (0, .0045 if not rz else .0125, 0), 'absLight', .003, 3, parent=M)
+        M = Matrix.Translation((px, py, .27)) @ Matrix.Rotation(rz, 4, 'Z') @ Matrix.Translation((0, 0 if not rz else .008, 0))
+        box('socket', (.078, .007, .118), (0, .0125, 0), 'absLight', .003, 3, parent=M)
+        F = M @ Matrix.Translation((0, .0162, 0)) @ Matrix.Rotation(-math.pi / 2, 4, 'X')
+        lathe('sockRing', [(.0225, 0), (.0225, .0008), (.0215, .0008), (.0210, -.0002)], 'absLight', (0, .020, 0), 28, parent=F, bake='V', tint='#d9d0bd')
+        for hx, hy, hr in ((0, .008, .0036), (-.0095, .025, .0028), (.0095, .025, .0028)): lathe('sockHole', [(0, .0004), (hr, .0004)], 'black', (hx, hy, 0), 12, parent=F, bake='V')
+        box('sockRocker', (.016, .024, .0040), (0, -.036, .0012), 'absLight', .0012, 1, (.10, 0, 0), parent=F, bake='V')
+        for s in (-1, 1): lathe('sockScrew', [(0, .0010), (.0026, .0008), (.0030, 0)], 'steel', (s * .0315, 0, 0), 10, parent=F, bake='V')
     # Door mat
     M = Matrix.Translation((-1.49, y + .36, 0)) @ Matrix.Rotation(.03, 4, 'Z')
     box('mat', (.66, .40, .012), (0, 0, .006), 'rug', .005, 2, parent=M, tint='#8a6a48')
@@ -394,34 +326,11 @@ def door_side(solid):
         box('matBand', (.66, .030, .0126), (0, s * .15, .0064), 'rug', .004, 1, parent=M, tint='#2b3b3c')
     # Camera on a tripod, pointed at the desk
     c = Vector((2.10, -1.22, 0)); hd = 1.27
-    for k in range(3):
-        a = k * 2.094 + .35
-        d = Vector((math.cos(a), math.sin(a), 0))
-        p0, p1 = c + d * .032 + Vector((0, 0, 1.03)), c + d * .30 + Vector((0, 0, .012))
-        tube('triLeg', [p0, p0.lerp(p1, .52)], .0125, 'absDark', 10, bake='V')
-        tube('triLeg2', [p0.lerp(p1, .50), p1], .0088, 'absGrey', 10, bake='V', tint='#6d6a64')
-        lathe('triFoot', [(0, .012), (.013, .010), (.014, .002), (.012, -.010), (0, -.012)], 'black', p1, 14, bake='V')
-        lathe('triClamp', [(.012, -.018), (.0155, -.016), (.0155, .016), (.012, .018)], 'black', p0.lerp(p1, .51), 14, bake='V')
-        tube('triBrace', [c + Vector((0, 0, .60)), p0.lerp(p1, .42)], .0045, 'absGrey', 8, bake='V', tint='#6d6a64')
-    tube('triCol', [c + Vector((0, 0, .58)), c + Vector((0, 0, 1.17))], .013, 'absDark', 14, bake='V')
-    lathe('triCrown', [(0, -.03), (.030, -.028), (.036, -.010), (.036, .012), (.026, .024), (0, .026)], 'black', c + Vector((0, 0, 1.035)), 28, bake='V')
-    C = Matrix.Translation(c + Vector((0, 0, hd))) @ Matrix.Rotation(math.atan2(-1.6, 3.2 * -1) + math.pi / 2 + math.pi + math.radians(-52), 4, 'Z')
+    from far_extra import camera, tripod
     # Aim it across the room at the desk
     to = Vector((-1.33, 1.70, 1.0)) - (c + Vector((0, 0, hd)))
     C = Matrix.Translation(c + Vector((0, 0, hd))) @ Matrix.Rotation(math.atan2(to.y, to.x) + math.pi / 2, 4, 'Z') @ Matrix.Rotation(-.06, 4, 'X')
-    box('panHead', (.050, .060, .062), (0, 0, -.077), 'black', .006, 2, parent=C, bake='V')
-    tube('panArm', [(0, .03, -.070), (.03, .13, -.105), (.05, .24, -.145)], lambda t: .0055 if t < .62 else .0095, 'absDark', 10, parent=C, bake='V')
-    box('quick', (.056, .056, .012), (0, 0, -.040), 'absGrey', .002, 1, parent=C, bake='V')
-    box('camBody', (.128, .056, .074), (0, .006, .004), 'absDark', .010, 3, parent=C, bake='V')
-    box('camGrip', (.030, .050, .070), (-.058, -.018, .002), 'black', .010, 3, parent=C, bake='V')
-    box('camHump', (.044, .050, .024), (.004, .004, .048), 'absDark', .008, 3, parent=C, bake='V')
-    lathe('camLens', [(0, .006), (.024, .008), (.0285, .012), (.0300, .082), (.0310, .086), (.0310, .100), (.0275, .101), (.0265, .092), (.020, .084), (0, .080)][::1], 'black', (.008, -.020, .002), 40, (math.pi / 2, 0, 0), parent=C, bake='V')
-    for k, yy in enumerate((.034, .058)):
-        lathe('lensRing', [(.0296, 0), (.0318, .001), (.0318, .013), (.0296, .014)], 'absGrey' if k else 'absDark', (.008, -.020 - yy, .002), 40, (math.pi / 2, 0, 0), parent=C, bake='V')
-    lathe('lensGlass', [(0, .0905), (.012, .0895), (.0262, .0850)], 'gloss', (.008, -.020, .002), 32, (math.pi / 2, 0, 0), parent=C, bake='V', tint='#141c2a')
-    lathe('camDial', [(0, .008), (.0095, .008), (.0105, .006), (.0105, 0)], 'absGrey', (-.046, .006, .040), 22, parent=C, bake='V')
-    lathe('camRec', [(0, .003), (.0028, .0026), (.0036, 0)], 'gloss', (-.030, -.0215, .034), 14, (math.pi / 2, 0, 0), parent=C, bake='N', live='rec')
-    tube('camStrap', curve([(-.064, .010, .030), (-.090, .030, -.04), (-.070, .050, -.17), (.010, .062, -.215), (.070, .052, -.15), (.088, .030, -.03), (.064, .010, .030)], 40), .0042, 'cloth', 8, parent=C, bake='V', tint='#c9702f')
+    camera(C); tripod(c, C)
     solid('tripod', c.x - .20, c.x + .20, c.y - .20, c.y + .20, 0, 1.40)
 
 
