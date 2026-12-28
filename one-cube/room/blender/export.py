@@ -25,8 +25,9 @@ def shift(a, dy, dx):
     return r
 
 
-def denoise(L, pos, nrm, mask, texel, its=5, sig=.75):
-    """Edge-aware a-trous filter in light space: only mixes texels that are neighbours in the room."""
+def denoise(L, pos, nrm, mask, texel, its=5, sig=.75, K=K):
+    """Edge-aware a-trous filter in light space: only mixes texels that are neighbours in the room.
+    A small K averages dim light almost linearly, which rare bright samples need."""
     e = np.log2(1 + np.maximum(L, 0) * K).astype(np.float32)
     m = mask.astype(np.float32)
     for it in range(its):
@@ -104,7 +105,7 @@ def atlas(job):
                 break
             L[g] = (num / np.maximum(den, 1)[..., None])[g]; m |= g
         L[hid & ~m] = 0
-    L = denoise(L, pos, nrm, mask, texel)
+    L = denoise(L, pos, nrm, mask, texel) if st == 'a' else denoise(L, pos, nrm, mask, texel, 6, .5, 5)
     # A few texels sit inside other objects and bake black: borrow from neighbours instead
     L = fill(L, mask)
     if st == 'd':
@@ -153,7 +154,7 @@ def run(work, out, size):
         # Strips a few texels wide read their light near the middle. Seen edge-on, a whole strip fits in one pixel
         # and would otherwise flicker between its lit and its hidden side
         h = a / np.maximum(np.max(e, 0), 1e-6)
-        strip = np.nonzero(~thin & (h < 3.2) & (np.max(e, 0) > 3 * h))[0]
+        strip = np.nonzero((N > 1024) & ~thin & (h < 3.2) & (np.max(e, 0) > 3 * h))[0]
         k = np.argmax(np.stack(e, 1), 1)[strip]; T = q[strip]; r_ = np.arange(len(strip))
         d = T[r_, (k + 1) % 3] - T[r_, k]; d = np.stack([-d[:, 1], d[:, 0]], 1) / np.linalg.norm(d, axis=1, keepdims=True)
         t = (T * d[:, None]).sum(-1); mid = (t.min(1) + t.max(1)) / 2
@@ -181,7 +182,7 @@ def run(work, out, size):
                 # Let light from visible faces spread first; hidden faces only fill what nothing else reaches
                 if dim and b.max() < .04:
                     left.append(t); continue
-                best = max((float(g['n'][m] @ n) + (.25 if b[i] > .3 * b.max() else 0), m) for i, m in enumerate(cand))
+                best = max((float(g['n'][m] @ n) + .6 * float(b[i] / max(b.max(), 1e-6)), m) for i, m in enumerate(cand))
                 ref, at = uv[best[1]], g['p'][best[1]]
                 near, got = {}, {}
                 for l in L:
@@ -239,14 +240,16 @@ def run(work, out, size):
             c = np.bincount(inv).astype(np.float32)
             for s in states:
                 L = vl[s][o.name].astype(np.float32); L[~np.isfinite(L)] = 0
-                L = np.log2(1 + np.clip(L, 0, 60) * K)
+                k_, turns = (K, 1) if s == 'a' else (4, 5)
+                L = np.log2(1 + np.clip(L, 0, 60) * k_)
                 L = np.stack([np.bincount(inv, L[:, i]) / c for i in range(3)], 1)
-                # One gentle pass along the surface evens out sampling grain
+                # A gentle pass along the surface evens out sampling grain. The dim groups need more
                 a, b = g['tri'][:, [0, 1, 2]].ravel(), g['tri'][:, [1, 2, 0]].ravel()
                 a, b = inv[a], inv[b]
                 w = np.bincount(a, minlength=len(L)) + np.bincount(b, minlength=len(L)) + 2.5
-                L = np.stack([(np.bincount(a, L[b, i], len(L)) + np.bincount(b, L[a, i], len(L)) + 2.5 * L[:, i]) / w for i in range(3)], 1)
-                g['l' + s] = ((2 ** L - 1) / K)[inv]
+                for _ in range(turns):
+                    L = np.stack([(np.bincount(a, L[b, i], len(L)) + np.bincount(b, L[a, i], len(L)) + 2.5 * L[:, i]) / w for i in range(3)], 1)
+                g['l' + s] = ((2 ** L - 1) / k_)[inv]
                 if s == 'c':
                     # Lamplight through the lantern's paper: even, a little stronger low down
                     r = g['p'] - np.array(light.LANTERN); on = np.linalg.norm(r, axis=1) < .21
@@ -321,7 +324,8 @@ def run(work, out, size):
             lo, hi = np.array(r['box'][0]), np.array(r['box'][1])
             lo, hi = np.array([lo[0], -hi[2], lo[1]]), np.array([hi[0], -lo[2], hi[1]])
             d = np.maximum(np.maximum(lo - pos, pos - hi), 0); d = np.sqrt((d ** 2).sum(-1)); d[~mask] = 9
-            m = (d < .14) & (nrm[..., 1] < -.8)
+            # The wall that shows, not the part hidden behind the frame
+            m = (d < .25) & (nrm[..., 1] < -.8) & (np.load(f'{work}/lm_A_a.npy').astype(np.float32).mean(-1) > .03)
             if m.sum() > 20:
                 near[r['kind'][2:]] = [[float(x) for x in np.median(np.load(f'{work}/lm_A_{s}.npy')[m].astype(np.float32), 0)] for s in states]
     # City and sky

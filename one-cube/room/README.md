@@ -65,4 +65,11 @@ Blender's Cycles traces the light once, with real bounces, in four separate grou
 | Varnish | A second, weaker reflection | |
 | Light shafts | Marched through the window opening along the sun. Medium and high quality | Ignores furniture |
 | Bloom, tone curve | Bloom from the brightest parts only, then the ACES fit used by three.js | |
-| Fill light | One soft sky-coloured light at the window lifts the room to what a camera would record | The only lighting cheat in the bake |
+| Eyes adjusting | Exposure eases up when you face away from the window or lower the blind, and the lamps are turned up a little with the blind down | A view aid, not part of the bake |
+| Fill light | One soft sky-coloured light at the window lifts the room to what a camera would record | The only added light in the bake. The street outside is drawn at 70 percent so that it doesn't bleach |
+
+## Checked, and not checked
+
+`npm test` runs the cube, walking and touch logic, including 6,000 random steps through the real room. With `NODE_GL` set to a folder that holds `gl`, `sharp`, `@napi-rs/canvas` and `jsdom`, it also loads the finished page in a simulated browser with software 3D and works through the views, switches, dialogs, reduced motion, touch and the version without 3D.
+
+Frames were drawn with software WebGL2 at 1440 x 900 and 390 x 844. No physical graphics card, phone or full browser has run this page yet, so frame rate, battery use, pointer lock and the frosted panels still need a look on real devices. `?stats` shows the numbers to read there.

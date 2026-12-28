@@ -8,7 +8,7 @@ from mathutils import Vector, Matrix, Euler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MATS = json.load(open(HERE + '/../materials.json'))
-TEX = os.environ.get('ROOM_TEX', '/home/claude/work/tex')
+TEX = os.environ.get('ROOM_TEX', os.path.join(os.path.dirname(os.path.abspath(__file__)), '../build/tex'))
 rnd = random.Random(12)
 
 

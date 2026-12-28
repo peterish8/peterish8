@@ -72,7 +72,7 @@ export function makeScreen(renderer, canvas, { width, samples }) {
 }
 
 export const TUBE = /* glsl */`
-uniform sampler2D tScreen, tText; uniform float uOn, uTime, uCalm; uniform vec2 uRes;
+uniform sampler2D tScreen, tText; uniform float uOn, uTime, uCalm, uEye; uniform vec2 uRes;
 vec3 tube(vec2 uv, float px){
   // uOn runs 0..1 as the tube warms up: a line, then a picture
   float open = smoothstep(.12, .62, uOn), wide = smoothstep(.0, .16, uOn);
@@ -90,5 +90,6 @@ vec3 tube(vec2 uv, float px){
   float roll = fract(uTime * .06); c *= 1. + uCalm * .035 * exp(-60. * pow(fract(s.y - roll) - .5, 2.));
   vec2 e = abs(q) * 2.; c *= smoothstep(1.0, .95, e.x) * smoothstep(1.0, .94, e.y) * (1. - .28 * dot(q, q));
   c *= 1.35 + 5. * (1. - smoothstep(.35, .95, uOn)) * step(uOn, .999);
-  return c;
+  // The set keeps its own brightness when the room is dark, so the six colours stay true
+  return c / uEye;
 }`

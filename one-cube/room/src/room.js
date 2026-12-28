@@ -104,7 +104,7 @@ export async function loadRoom(renderer, pack, { decode, canvas, tier, progress 
   // Typical light level in each group, used to judge how sheltered a point is
   const REF = [.42, .16, .16, .03], LAMPS = 4.2 // The lamps are baked gently and turned up here to hold their own against the sun
   function relight(force) {
-    const m = shared.uMix.value; m.set(S.closed, S.lamps * LAMPS, S.screen); shared.uClosed.value = S.closed
+    const m = shared.uMix.value; m.set(S.closed, S.lamps * LAMPS * (1 + .7 * S.closed), S.screen * (1 + S.closed)); shared.uClosed.value = S.closed
     const r = (REF[0] + (REF[1] - REF[0]) * S.closed + REF[2] * S.lamps + REF[3] * S.screen); shared.uRef.value.setScalar(r)
     if (!force && envAt.every((x, i) => Math.abs(x - m.getComponent(i)) < .004)) return
     // Filtering reflections is the dearest step, so while a switch is moving it runs every fifth frame, then once it settles

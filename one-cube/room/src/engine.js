@@ -32,15 +32,15 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
   const liveMat = (tag, body, u = {}, extra = {}) => put(tag, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VTX, fragmentShader: HEAD + body, uniforms: { ...shared, uUv: { value: live[tag].uv }, uL: L4(tag, DEF), ...u }, ...extra }), extra.transparent ? 5 : 0)
 
   // The tube
-  const T = { tScreen: { value: screen.rt.texture }, tText: { value: screen.overlay }, uOn: { value: 1 }, uTime: shared.uTime, uCalm: { value: 1 }, uRes: { value: new THREE.Vector2(screen.rt.width, screen.rt.height) } }
+  const T = { tScreen: { value: screen.rt.texture }, tText: { value: screen.overlay }, uOn: { value: 1 }, uTime: shared.uTime, uCalm: { value: 1 }, uEye: { value: 1 }, uRes: { value: new THREE.Vector2(screen.rt.width, screen.rt.height) } }
   liveMat('crt', TUBE + `void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); vec2 w = fwidth(v); vec3 c = tube(v, max(w.x, w.y)) * step(.002, uOn);
     vec3 dead = vec3(.018, .022, .024) * here(); float f = fres(N, V); o = vec4(dead + c * (1. - f) + env(reflect(-V, N), .10) * f * .55, 1.); }`, { ...T, uL: { value: [[.5, .45, .4], [.2, .2, .2], [.2, .15, .1], [0, 0, 0]].map(a => new THREE.Vector3(...a)) } })
   const time = clock(canvas)
   liveMat('clock', 'uniform sampler2D t; void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); float f = fres(N, V); vec3 c = texture(t, vec2(v.x, 1. - v.y)).rgb; o = vec4(c * 1.15 + env(reflect(-V, N), .12) * f * .5, 1.); }', { t: { value: time } })
   liveMat('led', 'uniform float uOn; void main(){ o = vec4(mix(vec3(.05, .09, .07), vec3(.35, 2.6, 1.5), uOn), 1.); }', { uOn: T.uOn })
-  liveMat('bulb', 'void main(){ o = vec4(mix(vec3(.55, .5, .42) * here(), vec3(7., 4.3, 2.1), uMix.y), 1.); }')
+  liveMat('bulb', 'void main(){ o = vec4(mix(vec3(.55, .5, .42) * here(), vec3(7., 4.3, 2.1), min(uMix.y * .25, 1.)), 1.); }')
   const art = poster(canvas, projects, logos), hover = { value: 0 }
-  liveMat('art', `uniform sampler2D t; uniform float uHover; void main(){ vec3 c = texture(t, vec2(v.x, 1. - v.y)).rgb; vec3 L = here(); L += vec3(.60, .42, .25) * uMix.y * pow(v.y, 1.6) + .16 * uHover; vec2 e = min(v, 1. - v) * vec2(594., 774.) / 14.; L *= .72 + .28 * smoothstep(0., 1., min(e.x, e.y)); o = vec4(c * L, 1.); }`, { t: { value: art }, uHover: hover })
+  liveMat('art', `uniform sampler2D t; uniform float uHover; void main(){ vec3 c = texture(t, vec2(v.x, 1. - v.y)).rgb; vec3 L = here(); L += vec3(.20, .14, .083) * uMix.y * pow(v.y, 1.6) + .16 * uHover; vec2 e = min(v, 1. - v) * vec2(594., 774.) / 14.; L *= .72 + .28 * smoothstep(0., 1., min(e.x, e.y)); o = vec4(c * L, 1.); }`, { t: { value: art }, uHover: hover })
   liveMat('glass', 'void main(){ vec3 N = normalize(vN), V = normalize(cameraPosition - vP); o = vec4(env(reflect(-V, N), .06) * fres(N, V) * .8, 1.); }', {}, { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
   for (const [tag, tex] of [['cat', catBadge(canvas)], ['brand', brandPlate(canvas)]]) {
     const l = live[tag]; put(tag, surface(shared, { ...l.uniforms, tC: { value: tex }, uTint: { value: new THREE.Color(1, 1, 1) }, uMat: { value: new THREE.Vector4(.6, 0, 0, 0) } }, { ...l.def, ATLAS: false, RELIEF: false, DECAL: true, TWOSIDE: false }), 4)
@@ -76,6 +76,7 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
     { name: 'cube', label: 'Turn the desk cube', min: [-.985, .745, -1.84], max: [-.905, .81, -1.76], ignore: ['desk'] }
   ]
   const color = ['#e92722', '#fffef9', '#00b56a', '#ff7011', '#ffdb16', '#176aed'].map(h => { const c = new THREE.Color().setStyle(h, THREE.LinearSRGBColorSpace); return new THREE.Vector3(c.r, c.g, c.b) })
+  let eye = 1, at = -9
   return {
     room, scene, cam, screen, post, things, live, hover, T, S, tier,
     solids: room.solids, near,
@@ -84,6 +85,9 @@ export async function makeEngine({ renderer, bytes, tier, decode, canvas, projec
     frame(t, target) {
       shared.uTime.value = t; time.tick(new Date()); post.F.uSeed.value = t * 60 % 97; post.S.uFrame.value = Math.floor(t * 60) % 64; post.S.uClosed.value = S.closed
       cam.updateMatrixWorld(); cam.updateProjectionMatrix()
+      // Eyes adjust: a little more exposure when you face away from the window, or the blind is down
+      const m = cam.matrixWorld.elements, d = Math.max(0, Math.min(1, (-.6 * m[8] - .8 * m[10] + .1) / .85)), want = 1 + .45 * d * d * (3 - 2 * d) * (1 - S.closed) + .8 * S.closed, dt = t - at
+      at = t; eye = dt > 0 && dt < 1 ? eye + (want - eye) * (1 - Math.exp(-1.8 * dt)) : want; post.F.uExp.value = eye; T.uEye.value = Math.pow(eye, 1.08)
       room.relight(); screen.render(room.env())
       renderer.info.reset(); renderer.setRenderTarget(post.main); renderer.setClearColor(0, 1); renderer.clear(); renderer.render(scene, cam)
       const stats = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }
