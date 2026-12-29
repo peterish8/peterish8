@@ -25,6 +25,7 @@ for (const z of sizes.split(',')) {
     const [head, x, zz, yaw, pitch] = view.split(':'), [name, spot] = head.split('@'); if (x) Object.assign(walker, { p: [+x, 0, +zz], yaw: +yaw, pitch: +pitch || 0 })
     const o = V.cameraFor(name, { w, h, panel, box: e.live.crt.box, walker, spot, calm: true, near: prog !== 'cube' }, { p: new V.Vector3(), q: new V.Quaternion() }), c = e.cam
     c.position.copy(o.p); c.quaternion.copy(o.q); c.fov = o.fov; o.ox || o.oy ? c.setViewOffset(W, H, o.ox * k, o.oy * k, W, H) : c.clearViewOffset()
+    e.frame(3.2) // the tube's brightness follows the eye of the frame before
     const st = e.frame(3.2), out = `${dir}/${name}${spot ? '-' + spot : ''}${x ? '-' + x + '_' + zz + '_' + yaw : ''}-${z}${prog === 'cube' ? '' : '-' + prog}.png`; await s.save(out); console.log(out, st, 'gl error', s.gl.getError())
   }
 }

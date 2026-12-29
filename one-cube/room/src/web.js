@@ -467,8 +467,8 @@ export function makeWeb({ canvas, scale = 2, seed = 1 }) {
   const TILE = { x: W / 2 - 92, y: PAGE.y + 74, w: 184, h: 164 }
   function fresh(c) {
     const g = c.createLinearGradient(0, PAGE.y, 0, H)
-    g.addColorStop(0, '#2b8a8b')
-    g.addColorStop(1, '#14595f')
+    g.addColorStop(0, '#453c37')
+    g.addColorStop(1, '#231e1c')
     c.fillStyle = g
     c.fillRect(0, PAGE.y, W, H)
     // Wallpaper: the room's cube, very quietly
@@ -496,7 +496,7 @@ export function makeWeb({ canvas, scale = 2, seed = 1 }) {
     }
     c.restore()
     words(c, SITE, W / 2, y + 142, 21, INK, 600, 'center')
-    words(c, 'The one site this computer opens.', W / 2, PAGE.y + 264, 16, '#d6ece4', 450, 'center')
+    words(c, 'The one site this computer opens.', W / 2, PAGE.y + 264, 16, '#dccfbb', 450, 'center')
   }
 
   function site(c) {
@@ -939,29 +939,29 @@ export function makeWeb({ canvas, scale = 2, seed = 1 }) {
     let r = 11
     const rnd = () => (r = (r * 48271) % 2147483647) / 2147483647
     let g = c.createLinearGradient(0, 0, 0, wh)
-    g.addColorStop(0, '#1d6468')
-    g.addColorStop(0.7, '#2b7f80')
+    g.addColorStop(0, '#2a2624')
+    g.addColorStop(0.7, '#4a403a')
     c.fillStyle = g
     c.fillRect(0, 0, w, wh)
     const rail = wh - 74
-    c.fillStyle = '#cdbb99'
+    c.fillStyle = '#7a5236'
     c.fillRect(0, rail, w, 80)
     for (let x = 0; x < w; x += 31) {
-      c.fillStyle = '#b39f7b'
+      c.fillStyle = '#5f3e29'
       c.fillRect(x, rail, 1.6, 80)
-      c.fillStyle = '#dccbaa'
+      c.fillStyle = '#8a6143'
       c.fillRect(x + 1.6, rail, 1.4, 80)
     }
-    c.fillStyle = '#e0d0b0'
+    c.fillStyle = '#8f6646'
     c.fillRect(0, rail - 7, w, 8)
-    c.fillStyle = '#9d8a68'
+    c.fillStyle = '#4a2f1f'
     c.fillRect(0, rail + 1, w, 2)
     // A window with the evening in it
     const wx = 60,
       wy = 34,
       ww = 190,
       hh = rail - 60
-    box(c, wx - 9, wy - 9, ww + 18, hh + 18, 3, '#d8c8a8')
+    box(c, wx - 9, wy - 9, ww + 18, hh + 18, 3, '#2a2624')
     g = c.createLinearGradient(0, wy, 0, wy + hh)
     g.addColorStop(0, '#6f7fb4')
     g.addColorStop(0.5, '#e39a7c')
@@ -986,7 +986,7 @@ export function makeWeb({ canvas, scale = 2, seed = 1 }) {
       x += bw + 1
     }
     c.restore()
-    c.fillStyle = '#d8c8a8'
+    c.fillStyle = '#2a2624'
     c.fillRect(wx + ww / 2 - 3, wy, 6, hh)
     c.fillRect(wx, wy + hh * 0.36, ww, 5)
     // Pinned pictures and notes

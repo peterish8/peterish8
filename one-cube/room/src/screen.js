@@ -256,7 +256,7 @@ uniform sampler2D tScreen, tText; uniform float uOn, uTime, uCalm, uEye;
 // Undoes the camera's tone curve, so a page on the tube comes out in the colours it was drawn in
 vec3 meant(vec3 c){
   const mat3 a = mat3(1.76474,-.14703,-.03634,-.67578,1.16025,-.16244,-.08896,-.01322,1.19877), b = mat3(.64304,.05927,.00596,.31119,.93144,.06393,.04578,.00929,.93012);
-  vec3 y = b * (c * .80 + .002), p = 1. - .983729 * y, q = .0245786 - .4329510 * y;
+  vec3 y = b * (c * .92 + .002), p = 1. - .983729 * y, q = .0245786 - .4329510 * y;
   return max(.6 * (a * ((-q + sqrt(q * q + 4. * p * (.238081 * y + .000090537))) / (2. * p))), 0.);
 }
 vec3 tube(vec2 uv, float px){
